@@ -12,7 +12,7 @@ function update(set,items,item,anchor,event){
 export function pickTable(table,{onSelect,ctrlWheel=false}={}){
  const rows=[...table.rows].filter(r=>r.querySelector('td')),selected=new Set();
  table.tabIndex=0;let anchor;
- function paint(){for(const r of rows){r.classList.toggle('picked',selected.has(r));r.setAttribute('aria-selected',selected.has(r))}onSelect?.(rows.flatMap((r,i)=>selected.has(r)?[i]:[]));}
+ function paint(notify=true){for(const r of rows){r.classList.toggle('picked',selected.has(r));r.setAttribute('aria-selected',selected.has(r))}if(notify)onSelect?.(rows.flatMap((r,i)=>selected.has(r)?[i]:[]));}
  rows.forEach(r=>{r.dataset.pick='';r.onclick=e=>{update(selected,rows,r,anchor,e);if(!e.shiftKey)anchor=r;table.focus({preventScroll:true});paint()}});
  table.onkeydown=e=>{if(e.key==='Escape'){selected.clear();anchor=null}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){rows.forEach(r=>selected.add(r))}else return;e.preventDefault();e.stopPropagation();paint()};
  if(ctrlWheel)table.parentElement.addEventListener('wheel',e=>{
@@ -22,7 +22,14 @@ export function pickTable(table,{onSelect,ctrlWheel=false}={}){
   table.focus({preventScroll:true});
   paint();
  },{passive:false});
- return {clear(){selected.clear();anchor=null;paint()}};
+ return {
+  clear(){selected.clear();anchor=null;paint()},
+  selectWhere(matches){
+   selected.clear();anchor=null;
+   rows.forEach((row,index)=>{if(matches(index))selected.add(row)});
+   paint(false);
+  }
+ };
 }
 export function pickChart(chart,show,{dragSelection=false}={}){
  const selected=new Set();let anchor,drag,suppressClick=false;
