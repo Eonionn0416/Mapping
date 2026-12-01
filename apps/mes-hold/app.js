@@ -2,7 +2,7 @@ import {pickChart,pickTable} from '../../shared/trend-selection.js?v=202612-hold
 import {publish,history} from '../../shared/report-history.js';
 import {episodes,balances,remaining,age,dateOf} from './core.js';
 const $=s=>document.querySelector(s),collection='qaMesHoldEvents',today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});
-let all=[],chart,selected=null;
+let all=[],chart;
 function table(host,headers,rows,styles=[],selection){
  const t=document.createElement('table'),h=t.createTHead().insertRow();
  for(const label of headers){const th=document.createElement('th');th.textContent=label;h.append(th)}
@@ -18,22 +18,30 @@ function render(){
  const daily=balances(rows,now);
  table($('#summary'),['날짜','Customer','전일 이월 Lot','신규 Hold Lot','Hold Unit','당일 Release Lot','Release Unit','마감 미해제 Lot','미해제 Unit'],daily.summaryRows);
  const active=remaining(rows,now);detail($('#aged'),active.filter(r=>age(r,now)>30),now);
- let highlighted=new Set();
+ let highlighted=new Set(),selected=[];
  function show(){
-  const dates=selected||[now];
+  const dates=selected.length?[...new Set(selected.map(([index])=>days[index]))].sort():[now];
   const released=rows.filter(r=>r.end&&dateOf(r.end)<=now&&(dates.includes(dateOf(r.end))||dates.includes(dateOf(r.start))));
+  const dayLabel=stamp=>dateOf(stamp).slice(5).split('-').map(Number).join('/');
+  const matches=(row)=>selected.some(([index,series])=>{
+   const date=days[index];
+   if(series===0)return dateOf(row.start)===date;
+   if(series===1)return row.end&&dateOf(row.end)===date;
+   return dateOf(row.start)<=date&&(!row.end||dateOf(row.end)>date);
+  });
+  const matched=new Set(selected.length?rows.filter(matches):[]);
   const entries=[
-   ...active.filter(r=>dateOf(r.start)!==now).map(row=>({row,status:'Current Hold',style:'current'})),
-   ...active.filter(r=>dateOf(r.start)===now).map(row=>({row,status:'Today Hold',style:'today'})),
-   ...released.map(row=>({row,status:'Released',style:'released'}))
+   ...active.map(row=>({row,status:dayLabel(row.start)+' Holded',style:'current'})),
+   ...[...new Set([...released,...[...matched].filter(row=>!active.includes(row)&&row.end&&dateOf(row.end)<=now)])]
+    .map(row=>({row,status:dayLabel(row.end)+' Released',style:'released'}))
   ];
   $('#detailTitle').textContent='Hold Lot List · '+dates.join(', ');
   const host=$('#detail');
   table(host,['Customer','Lot','Device','공정','Hold date','Release date','경과일','Unit Qty','Hold 사유','Status'],
-   entries.map(({row:r,status})=>[r.customer,r.lot,r.device,r.operation,dateOf(r.start),r.end?dateOf(r.end):'',age(r,status==='Released'?dateOf(r.end):now),r.qty,r.reason||r.code,status]),
-   entries.map(({style})=>'hold-'+style),{onSelect:indices=>{
+   entries.map(({row:r,status})=>[r.customer,r.lot,r.device,r.operation,dateOf(r.start),r.end?dateOf(r.end):'',age(r,r.end&&dateOf(r.end)<=now?dateOf(r.end):now),r.qty,r.reason||r.code,status]),
+   entries.map(({row,style})=>'hold-'+style+(matched.has(row)?' chart-selected':'')),{onSelect:indices=>{
     highlighted=new Set(indices.map(index=>{
-     const {row,status}=entries[index],released=status==='Released';
+     const {row,style}=entries[index],released=style==='released';
      return (released?1:0)+':'+days.indexOf(dateOf(released?row.end:row.start));
     }));
     chart.draw();
@@ -60,9 +68,9 @@ function render(){
  }};
  chart=new Chart($('canvas'),{type:'bar',plugins:[outline],data:{labels:days,datasets:sets},options:{maintainAspectRatio:false,scales:{y:{beginAtZero:true,title:{display:true,text:'Lot 수'},ticks:{precision:0}}}}});
  pickChart(chart,keys=>{
-  selected=keys.length?[...new Set(keys.map(([i])=>days[i]))].sort():null;
+  selected=keys;
   highlighted.clear();show();
- });
+ },{dragSelection:true});
  show();
 }
 function update(events){
