@@ -1,3 +1,4 @@
+import {mtkLotFamily} from '../../shared/mtk-lot.js';
 import {load as loadSan,ingest as ingestSan} from '../cycle-lot/data.js';
 import * as C from '../../shared/equipment-core.js?v=120';
 import * as Store from '../../shared/equipment-store.js?v=132';
@@ -200,7 +201,9 @@ function reportIndex(){
  const index=new Map();
  for(const report of yieldRecords){
   if(!stages.includes(report.metric))continue;
-  for(const alias of new Set([report.lot,...report.aliases||[]].map(C.norm).filter(Boolean))){
+  const aliases=[report.lot,...report.aliases||[]];
+  if(report.customer==='MTK'&&report.metric==='FT')aliases.push(...aliases.map(mtkLotFamily));
+  for(const alias of new Set(aliases.map(C.norm).filter(Boolean))){
    add(index,JSON.stringify([report.customer,alias]),report);
   }
  }
@@ -226,7 +229,13 @@ function buildResults(){
   const exact=index.get(JSON.stringify([w.customer,C.norm(w.lot)]))||[];
   // A split Lot may have only a parent-level yield. Keep its scope visible.
   const parent=index.get(JSON.stringify([w.customer,C.baseLot(w.lot)]))||[];
+  const familyFt=w.customer==='MTK'
+   ?(index.get(JSON.stringify([w.customer,C.norm(mtkLotFamily(w.lot))]))||[]).filter(r=>r.metric==='FT')
+   :[];
   const records=[...exact,...parent.filter(y=>!exact.some(r=>r.metric===y.metric)).map(y=>({...y,parent:true}))];
+  for(const report of familyFt){
+   if(!records.some(r=>r.id===report.id))records.push({...report,parent:true});
+  }
   const yields=Object.fromEntries(stages.map(stage=>[stage,stageYield(records.filter(r=>r.metric===stage))]));
   for(const unit of exposures){
    const row={...w,usedMachines:machines,machines:unit?[unit]:machines,reports:records,yields,sourceId:w.id,id:JSON.stringify([w.id,unit])};
@@ -304,16 +313,37 @@ function draw(){
  host.onclick=host.onkeydown=handle;
  paint();
 }
+function paretoChart(pairs,total,scale,unit){
+ if(!pairs.length)return '불량 모드별 수량 없음';
+ const width=Math.max(360,pairs.length*90+96), left=62,right=width-48,top=25,bottom=172;
+ const step=(right-left)/pairs.length, max=pairs[0][1]*scale*1.08;
+ const grid=[0,.25,.5,.75,1].map(f=>{
+  const y=bottom-f*(bottom-top);
+  return '<path d="M'+left+' '+y+'H'+right+'" stroke="#dbe5ee"/><text x="'+(left-6)+'" y="'+(y+4)+'" text-anchor="end">'+esc(fmt(max*f))+'</text><text x="'+(right+6)+'" y="'+(y+4)+'">'+f*100+'%</text>';
+ }).join('');
+ let running=0;
+ const points=[],bars=pairs.map(([label,qty],i)=>{
+  const x=left+step*(i+.5),height=qty*scale/max*(bottom-top),pct=100*(running+=qty)/total, y=bottom-pct/100*(bottom-top);
+  points.push([x,y,pct]);
+  const detail=label+' · '+fmt(qty*scale)+' '+unit+' · 누적 '+pct.toFixed(1)+'%';
+  return '<g><title>'+esc(detail)+'</title><rect x="'+(x-13)+'" y="'+(bottom-height)+'" width="26" height="'+height+'" fill="#1697d5"/><text transform="translate('+x+' '+(bottom+14)+') rotate(-30)" text-anchor="end">'+esc(label)+'</text></g>';
+ }).join('');
+ const labels=points.map(([x,y,p])=>'<circle cx="'+x+'" cy="'+y+'" r="3" fill="#0b9fae"/><text class="pareto-value" x="'+x+'" y="'+(y-6)+'" text-anchor="middle">'+p.toFixed(1)+'%</text>').join('');
+ return '<div class="pareto-scroll"><svg role="img" aria-label="Defect Pareto" width="'+width+'" height="245" viewBox="0 0 '+width+' 245">'+grid+bars+'<polyline points="'+points.map(([x,y])=>x+','+y).join(' ')+'" fill="none" stroke="#0b9fae" stroke-width="2"/>'+labels+'</svg></div>';
+}
 function stageCards(rows){
  const reports=[...new Map(rows.flatMap(r=>r.reports).map(y=>[y.id,y])).values()];
  return '<div class="stages">'+stages.map(stage=>{
   const data=reports.filter(r=>r.metric===stage),qty=new Map();
   for(const r of data)for(const [mode,n] of Object.entries(r.defects||{}))if(n>0)qty.set(mode,(qty.get(mode)||0)+n);
   const pairs=[...qty].sort((a,b)=>b[1]-a[1]),total=pairs.reduce((n,p)=>n+p[1],0);
-  let cumulative=0;
-  const bars=pairs.map(([name,n])=>{cumulative+=n;return '<span>'+esc(name)+'</span><i style="width:'+100*n/pairs[0][1]+'%"></i><span>'+fmt(n)+' · '+(100*cumulative/total).toFixed(1)+'%</span>';}).join('');
+  const hasInput=data.every(r=>r.input>0);
+  const input=data.reduce((sum,r)=>sum+(r.input||0),0);
+  const scale=hasInput&&input>0?1e6/input:1;
+  const unit=scale===1&&!(hasInput&&input>0)?'Qty':'DPPM';
+  const chart=paretoChart(pairs,total,scale,unit);
   const y=stageYield(data);
-  return '<section class="stage"><h3>'+stage+' Yield</h3><strong>'+(y==null?'—':fmt(y)+'%')+'</strong>'+ (data.some(y=>y.parent)?' · 모 Lot 수율 포함':'')+'<h4>Defect Pareto · Qty / 누적 %</h4>'+(bars?'<div class="pareto">'+bars+'</div>':'불량 모드별 수량 없음')+'</section>';
+  return '<section class="stage"><h3>'+stage+' Yield</h3><strong>'+(y==null?'—':fmt(y)+'%')+'</strong>'+ (data.some(y=>y.parent)?' · 모 Lot 수율 포함':'')+'<h4>Defect Pareto · '+unit+' / 누적 %</h4>'+chart+'</section>';
  }).join('')+'</div>';
 }
 let detailObserver=null;

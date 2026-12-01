@@ -1,20 +1,16 @@
+import {mtkLotFamily} from '../../shared/mtk-lot.js';
 import {show as showEquipment} from '../../shared/equipment-store.js?v=118';
 const norm=v=>String(v??'').trim().toUpperCase().replace(/\s+/g,'');
 const valid=v=>v&&!['-','NA','N/A','NONE'].includes(v);
 const number=v=>v===null||v===undefined||v===''?null:Number.isFinite(Number(v))?Number(v):null;
 const pct=(a,b)=>a!==null&&b>0?a/b*100:null;
 export function selectLot(data,query){
- const q=norm(query);if(!valid(q))return {assy:[],os:[],bin:[]};
- const match=(r,fields)=>fields.some(k=>norm(r[k])===q);
- const assy=data.assy.filter(r=>match(r,['sckInputLotNo','ftLotNo']));
- // Weekly Assy and FT files can arrive independently.
- const assyLot=assy.some(r=>norm(r.sckInputLotNo)===q)||/^[A-Z0-9]+\.\d+-[A-Z0-9]*\d$/.test(q);
- const bin=data.bin.filter(row=>{
-  const ftLot=norm(row.lotId);
-  if(ftLot===q||norm(row.custRunId)===q)return true;
-  return assyLot&&/[A-Z]$/.test(ftLot)&&ftLot.slice(0,-1)===q;
- });
- return {assy,os:data.os.filter(r=>match(r,['lotId'])),bin};
+ const q=mtkLotFamily(query);
+ if(!valid(q))return {assy:[],os:[],bin:[]};
+ const assy=data.assy.filter(r=>mtkLotFamily(r.sckInputLotNo)===q||mtkLotFamily(r.ftLotNo)===q);
+ const families=new Set([q,...assy.flatMap(r=>[r.sckInputLotNo,r.ftLotNo].map(mtkLotFamily)).filter(valid)]);
+ const belongs=value=>families.has(mtkLotFamily(value));
+ return {assy,os:data.os.filter(r=>belongs(r.lotId)),bin:data.bin.filter(r=>belongs(r.lotId)||belongs(r.custRunId))};
 }
 export function pareto(rows){
  const totals=new Map();let input=0;
