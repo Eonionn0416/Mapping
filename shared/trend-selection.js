@@ -16,19 +16,65 @@ export function pickTable(table){
  rows.forEach(r=>{r.dataset.pick='';r.onclick=e=>{update(selected,rows,r,anchor,e);if(!e.shiftKey)anchor=r;table.focus({preventScroll:true});paint()}});
  table.onkeydown=e=>{if(e.key==='Escape'){selected.clear();anchor=null}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){rows.forEach(r=>selected.add(r))}else return;e.preventDefault();e.stopPropagation();paint()};
 }
-export function pickChart(chart,show){
- const selected=new Set();let anchor;
- const order=chart.data.labels.flatMap((_,i)=>chart.data.datasets.map((d,j)=>d.data[i]!=null&&d.data[i]!==0?i+':'+j:null).filter(Boolean));
+export function pickChart(chart,show,{dragSelection=false}={}){
+ const selected=new Set();let anchor,drag,suppressClick=false;
+ const order=chart.data.datasets.flatMap((d,j)=>d.data.flatMap((v,i)=>v!=null&&v!==0?[i+':'+j]:[])).sort((a,b)=>parseInt(a)-parseInt(b));
  const canvas=chart.canvas;canvas.tabIndex=0;
  for(const d of chart.data.datasets){d.hoverBorderWidth=3;d.hoverBorderColor='#163d5c'}
  const plugin={id:'selectedMarks',afterDatasetsDraw(c){const ctx=c.ctx;ctx.save();ctx.strokeStyle='#163d5c';ctx.lineWidth=3;
  for(const key of selected){const [i,j]=key.split(':').map(Number),p=c.getDatasetMeta(j).data[i];if(!p)continue;
  if(p.width!=null)ctx.strokeRect(p.x-p.width/2,Math.min(p.base,p.y),p.width,Math.abs(p.base-p.y));else{ctx.beginPath();ctx.arc(p.x,p.y,6,0,2*Math.PI);ctx.stroke()}}
+ if(drag?.moved){
+  const box=dragBox();
+  ctx.fillStyle='#1267ae25';ctx.strokeStyle='#1267ae';ctx.lineWidth=1;
+  ctx.fillRect(box.x,box.y,box.width,box.height);ctx.strokeRect(box.x,box.y,box.width,box.height);
+ }
  ctx.restore()}};
  chart.config._config.plugins ||= [];
  chart.config.plugins.push(plugin);
  function paint(){show([...selected].map(s=>s.split(':').map(Number)));chart.draw()}
- chart.options.onClick=(e,h)=>{if(!h.length)return;const key=h[0].index+':'+h[0].datasetIndex;update(selected,order,key,anchor,e.native||e);if(!e.native?.shiftKey)anchor=key;canvas.focus({preventScroll:true});paint()};
+ chart.options.onClick=(e,h)=>{if(suppressClick||!h.length)return;const key=h[0].index+':'+h[0].datasetIndex;update(selected,order,key,anchor,e.native||e);if(!e.native?.shiftKey)anchor=key;canvas.focus({preventScroll:true});paint()};
  canvas.onkeydown=e=>{if(e.key==='Escape'){selected.clear();anchor=null}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){order.forEach(k=>selected.add(k))}else return;e.preventDefault();e.stopPropagation();paint()};
+ function dragBox(){
+  const [x0,y0]=drag.start,[x1,y1]=drag.end;
+  return {x:Math.min(x0,x1),y:Math.min(y0,y1),width:Math.abs(x1-x0),height:Math.abs(y1-y0)};
+ }
+ if(dragSelection){
+  function position(e){
+   const rect=canvas.getBoundingClientRect(),area=chart.chartArea;
+   return [
+    Math.max(area.left,Math.min(area.right,(e.clientX-rect.left)*chart.width/rect.width)),
+    Math.max(area.top,Math.min(area.bottom,(e.clientY-rect.top)*chart.height/rect.height))
+   ];
+  }
+  canvas.onpointerdown=e=>{
+   suppressClick=false;
+   if(e.button!==0||!(e.ctrlKey||e.metaKey))return;
+   drag={start:position(e),end:position(e),id:e.pointerId,moved:false};
+   canvas.setPointerCapture(e.pointerId);
+   canvas.focus({preventScroll:true});
+  };
+  canvas.onpointermove=e=>{
+   if(drag?.id!==e.pointerId)return;
+   drag.end=position(e);
+   drag.moved ||= Math.hypot(drag.end[0]-drag.start[0],drag.end[1]-drag.start[1])>4;
+   if(drag.moved)chart.draw();
+  };
+  canvas.onpointerup=e=>{
+   if(drag?.id!==e.pointerId)return;
+   if(!drag.moved){drag=null;return;}
+   const box=dragBox();
+   for(const key of order){
+    const [i,j]=key.split(':').map(Number);
+    const p=chart.getDatasetMeta(j).data[i];
+    if(!chart.isDatasetVisible(j)||!p||p.skip||!Number.isFinite(p.x)||!Number.isFinite(p.y))continue;
+    const half=p.width==null?0:p.width/2, base=p.base??p.y;
+    if(p.x+half>=box.x&&p.x-half<=box.x+box.width&&Math.max(p.y,base)>=box.y&&Math.min(p.y,base)<=box.y+box.height)selected.add(key);
+   }
+   drag=null;suppressClick=true;paint();
+   setTimeout(()=>{suppressClick=false},0);
+  };
+  canvas.onpointercancel=()=>{drag=null;chart.draw()};
+ }
  chart.update('none');
 }
