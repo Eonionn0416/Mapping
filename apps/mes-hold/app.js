@@ -2,7 +2,7 @@ import {pickChart,pickTable} from '../../shared/trend-selection.js?v=202612-hold
 import {publish,history} from '../../shared/report-history.js';
 import {episodes,balances,remaining,age,dateOf} from './core.js';
 const $=s=>document.querySelector(s),collection='qaMesHoldEvents',today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});
-let all=[],chart;
+let all=[],chart,customerChart;
 function table(host,headers,rows,styles=[],selection){
  const t=document.createElement('table'),h=t.createTHead().insertRow();
  for(const label of headers){const th=document.createElement('th');th.textContent=label;h.append(th)}
@@ -18,7 +18,7 @@ function render(){
  const daily=balances(rows,now);
  table($('#summary'),['날짜','Customer','전일 이월 Lot','신규 Hold Lot','Hold Unit','당일 Release Lot','Release Unit','마감 미해제 Lot','미해제 Unit'],daily.summaryRows);
  const active=remaining(rows,now);detail($('#aged'),active.filter(r=>age(r,now)>30),now);
- let highlighted=new Set(),selected=[];
+ let selected=[],pickedCustomers=new Set(),dailyControl,customerControl;
  function show(){
   const dates=selected.length?[...new Set(selected.map(([index])=>days[index]))].sort():[now];
   const released=rows.filter(r=>r.end&&dateOf(r.end)<=now&&(dates.includes(dateOf(r.end))||dates.includes(dateOf(r.start))));
@@ -29,7 +29,7 @@ function render(){
    if(series===1)return row.end&&dateOf(row.end)===date;
    return dateOf(row.start)<=date&&(!row.end||dateOf(row.end)>date);
   });
-  const matched=new Set(selected.length?rows.filter(matches):[]);
+  const matched=new Set(pickedCustomers.size?active.filter(row=>pickedCustomers.has(row.customer)):selected.length?rows.filter(matches):[]);
   const entries=[
    ...active.map(row=>({row,status:dayLabel(row.start)+' Holded',style:'current'})),
    ...[...new Set([...released,...[...matched].filter(row=>!active.includes(row)&&row.end&&dateOf(row.end)<=now)])]
@@ -40,36 +40,51 @@ function render(){
   table(host,['Customer','Lot','Device','공정','Hold date','Release date','경과일','Unit Qty','Hold 사유','Status'],
    entries.map(({row:r,status})=>[r.customer,r.lot,r.device,r.operation,dateOf(r.start),r.end?dateOf(r.end):'',age(r,r.end&&dateOf(r.end)<=now?dateOf(r.end):now),r.qty,r.reason||r.code,status]),
    entries.map(({row,style})=>'hold-'+style+(matched.has(row)?' chart-selected':'')),{onSelect:indices=>{
-    highlighted=new Set(indices.map(index=>{
-     const {row,style}=entries[index],released=style==='released';
-     return (released?1:0)+':'+days.indexOf(dateOf(released?row.end:row.start));
-    }));
-    chart.draw();
+    const picked=indices.map(index=>entries[index].row);
+    paintCharts(picked);
+
    }});
   for(const cell of host.querySelectorAll('tbody td:nth-last-child(2)')){
    const reason=document.createElement('span');reason.textContent=cell.textContent;reason.title=reason.textContent;cell.replaceChildren(reason);
   }
  }
- chart?.destroy();
+ chart?.destroy();customerChart?.destroy();
  const days=daily.days.map(row=>row.day);
  const sets=[
   {label:'신규 Hold',key:'holds',backgroundColor:'#1677bf'},
   {label:'당일 Release',key:'releases',backgroundColor:'#0eaaa7'},
   {label:'마감 미해제',key:'closing',type:'line',borderColor:'#7743a6',backgroundColor:'#7743a6',order:-1}
  ].map(series=>({...series,data:daily.days.map(day=>day[series.key])}));
- const outline={id:'holdLotOutline',afterDatasetsDraw(c){
-  c.ctx.save();c.ctx.strokeStyle='#102e49';c.ctx.lineWidth=3;
-  for(const key of highlighted){
-   const [series,index]=key.split(':').map(Number),bar=c.getDatasetMeta(series).data[index];
-   if(!bar||!c.isDatasetVisible(series))continue;
-   c.ctx.strokeRect(bar.x-bar.width/2,Math.min(bar.y,bar.base),bar.width,Math.abs(bar.base-bar.y));
+ chart=new Chart($('#dailyChart'),{type:'bar',data:{labels:days,datasets:sets},options:{maintainAspectRatio:false,scales:{y:{beginAtZero:true,title:{display:true,text:'Lot 수'},ticks:{precision:0}}}}});
+ const counts=new Map();
+ for(const row of active)counts.set(row.customer,(counts.get(row.customer)||0)+1);
+ const ranked=[...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+ let cumulative=0;
+ customerChart=new Chart($('#customerChart'),{type:'bar',data:{
+  labels:ranked.map(([name])=>name),
+  datasets:[
+   {label:'현재 Hold Lot',data:ranked.map(([,n])=>n),backgroundColor:'#1677bf',order:1},
+   {type:'line',label:'누적 비율 %',data:ranked.map(([,n])=>100*(cumulative+=n)/active.length),borderColor:'#09877e',order:0,yAxisID:'share'}
+  ]
+ },options:{maintainAspectRatio:false,plugins:{tooltip:{callbacks:{label:ctx=>ctx.datasetIndex===0?ctx.raw+' Lot · 전체의 '+(ctx.raw/active.length*100).toFixed(1)+'%':'누적 '+ctx.raw.toFixed(1)+'%'}}},scales:{y:{beginAtZero:true,ticks:{precision:0}},share:{position:'right',min:0,max:100,ticks:{callback:v=>v+'%'},grid:{drawOnChartArea:false}}}}});
+ function paintCharts(picked,skip){
+  if(skip!=='daily'){
+   const starts=new Set(picked.map(r=>dateOf(r.start))),ends=new Set(picked.filter(r=>r.end).map(r=>dateOf(r.end)));
+   dailyControl.selectWhere((i,j)=>j===0?starts.has(days[i]):j===1?ends.has(days[i]):false);
   }
-  c.ctx.restore();
- }};
- chart=new Chart($('canvas'),{type:'bar',plugins:[outline],data:{labels:days,datasets:sets},options:{maintainAspectRatio:false,scales:{y:{beginAtZero:true,title:{display:true,text:'Lot 수'},ticks:{precision:0}}}}});
- pickChart(chart,keys=>{
-  selected=keys;
-  highlighted.clear();show();
+  if(skip!=='customer'){
+   const activePicked=new Set(picked.filter(r=>!r.end||dateOf(r.end)>now).map(r=>r.customer));
+   customerControl.selectWhere((i,j)=>j===0&&activePicked.has(ranked[i][0]));
+  }
+ }
+ dailyControl=pickChart(chart,keys=>{
+  selected=keys;pickedCustomers.clear();
+  const picked=rows.filter(r=>keys.some(([i,j])=>j===0?dateOf(r.start)===days[i]:j===1?r.end&&dateOf(r.end)===days[i]:dateOf(r.start)<=days[i]&&(!r.end||dateOf(r.end)>days[i])));
+  paintCharts(picked,'daily');show();
+ },{dragSelection:true});
+ customerControl=pickChart(customerChart,keys=>{
+  selected=[];pickedCustomers=new Set(keys.map(([i])=>ranked[i][0]));
+  paintCharts(active.filter(r=>pickedCustomers.has(r.customer)),'customer');show();
  },{dragSelection:true});
  show();
 }

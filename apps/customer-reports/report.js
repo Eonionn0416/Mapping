@@ -3,7 +3,7 @@ import {publish,history} from '../../shared/report-history.js';
 const $=s=>document.querySelector(s);
 const qct=new URLSearchParams(location.search).get('report')==='qct';
 const collection=qct?'qaQctLoss':'qaSanInventory';
-let tab=qct?'qct':'sip',records=[],charts=[];
+let tab=qct?'lot':'sip',records=[],charts=[];
 const names={sip:'SIP Inventory',pcb:'PCB Inventory',qct:'Device Trend',lot:'Lot Pareto'};
 const elem=(tag,parent,value)=>{const el=document.createElement(tag);parent.append(el);if(value!=null)el.textContent=value;return el};
 function table(parent,headers,rows,selection){
@@ -31,7 +31,7 @@ async function ingest(file){
  records=records.filter(r=>r.kind!==report.kind||r.date!==report.date).concat(report);render();
 }
 async function reload(){try{records=await history(collection);render();$('#status').textContent=records.length+'개 보고서'}catch(e){$('#status').textContent=e.message}}
-const palette=['#1878b7','#16a5a5','#7970bd','#e59b43','#627d99','#b16b91','#53975c'];
+const palette=['#1878b7','#16a5a5','#7970bd','#558374','#627d99','#b16b91','#53975c'];
 function group(rows,key){const groups=new Map();for(const r of rows){const k=key(r);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r)}return groups}
 function card(title){const box=elem('section',$('#results'));box.className='panel';elem('h2',box,title);return box}
 const quantityLabels={
@@ -126,7 +126,13 @@ function quality(reports,query){
  }
  detail(items);
  }}
-function render(){charts.forEach(c=>c.destroy());charts=[];$('#results').replaceChildren();const query=$('#query').value.trim().toUpperCase();const reports=records.filter(r=>r.kind===(qct?'qct':tab)).sort((a,b)=>a.date.localeCompare(b.date));$('#searchLabel').textContent=tab==='lot'?'Lot':tab==='pcb'?'Material No':qct?'Device':'PN';qct?quality(reports,query):inventory(reports,query)}
-$('h1').textContent=qct?'QCT Yield Loss':'Sandisk Inventory';for(const k of qct?['qct','lot']:['sip','pcb']){const b=elem('button',$('nav'),names[k]);b.setAttribute('aria-current',k===tab);b.onclick=()=>{tab=k;[...$('nav').children].forEach(x=>x.setAttribute('aria-current',x===b));$('#query').value='';render()}}
+function render(){charts.forEach(c=>c.destroy());charts=[];$('#results').replaceChildren();const query=$('#query').value.trim().toUpperCase();const reports=records.filter(r=>r.kind===(qct?'qct':tab)&&(qct||(!$('#invFrom').value||r.date>=$('#invFrom').value)&&(!$('#invTo').value||r.date<=$('#invTo').value))).sort((a,b)=>a.date.localeCompare(b.date));$('#searchLabel').textContent=tab==='lot'?'Lot':tab==='pcb'?'Material No':qct?'Device':'PN';qct?quality(reports,query):inventory(reports,query)}
+$('h1').textContent=qct?'QCT Yield Loss':'Sandisk Inventory';for(const k of qct?['lot','qct']:['sip','pcb']){const b=elem('button',$('nav'),names[k]);b.setAttribute('aria-current',k===tab);b.onclick=()=>{tab=k;[...$('nav').children].forEach(x=>x.setAttribute('aria-current',x===b));$('#query').value='';render()}}
 $('form').onsubmit=e=>{e.preventDefault();render()};$('#refresh').onclick=reload;$('#file').onchange=async e=>{try{for(const f of e.target.files)await ingest(f);$('#status').textContent='Firestore 저장 완료'}catch(err){$('#status').textContent=err.message}e.target.value=''};
+if(!qct){
+ $('#inventoryPeriod').hidden=false;
+ const end=new Date(),start=new Date(end);start.setDate(start.getDate()-6);
+ $('#invFrom').value=iso(start);$('#invTo').value=iso(end);
+ for(const id of ['invFrom','invTo'])$('#'+id).addEventListener('change',render);
+}
 await reload();QAAutoMail.startMany((qct?['qct']:['saninv','sanpcb']).map(group=>({group,label:group,ready:()=>true,importer:ingest})),{label:'보고서 자동 가져오기'});
