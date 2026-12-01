@@ -9,12 +9,20 @@ function update(set,items,item,anchor,event){
   items.slice(Math.min(a,b),Math.max(a,b)+1).forEach(x=>set.add(x));
  }else if(was)set.delete(item);else set.add(item);
 }
-export function pickTable(table){
+export function pickTable(table,{onSelect,ctrlWheel=false}={}){
  const rows=[...table.rows].filter(r=>r.querySelector('td')),selected=new Set();
  table.tabIndex=0;let anchor;
- function paint(){for(const r of rows){r.classList.toggle('picked',selected.has(r));r.setAttribute('aria-selected',selected.has(r))}}
+ function paint(){for(const r of rows){r.classList.toggle('picked',selected.has(r));r.setAttribute('aria-selected',selected.has(r))}onSelect?.(rows.flatMap((r,i)=>selected.has(r)?[i]:[]));}
  rows.forEach(r=>{r.dataset.pick='';r.onclick=e=>{update(selected,rows,r,anchor,e);if(!e.shiftKey)anchor=r;table.focus({preventScroll:true});paint()}});
  table.onkeydown=e=>{if(e.key==='Escape'){selected.clear();anchor=null}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){rows.forEach(r=>selected.add(r))}else return;e.preventDefault();e.stopPropagation();paint()};
+ if(ctrlWheel)table.parentElement.addEventListener('wheel',e=>{
+  if(!e.ctrlKey)return;
+  e.preventDefault();
+  rows.forEach(r=>selected.add(r));
+  table.focus({preventScroll:true});
+  paint();
+ },{passive:false});
+ return {clear(){selected.clear();anchor=null;paint()}};
 }
 export function pickChart(chart,show,{dragSelection=false}={}){
  const selected=new Set();let anchor,drag,suppressClick=false;
@@ -77,4 +85,14 @@ export function pickChart(chart,show,{dragSelection=false}={}){
   canvas.onpointercancel=()=>{drag=null;chart.draw()};
  }
  chart.update('none');
+ return {
+  selectWhere(matches){
+   selected.clear();anchor=null;
+   for(const key of order){
+    const [i,j]=key.split(':').map(Number);
+    if(matches(i,j))selected.add(key);
+   }
+   chart.draw();
+  }
+ };
 }

@@ -1,4 +1,4 @@
-import {pickChart,pickTable} from '../../shared/trend-selection.js';
+import {pickChart,pickTable} from '../../shared/trend-selection.js?v=202612-qct';
 import {publish,history} from '../../shared/report-history.js';
 const $=s=>document.querySelector(s);
 const qct=new URLSearchParams(location.search).get('report')==='qct';
@@ -6,11 +6,11 @@ const collection=qct?'qaQctLoss':'qaSanInventory';
 let tab=qct?'qct':'sip',records=[],charts=[];
 const names={sip:'SIP Inventory',pcb:'PCB Inventory',qct:'Device Trend',lot:'Lot Pareto'};
 const elem=(tag,parent,value)=>{const el=document.createElement(tag);parent.append(el);if(value!=null)el.textContent=value;return el};
-function table(parent,headers,rows){
+function table(parent,headers,rows,selection){
  const wrap=elem('div',parent);wrap.className='scroll';const t=elem('table',wrap),head=elem('tr',elem('thead',t));
  headers.forEach(h=>elem('th',head,h));const body=elem('tbody',t);
  for(const row of rows){const tr=elem('tr',body);row.forEach(v=>elem('td',tr,v==null||v===''?'—':v))}
- pickTable(t);
+ return pickTable(t,selection);
 }
 const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 function parse(file,bytes){
@@ -48,8 +48,9 @@ const quantityLabels={
 };
 function plot(parent,labels,sets,choose,stack=true,legend=true){
  const box=elem('div',parent);box.className='plot';const canvas=elem('canvas',box);
+ for(const set of sets)set.order=set.type==='line'?0:1;
  charts.push(new Chart(canvas,{type:'bar',plugins:[quantityLabels],data:{labels,datasets:sets},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:legend}},interaction:{intersect:true},onClick:(_,hits)=>{if(hits.length)choose(hits[0].index,hits[0].datasetIndex)},scales:{x:{stacked:stack},y:{stacked:stack,beginAtZero:true},...(sets.some(s=>s.yAxisID==='loss')?{loss:{position:'right',title:{display:true,text:tab==='lot'?'누적 (%)':'Yield Loss (%)'},grid:{drawOnChartArea:false}}}:{})}}}));
- pickChart(charts.at(-1),choose);
+ return pickChart(charts.at(-1),choose,{dragSelection:qct});
 }
 const sum=(rows,i)=>rows.reduce((a,r)=>a+(Number(r[i])||0),0);
 function inventory(reports,query){
@@ -71,16 +72,58 @@ function quality(reports,query){
  const rows=[...unique.values()].filter(r=>tab==='lot'?String(r[4]).toUpperCase()===query:String(r[3]).toUpperCase().includes(query)).sort((a,b)=>String(a[8]).localeCompare(String(b[8])));
  if(!rows.length){elem('p',$('#results'),tab==='lot'&&!query?'Lot 번호를 입력하세요.':'조회 결과가 없습니다.');return}
  for(const [device,items] of group(rows,r=>r[3])){
- const pair=elem('div',card(device));pair.className='pair';const left=elem('div',pair),right=elem('div',pair);
- function detail(rs){right.replaceChildren();table(right,['Device','Lot','Schedule','Qty','Cum Yield Loss','Trans time','OPER','Defect / Qty'],rs.map(r=>[...r.slice(3,10),Object.entries(defects(r)).map(([k,v])=>k+' '+v).join(' / ')]))}
- if(tab==='lot'){const totals=new Map();for(const row of items)for(const [k,v] of Object.entries(defects(row)))totals.set(k,(totals.get(k)||0)+v);const sorted=[...totals].sort((a,b)=>b[1]-a[1]);let cum=0;const total=sorted.reduce((a,r)=>a+r[1],0);plot(left,sorted.map(r=>r[0]),[{label:'Defect Qty',data:sorted.map(r=>r[1]),backgroundColor:palette[0]},{type:'line',label:'누적 %',yAxisID:'loss',data:sorted.map(r=>total?100*(cum+=r[1])/total:null),borderColor:palette[1]}],keys=>detail(keys.length?items.filter(r=>keys.some(([i])=>sorted[i][0] in defects(r))):items),false)}
- else{const modes=[...new Set(items.flatMap(r=>Object.keys(defects(r))))];plot(left,items.map(r=>r[8]),[...modes.map((m,i)=>({label:m+' PPM',backgroundColor:palette[i%palette.length],data:items.map(r=>Number(r[6])>0?(defects(r)[m]||0)*1e6/Number(r[6]):null)})),{type:'line',label:'Cum Yield Loss %',yAxisID:'loss',borderColor:'#21566e',data:items.map(r=>parseFloat(r[7]))}],keys=>detail(keys.length?[...new Set(keys.map(([i])=>items[i]))]:items));if(items.some(r=>!(Number(r[6])>0))){
- const missing=items.filter(r=>!(Number(r[6])>0));
- elem('h3',left,'Defect Qty · 투입 수량 미기재 Lot');
- plot(left,missing.map(r=>r[8]),modes.map((mode,i)=>({
-  label:mode+' Qty',backgroundColor:palette[i%palette.length],data:missing.map(r=>defects(r)[mode]||0)
- })).filter(series=>series.data.some(Boolean)),keys=>detail(keys.length?[...new Set(keys.map(([i])=>missing[i]))]:items));
- }}
+ const panel=card(device),pair=elem('div',panel);
+ pair.className='pair qct-charts';
+ const detailHost=elem('div',panel);detailHost.className='qct-lots';
+ elem('h3',detailHost,'Lot List');
+ const list=elem('div',detailHost);
+ const links=[];
+ function detail(visible){
+  list.replaceChildren();
+  table(list,['Device','Lot','Schedule','Qty','Cum Yield Loss','Trans time','OPER','Defect / Qty'],
+   visible.map(r=>[...r.slice(3,10),Object.entries(defects(r)).map(([k,v])=>k+' '+v).join(' / ')]),
+   {ctrlWheel:true,onSelect:indices=>{
+    const selected=new Set(indices.map(i=>visible[i]));
+    for(const link of links){
+     link.selection=[];
+     link.control.selectWhere((i,j)=>link.rowsAt(i,j).some(row=>selected.has(row)));
+    }
+   }});
+ }
+ function addPlot(title,labels,sets,rowsAt,stack=true){
+  const host=elem('section',pair);elem('h3',host,title);
+  const link={rowsAt,selection:[]};
+  link.control=plot(host,labels,sets,keys=>{
+   link.selection=keys;
+   const selected=new Set(links.flatMap(chart=>chart.selection.flatMap(([i,j])=>chart.rowsAt(i,j))));
+   if(!keys.length){
+    for(const other of links){other.selection=[];if(other!==link)other.control.selectWhere(()=>false);}
+    detail(items);return;
+   }
+   detail(items.filter(row=>selected.has(row)));
+  },stack,false);
+  links.push(link);
+ }
+ if(tab==='lot'){
+  const totals=new Map();
+  for(const row of items)for(const [mode,qty] of Object.entries(defects(row)))totals.set(mode,(totals.get(mode)||0)+qty);
+  const sorted=[...totals].sort((a,b)=>b[1]-a[1]),total=sorted.reduce((sum,r)=>sum+r[1],0);
+  let cumulative=0;
+  addPlot('Defect Pareto · Qty / 누적 %',sorted.map(r=>r[0]),[
+   {label:'Defect Qty',data:sorted.map(r=>r[1]),backgroundColor:palette[0]},
+   {type:'line',label:'누적 %',yAxisID:'loss',data:sorted.map(r=>total?100*(cumulative+=r[1])/total:null),borderColor:palette[1]}
+  ],i=>items.filter(r=>sorted[i][0] in defects(r)),false);
+ }else{
+  const modes=[...new Set(items.flatMap(r=>Object.keys(defects(r))))];
+  addPlot('Defect PPM / Cum Yield Loss %',items.map(r=>r[8]),[
+   ...modes.map((mode,i)=>({label:mode+' PPM',backgroundColor:palette[i%palette.length],data:items.map(r=>Number(r[6])>0?(defects(r)[mode]||0)*1e6/Number(r[6]):null)})),
+   {type:'line',label:'Cum Yield Loss %',yAxisID:'loss',borderColor:'#21566e',pointRadius:4,pointBackgroundColor:'#21566e',data:items.map(r=>parseFloat(r[7]))}
+  ],i=>[items[i]]);
+  const missing=items.filter(r=>!(Number(r[6])>0));
+  if(missing.length)addPlot('Defect Qty · 투입 수량 미기재 Lot',missing.map(r=>r[8]),modes.map((mode,i)=>({
+   label:mode+' Qty',backgroundColor:palette[i%palette.length],data:missing.map(r=>defects(r)[mode]||0)
+  })).filter(series=>series.data.some(Boolean)),i=>[missing[i]]);
+ }
  detail(items);
  }}
 function render(){charts.forEach(c=>c.destroy());charts=[];$('#results').replaceChildren();const query=$('#query').value.trim().toUpperCase();const reports=records.filter(r=>r.kind===(qct?'qct':tab)).sort((a,b)=>a.date.localeCompare(b.date));$('#searchLabel').textContent=tab==='lot'?'Lot':tab==='pcb'?'Material No':qct?'Device':'PN';qct?quality(reports,query):inventory(reports,query)}
