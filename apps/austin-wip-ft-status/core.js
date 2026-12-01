@@ -46,7 +46,12 @@ function bank(snaps,type,asOf){const ss=snaps.filter(s=>s.type===type&&s.date<=a
 }
 function wip(snaps,type,asOf){
  const ss=snaps.filter(s=>s.type===type&&s.date<=asOf).sort((a,b)=>a.stamp.localeCompare(b.stamp)),lots=new Map(),events=[];let prev=new Map();
- const effective=r=>{const process=Object.fromEntries(Object.entries(r.process||{}).filter(([p])=>!/^FGS(?:\b|_)/i.test(p))),fgs=Object.entries(r.process||{}).filter(([p])=>/^FGS(?:\b|_)/i.test(p)).reduce((n,[,q])=>n+Number(q||0),0),other=Object.values(process).reduce((n,q)=>n+Number(q||0),0);return {...r,process,fgs,qty:fgs>0?Math.min(r.qty,other):r.qty};};
+ const effective=r=>{const process=Object.fromEntries(Object.entries(r.process||{}).filter(([p])=>!/^FGS(?:\b|_)/i.test(p))),fgs=Object.entries(r.process||{}).filter(([p])=>/^FGS(?:\b|_)/i.test(p)).reduce((n,[,q])=>n+Number(q||0),0),other=Object.values(process).reduce((n,q)=>n+Number(q||0),0);if(type==='assy' && fgs>0){
+   // STORE_BANK can repeat the FGS balance in Austin assembly snapshots.
+   if(process.STORE_BANK>0) process.STORE_BANK=Math.max(0,process.STORE_BANK-fgs);
+   return {...r,process,fgs,qty:Math.max(0,r.qty-fgs)};
+  }
+  return {...r,process,fgs,qty:fgs>0?Math.min(r.qty,other):r.qty};};
  for(const s of ss){const cur=new Map(s.rows.map(raw=>{const r=effective(raw);return [r.id,r];}));
   for(const r of cur.values()){let l=lots.get(r.id),p=prev.get(r.id);if(!l){l={...r,firstSeen:s.date,input:r.input??(r.qty+r.fgs),inputEstimated:r.input==null,peaks:{},cumulative:{},history:[],exitDate:'',outQty:0};lots.set(r.id,l);}
    for(const [proc,n] of Object.entries(r.process)){l.peaks[proc]=Math.max(l.peaks[proc]||0,n);l.cumulative[proc]=(l.cumulative[proc]||0)+Math.max(0,n-(p?.process?.[proc]||0));}
