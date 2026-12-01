@@ -188,7 +188,7 @@ const stages=['Bump','Assy','FT'];
 const outputHeaders=[...headers,'전체 고객 p','동일 고객 p','판정'];
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const start=new Date(today+'T00:00:00Z');
-start.setUTCDate(start.getUTCDate()-14-(start.getUTCDay()+6)%7);
+start.setUTCDate(start.getUTCDate()-14);
 $('from').value=start.toISOString().slice(0,10);
 $('to').value=today;
 
@@ -643,7 +643,7 @@ async function renderTrendSheet(){
  const seq=++trendRequest,customer=activeSheet,from=$('trendFrom').value,to=$('trendTo').value;
  trendObserver?.disconnect();
  const host=$('processTrends'),status=$('trendStatus');
- host.replaceChildren();
+ host.replaceChildren();host.classList.remove('process-browser');
  if(customer==='Commonality')return;
  if(!from||!to||from>to){status.textContent='조회 기간을 확인하세요.';return;}
  status.textContent='공정 이력 조회 중…';
@@ -653,15 +653,34 @@ async function renderTrendSheet(){
   refreshTrendTabs();
   const groups=processPopulations(windows.values(),eq.records,from,to);
   const cards=new Map();
+  const allSheet=customer==='All';
+  const nav=document.createElement('nav'),content=document.createElement('div');
+  if(allSheet){
+   host.classList.add('process-browser');
+   nav.className='process-picker';
+   nav.setAttribute('aria-label','공정 목록');
+   host.append(nav,content);
+  }
   for(const process of [...groups.keys()].sort(Store.compareProcesses)){
    const source=groups.get(process),rows=customer==='All'?source:source.filter(r=>r.customer===customer);
    if(!rows.length)continue;
    const card=document.createElement('section');card.className='card process-card';
    const title=document.createElement('h3');title.textContent=processLabel(process);card.append(title);
-   cards.set(card,rows);host.append(card);
+   cards.set(card,rows);
+   if(!allSheet){host.append(card);continue;}
+   const button=document.createElement('button');
+   button.type='button';button.textContent=processLabel(process);button.setAttribute('aria-pressed','false');
+   nav.append(button);
+   button.onclick=()=>{
+    const open=button.getAttribute('aria-pressed')==='true';
+    button.setAttribute('aria-pressed',String(!open));
+    if(open){card.remove();return;}
+    content.append(card);
+    if(card.children.length===1)renderProcessCard(card,rows);
+   };
   }
   status.textContent=(cards.size?cards.size+'개 공정 · 보정 p < 0.05 · ↑ 장시간 / ↓ 단시간':'이 기간에 완료된 공정 Window time이 없습니다.')+(eq.error?' · '+eq.error:'');
-  if(!cards.size)return;
+  if(!cards.size||allSheet)return;
   if(!('IntersectionObserver' in window)){for(const [card,rows] of cards)renderProcessCard(card,rows);return;}
   const observer=new IntersectionObserver(entries=>{
    if(seq!==trendRequest)return;
@@ -683,12 +702,7 @@ $('trendTabs').onclick=event=>{
  for(const tab of $('trendTabs').children)tab.setAttribute('aria-pressed',String(tab===button));
  renderTrendSheet();
 };
-const previousMonth=new Date(today+'T00:00:00Z');
-previousMonth.setUTCDate(1);
-previousMonth.setUTCMonth(previousMonth.getUTCMonth()-1);
-const lastDay=new Date(Date.UTC(previousMonth.getUTCFullYear(),previousMonth.getUTCMonth()+1,0)).getUTCDate();
-previousMonth.setUTCDate(Math.min(Number(today.slice(-2)),lastDay));
-$('trendFrom').value=previousMonth.toISOString().slice(0,10);$('trendTo').value=today;
+$('trendFrom').value=$('from').value;$('trendTo').value=today;
 for(const id of ['trendFrom','trendTo'])$(id).addEventListener('change',renderTrendSheet);
 refreshTrendTabs();
 // Discover customer tabs without calculating any charts until a trend sheet is opened.

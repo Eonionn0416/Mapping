@@ -1322,25 +1322,7 @@ function runAlertCycle({ forceAlert = false } = {}) {
   const handoffAlertsList = handoffAlerts();
   renderAlarmBar(scheduleAlerts, recvAlerts, handoffAlertsList);
 
-  // 우측 Toast는 Delay만 대상입니다. Pre alarm / 수령확인 / 전달확인은 위 표(및 배너·카드)에서
-  // 바로 볼 수 있어 Toast로는 띄우지 않습니다.
-  renderToasts(toastAlerts());
 
-  // 중앙 모달(Reliability Schedule Alert)은 Delay + to Rel/to FT 전달확인(critical) 대상입니다.
-  const modalQueue = modalAlerts();
-
-  // 새로 알림 상태로 진입한 항목이 있으면 snooze 중이어도 즉시 다시 알립니다.
-  const currentKeys = new Set(modalQueue.map(row => `${row.dedupeKey}:${row.state.code}:${row.handoff ? `handoff-${row.handoff.kind}` : "sched"}`));
-  const hasNewAlert = Array.from(currentKeys).some(key => !knownAlertKeys.has(key));
-  knownAlertKeys = currentKeys;
-  lastAlertSignature = alertSignature(modalQueue);
-
-  if (!modalQueue.length) { closeAlertModal(); return; }
-
-  const isOpen = ui.alertBackdrop.classList.contains("open");
-  if (forceAlert || hasNewAlert) { openAlertModal(modalQueue); return; }
-  if (isOpen) return;   // 이미 열려 있으면 목록을 다시 그리지 않습니다 (체크 중 화면 튐 방지)
-  if (Date.now() >= getSnoozeUntil()) openAlertModal(modalQueue);
 }
 
 /* ============================================================
@@ -1445,7 +1427,7 @@ function setupEvents() {
   ui.reloadBtn.addEventListener("click", loadFirestoreData);
   if (ui.clearAllBtn) ui.clearAllBtn.addEventListener("click", clearAllUploadedData);
   ui.recheckBtn.addEventListener("click", () => refreshAll({ forceAlert: true }));
-  ui.showAlertBtn.addEventListener("click", () => openAlertModal(modalAlerts()));
+  ui.showAlertBtn.hidden = true;
 
   el("alertClose").addEventListener("click", () => {
     const hasUrgent = modalAlerts().length > 0;
@@ -1515,7 +1497,6 @@ function setupEvents() {
     const doneKey = event.target.dataset?.toastDone;
     if (closeKey) {
       toastSnooze.set(closeKey, Date.now() + TOAST_SNOOZE_MS);
-      renderToasts(toastAlerts());
     } else if (doneKey) {
       await saveItemStatus(doneKey, true);
       refreshAll();
