@@ -723,7 +723,23 @@ async function renderTrendSheet(){
   if(seq!==trendRequest)return;
   refreshTrendTabs();
   const groups=processPopulations(windows.values(),eq.records,from,to);
-  const cards=new Map();
+  const cards=new Map(),pending=new Map();
+  let autoOpened=0;
+  const observer='IntersectionObserver' in window?new IntersectionObserver(entries=>{
+   if(seq!==trendRequest)return;
+   for(const entry of entries){
+    if(!entry.isIntersecting||!pending.has(entry.target))continue;
+    observer.unobserve(entry.target);
+    renderProcessCard(entry.target,pending.get(entry.target));
+    pending.delete(entry.target);
+   }
+  },{rootMargin:'300px 0px'}):null;
+  trendObserver=observer;
+  function mount(card,rows){
+   if(card.children.length>1)return;
+   if(observer){pending.set(card,rows);observer.observe(card);}
+   else renderProcessCard(card,rows);
+  }
   const allSheet=customer==='All';
   const nav=document.createElement('nav'),content=document.createElement('div');
   if(allSheet){
@@ -738,30 +754,33 @@ async function renderTrendSheet(){
    const card=document.createElement('section');card.className='card process-card';
    const title=document.createElement('h3');title.textContent=processLabel(process);card.append(title);
    cards.set(card,rows);
-   if(!allSheet){host.append(card);continue;}
+   if(!allSheet){host.append(card);mount(card,rows);continue;}
    const button=document.createElement('button');
    button.type='button';button.textContent=processLabel(process);button.setAttribute('aria-pressed','false');
    nav.append(button);
-   button.onclick=()=>{
-    const open=button.getAttribute('aria-pressed')==='true';
-    button.setAttribute('aria-pressed',String(!open));
-    if(open){card.remove();return;}
-    content.append(card);
-    if(card.children.length===1)renderProcessCard(card,rows);
-   };
-  }
-  status.textContent=(cards.size?cards.size+'개 공정 · 보정 p < 0.05 · ↑ 장시간 / ↓ 단시간':'이 기간에 완료된 공정 Window time이 없습니다.')+(eq.error?' · '+eq.error:'');
-  if(!cards.size||allSheet)return;
-  if(!('IntersectionObserver' in window)){for(const [card,rows] of cards)renderProcessCard(card,rows);return;}
-  const observer=new IntersectionObserver(entries=>{
-   if(seq!==trendRequest)return;
-   for(const entry of entries){
-    if(!entry.isIntersecting)continue;
-    observer.unobserve(entry.target);renderProcessCard(entry.target,cards.get(entry.target));cards.delete(entry.target);
+   function toggle(open){
+    button.setAttribute('aria-pressed',String(open));
+    if(!open){
+     observer?.unobserve(card);pending.delete(card);card.remove();return;
+    }
+    content.append(card);mount(card,rows);
    }
-  },{rootMargin:'300px 0px'});
-  trendObserver=observer;
-  for(const card of cards.keys())observer.observe(card);
+   button.onclick=()=>toggle(button.getAttribute('aria-pressed')!=='true');
+   if(rows.some(row=>trendGrade(row)!=='normal')){
+    autoOpened++;
+    toggle(true);
+   }
+  }
+  if(allSheet&&autoOpened===0&&cards.size){
+   const empty=document.createElement('p');
+   empty.className='no-significant';empty.textContent='선택 기간에 유의차 공정이 없습니다. 왼쪽에서 공정을 선택할 수 있습니다.';
+   content.before(empty);
+   empty.style.gridColumn='2';empty.style.gridRow='1';
+   content.style.gridColumn='2';content.style.gridRow='1';
+   nav.addEventListener('click',()=>empty.hidden=content.childElementCount>0);
+  }
+  const count=allSheet?' · 유의차 공정 '+autoOpened+'개 자동 선택':'';
+  status.textContent=(cards.size?cards.size+'개 공정'+count+' · 보정 p < 0.05 · ↑ 장시간 / ↓ 단시간':'이 기간에 완료된 공정 Window time이 없습니다.')+(eq.error?' · '+eq.error:'');
  }catch(error){if(seq===trendRequest)status.textContent='공정 이력 조회 실패 · '+error.message;}
 }
 $('trendTabs').onclick=event=>{
