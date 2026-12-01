@@ -1,6 +1,6 @@
 const $=s=>document.querySelector(s);
 window.mntWorkers=new Map();
-const frames={},tabs=['Lot 통합 조회','Weekly Trend','VM Yield','CPK Trend','PO History'];
+const frames={},fitFrames={},tabs=['Lot 통합 조회','Weekly Trend','VM Yield','CPK Trend','PO History'];
 let active=0,busy=false,uploadTarget;
 function selectTab(index){
  active=index;if(index>0)$("#reportType").value=index<3?"yield":index===3?"cpk":"po";[...$('nav').children].forEach((b,i)=>b.setAttribute('aria-current',i===index));
@@ -8,6 +8,7 @@ function selectTab(index){
  for(const [k,f] of Object.entries(frames))f.hidden=k!==(index<3?'yield':index===3?'cpk':'po');
  const doc=frames.yield?.contentDocument;doc?.body?.classList.toggle('lookup',index===0);
  doc?.getElementById(['lotTab','weeklyTab','vmTab'][index])?.click();
+ requestAnimationFrame(()=>fitFrames[index<3?'yield':index===3?'cpk':'po']?.());
 }
 tabs.forEach((t,i)=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>selectTab(i);$('nav').append(b)});
 for(const [key,path] of Object.entries({yield:'mnt-yield-trend',cpk:'mnt-cpk-trend',po:'mnt-po-history'})){
@@ -27,7 +28,23 @@ for(const [key,path] of Object.entries({yield:'mnt-yield-trend',cpk:'mnt-cpk-tre
    if(uploadTarget===key)$('#uploadStatus').textContent=status.textContent;
   }).observe(status,{childList:true,subtree:true,characterData:true});
  }
- selectTab(active);const fit=()=>{if(!f.hidden)f.style.height=Math.ceil(d.querySelector('main')?.getBoundingClientRect().height||600)+24+'px'};new ResizeObserver(fit).observe(d.querySelector('main')||d.body);fit()};
+ const main=d.querySelector('main')||d.body;
+ if(key==='cpk'){
+  d.documentElement.style.overflow='hidden';
+  d.body.style.overflow='hidden';
+ }
+ const fit=()=>{
+  if(f.hidden)return;
+  const rect=main.getBoundingClientRect();
+  const height=Math.ceil(rect.top+Math.max(rect.height,main.scrollHeight))+24+'px';
+  if(f.style.height!==height)f.style.height=height;
+ };
+ fitFrames[key]=fit;
+ new ResizeObserver(fit).observe(main);
+ if(key==='cpk')new MutationObserver(()=>requestAnimationFrame(fit)).observe(main,{childList:true,subtree:true});
+ selectTab(active);
+ fit();
+ };
  $('#frames').append(f);
 }
 selectTab(0);
