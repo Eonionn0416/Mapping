@@ -1,3 +1,5 @@
+import {history} from '../../shared/report-history.js';
+import {episodes,dateOf} from '../mes-hold/core.js';
 import {mtkLotFamily} from '../../shared/mtk-lot.js';
 import {load as loadSan,ingest as ingestSan} from '../cycle-lot/data.js';
 import * as C from '../../shared/equipment-core.js?v=120';
@@ -331,6 +333,45 @@ function paretoChart(pairs,total,scale,unit){
  const labels=points.map(([x,y,p])=>'<circle cx="'+x+'" cy="'+y+'" r="3" fill="#0b9fae"/><text class="pareto-value" x="'+x+'" y="'+(y-6)+'" text-anchor="middle">'+p.toFixed(1)+'%</text>').join('');
  return '<div class="pareto-scroll"><svg role="img" aria-label="Defect Pareto" width="'+width+'" height="245" viewBox="0 0 '+width+' 245">'+grid+bars+'<polyline points="'+points.map(([x,y])=>x+','+y).join(' ')+'" fill="none" stroke="#0b9fae" stroke-width="2"/>'+labels+'</svg></div>';
 }
+const holdIndex=new Map();
+let holdAvailable=false;
+const assyOperations=new Set('N11 2 14 3 8 10 20 438 80 25 441 451 67 94 95 96 60 66 87 100 105 202 140 141 203 495 503 500 510 512 290 S31 MUF'.split(' '));
+function holdLotKey(customer,lot){
+ const c=C.customer(customer);
+ return JSON.stringify([c,c==='MTK'?mtkLotFamily(lot):C.baseLot(lot)]);
+}
+async function loadHoldHistory(){
+ try{
+  const events=await history('qaMesHoldEvents');
+  holdIndex.clear();
+  for(const event of episodes(events.filter(r=>r.customer&&r.lot&&r.start))){
+   add(holdIndex,holdLotKey(event.customer,event.lot),event);
+  }
+  holdAvailable=true;
+  return '';
+ }catch(e){holdAvailable=false;return 'Hold 이력 조회 실패 · '+e.message;}
+}
+function holdStage(operation){
+ const op=C.norm(operation),process=code(op);
+ if(/^(BUMP|BP[0-9])/.test(op))return 'Bump';
+ if(/^(FT|TEST|SLT|TF[0-9]|ET[0-9])/.test(op))return 'FT';
+ if(assyOperations.has(process))return 'Assy';
+ return '';
+}
+function holdBadges(rows,stage){
+ if(!holdAvailable)return '<span class="hold-badge">Hold 이력 조회 불가</span>';
+ const events=[...new Set(rows.flatMap(r=>holdIndex.get(holdLotKey(r.customer,r.lot))||[]))];
+ const matches=events.filter(r=>holdStage(r.operation)===stage||(!holdStage(r.operation)&&stage==='Assy'))
+  .sort((a,b)=>b.start.localeCompare(a.start));
+ if(!matches.length)return '<span class="hold-badge">'+(events.length?'이 공정 Hold 이력 없음':'No Hold')+'</span>';
+ const md=stamp=>dateOf(stamp).slice(5).replace('-','/');
+ return matches.map(event=>{
+  const released=event.end&&dateOf(event.end)<=today;
+  const text=md(event.start)+' Hold'+(released?' → '+md(event.end)+' Released':'');
+  const operation=(event.operation?processLabel(event.operation):'공정 미기재')+(!holdStage(event.operation)&&event.operation?' · 공정 분류 미확인':'');
+  return '<span class="hold-badge '+(released?'released':'holding')+'" title="'+esc(event.reason||'')+'">'+esc(event.lot+' · '+operation+' · '+text)+'</span>';
+ }).join('');
+}
 function stageCards(rows){
  const reports=[...new Map(rows.flatMap(r=>r.reports).map(y=>[y.id,y])).values()];
  return '<div class="stages">'+stages.map(stage=>{
@@ -343,7 +384,7 @@ function stageCards(rows){
   const unit=scale===1&&!(hasInput&&input>0)?'Qty':'DPPM';
   const chart=paretoChart(pairs,total,scale,unit);
   const y=stageYield(data);
-  return '<section class="stage"><h3>'+stage+' Yield</h3><strong>'+(y==null?'—':fmt(y)+'%')+'</strong>'+ (data.some(y=>y.parent)?' · 모 Lot 수율 포함':'')+'<h4>Defect Pareto · '+unit+' / 누적 %</h4>'+chart+'</section>';
+  return '<section class="stage"><h3>'+stage+' Yield</h3><strong>'+(y==null?'—':fmt(y)+'%')+'</strong>'+ (data.some(y=>y.parent)?' · 모 Lot 수율 포함':'')+'<div class="stage-hold">'+holdBadges(rows,stage)+'</div><h4>Defect Pareto · '+unit+' / 누적 %</h4>'+chart+'</section>';
  }).join('')+'</div>';
 }
 let detailObserver=null;
@@ -410,9 +451,9 @@ async function search(){
  try{
   await ensureCycle();
   if(!loaded){
-   const [e,y]=await Promise.all([Store.load(true),loadYields()]);
+   const [e,y,holdError]=await Promise.all([Store.load(true),loadYields(),loadHoldHistory()]);
    equipment=e.records;yieldRecords=y.records;loaded=true;
-   $('status').textContent=[e.error,...y.errors].filter(Boolean).join(' / ');
+   $('status').textContent=[e.error,...y.errors,holdError].filter(Boolean).join(' / ');
   }
   if(token!==serial)return;
   selection.clear();anchors.delete(selection);buildResults();draw();details();
