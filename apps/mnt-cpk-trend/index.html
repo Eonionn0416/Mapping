@@ -90,4 +90,15 @@
           </tbody>
         </table>
       </div>
-    </section></details></main><script src="../../shared/auto-mail-client.js?v=133"></script><script type="module" src="mnt-cpk-trend.js?v=133"></script></body></html>
+    </section></details></main><script src="../../shared/auto-mail-client.js?v=133"></script><script type="module" src="mnt-cpk-trend.js?v=133"></script><style>#lowTableWrap{overflow:auto;overscroll-behavior:contain}</style><script>
+const lowTable=document.getElementById('lowTableWrap');
+const lowBody=document.getElementById('lowBody');
+function sizeLowTable(){
+ const fifth=lowBody.rows[4];
+ lowTable.style.maxHeight=lowBody.rows.length>5
+  ? Math.ceil(fifth.getBoundingClientRect().bottom-lowBody.closest('table').getBoundingClientRect().top+2)+'px'
+  : '';
+}
+new ResizeObserver(sizeLowTable).observe(lowBody.closest('table'));
+new MutationObserver(sizeLowTable).observe(lowBody,{childList:true,subtree:true});
+</script></body></html>

@@ -1,9 +1,9 @@
 const $=s=>document.querySelector(s);
 window.mntWorkers=new Map();
 const frames={},tabs=['Lot 통합 조회','Weekly Trend','VM Yield','CPK Trend','PO History'];
-let active=0,busy=false;
+let active=0,busy=false,uploadTarget;
 function selectTab(index){
- active=index;[...$('nav').children].forEach((b,i)=>b.setAttribute('aria-current',i===index));
+ active=index;if(index>0)$("#reportType").value=index<3?"yield":index===3?"cpk":"po";[...$('nav').children].forEach((b,i)=>b.setAttribute('aria-current',i===index));
  $('form').hidden=index!==0;$('#extra').hidden=index!==0;
  for(const [k,f] of Object.entries(frames))f.hidden=k!==(index<3?'yield':index===3?'cpk':'po');
  const doc=frames.yield?.contentDocument;doc?.body?.classList.toggle('lookup',index===0);
@@ -11,11 +11,40 @@ function selectTab(index){
 }
 tabs.forEach((t,i)=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>selectTab(i);$('nav').append(b)});
 for(const [key,path] of Object.entries({yield:'mnt-yield-trend',cpk:'mnt-cpk-trend',po:'mnt-po-history'})){
- const f=document.createElement('iframe');frames[key]=f;f.title=path;f.src='../'+path+'/?mntHub=1';
- f.onload=()=>{const d=f.contentDocument;const style=d.createElement('style');style.textContent='body{background:transparent!important}main{padding:0!important;margin:0!important;max-width:none!important}.lookup #drop,.lookup .report-download,.lookup #lotPanel>.filters,.lookup #lotPanel>h2,body:has(#lotTab) nav{display:none!important}a[href*="customer-quality-trend"],main h1,#lotTab,#weeklyTab,#vmTab,#lotPanel #lot,#lotPanel #find{display:none!important}';d.head.append(style);selectTab(active);const fit=()=>{if(!f.hidden)f.style.height=Math.ceil(d.querySelector('main')?.getBoundingClientRect().height||600)+24+'px'};new ResizeObserver(fit).observe(d.querySelector('main')||d.body);fit()};
+ const f=document.createElement('iframe');frames[key]=f;f.title=path;f.src='../'+path+'/?mntHub=1&v=202612-mnt';
+ f.onload=()=>{const d=f.contentDocument;const style=d.createElement('style');style.textContent='body{background:transparent!important}main{padding:0!important;margin:0!important;max-width:none!important}.lookup #drop,.lookup .report-download,.lookup #lotPanel>.filters,.lookup #lotPanel>h2,body:has(#lotTab) nav{display:none!important}a[href*="customer-quality-trend"],main h1,#lotTab,#weeklyTab,#vmTab,#lotPanel #lot,#lotPanel #find{display:none!important}';d.head.append(style);
+ const upload=d.querySelector('#drop,#dropZone,.upload');
+ if(upload){
+  const tools=d.createElement('div');
+  tools.className='upload-actions';
+  for(const id of ['reload','sync','export','exportBtn']){
+   const button=d.getElementById(id);if(button)tools.append(button);
+  }
+  if(tools.children.length)upload.before(tools);
+  upload.style.setProperty('display','none','important');
+  const status=upload.querySelector('[role=status]')||upload.querySelector('#status');
+  if(status)new MutationObserver(()=>{
+   if(uploadTarget===key)$('#uploadStatus').textContent=status.textContent;
+  }).observe(status,{childList:true,subtree:true,characterData:true});
+ }
+ selectTab(active);const fit=()=>{if(!f.hidden)f.style.height=Math.ceil(d.querySelector('main')?.getBoundingClientRect().height||600)+24+'px'};new ResizeObserver(fit).observe(d.querySelector('main')||d.body);fit()};
  $('#frames').append(f);
 }
 selectTab(0);
+$('#reportFiles').onchange=e=>{
+ const source=e.target,key=$('#reportType').value;
+ if(!source.files.length)return;
+ const target=frames[key]?.contentDocument?.getElementById(key==='cpk'?'excelFiles':'files');
+ if(!target){$('#uploadStatus').textContent='보고서 화면을 불러오는 중입니다.';source.value='';return;}
+ if(key!=='yield'&&[...source.files].some(file=>!/\.xlsx?$/i.test(file.name))){
+  $('#uploadStatus').textContent='이 보고서는 Excel 파일을 선택하세요.';source.value='';return;
+ }
+ uploadTarget=key;
+ $('#uploadStatus').textContent='보고서를 반영하는 중입니다.';
+ target.files=source.files;
+ target.dispatchEvent(new Event('change',{bubbles:true}));
+ source.value='';
+};
 async function collect(){
  if(busy)return;busy=true;$('#check').disabled=true;const results=[];
  try{for(const key of ['mntyield','mntvm','mnt','mntpo','mclist']){
