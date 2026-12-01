@@ -99,12 +99,28 @@ function renderChip(){const s=C.latest(snapshots,'chip',$('to').value),rows=(s?.
  let html='';for(const dev of [...new Set(rows.map(r=>r.device))].sort()){const rr=rows.filter(r=>r.device===dev),m=new Map();for(const r of rr)m.set(r.bin,(m.get(r.bin)||0)+r.qty);const b=[...m].filter(([k])=>k!=='900').sort((a,b)=>b[1]-a[1]);let run=0,total=b.reduce((s,x)=>s+x[1],0);const cum=b.map(x=>(run+=x[1])/total*100);html+=`<section class="device-panel"><h2>${esc(dev)}</h2><div class="chip-chart-pair"><div><h3>Bad Chip Bin Pareto</h3>${chart(b.map(x=>'Bin '+x[0]),[{name:'Bad Chip Qty',values:b.map(x=>x[1])}],{line:cum,lineLabel:'누적',percent:true,fit:true,fitWidth:700})}</div><div><h3>Bin 900</h3>${chart(['Bin 900'],[{name:dev+' · Qty',values:[m.get('900')||0]}],{fit:true,fitWidth:700})}</div></div></section>`;}
  columns=['Device','Wafer Lot','Marking','Bin No','Qty'];shown=rows.map(r=>[r.device,r.lot,r.mark,r.bin,r.qty]);$('content').innerHTML=(html||'<div class="panel empty">Chip Bank 데이터가 없습니다.</div>')+`<details id="chipRaw" class="panel"><summary>Chip Bank 상세 표 보기</summary>${paged()}</details>`;
 }
-function renderYield(){const cutoff=$('mode').value==='weekly'?C.addDays(C.week($('to').value,type!=='ftYield').end,-55):$('from').value;const rows=C.yieldRows(snapshots,type,$('to').value).filter(matches).filter(r=>inRange(r.date)&&r.date>=cutoff),all=C.aggregate(rows,type,'daily'),total=all.reduce((a,r)=>({input:a.input+r.input,output:a.output+r.output,reject:a.reject+r.reject,y:a.y+r.weightedYield}),{input:0,output:0,reject:0,y:0});metric([['투입 Qty',total.input],['Out Qty'+(type==='bumpYield'?' (Gross − Bump defects)':''),total.output],['Yield',total.input?fmt(total.y/total.input*100)+'%':'—'],['DPPM',total.input?total.reject/total.input*1e6:null],['Lot/Wafer 기록',rows.length]]);
- const isFT=type==='ftYield',mode=$('mode').value;$('mode').options[0].textContent='WW · 최근 8주';$('top').disabled=mode==='weekly';$('note').textContent=isFT?'Test in date 기준 ISO WW · Test In / Out Qty 및 가중 Yield · 같은 Lot/Test program 재첨부는 최신 값으로 갱신합니다.':'목요일~수요일 Close Date 집계 · 다음 화요일 발표 · WW는 집계 종료 수요일의 ISO 주차 · 일간 Top 5 / Top 10 / All, 주간은 Top 5 · Bump Yield는 Gross Die 가중 평균, DPPM은 Bump defects 기준입니다.';
+function renderYield(){const rows=C.yieldRows(snapshots,type,'9999-12-31').filter(matches).filter(r=>inRange(r.date)),all=C.aggregate(rows,type,'daily'),total=all.reduce((a,r)=>({input:a.input+r.input,output:a.output+r.output,reject:a.reject+r.reject,y:a.y+r.weightedYield}),{input:0,output:0,reject:0,y:0});metric([['투입 Qty',total.input],['Out Qty'+(type==='bumpYield'?' (Gross − Bump defects)':''),total.output],['Yield',total.input?fmt(total.y/total.input*100)+'%':'—'],['DPPM',total.input?total.reject/total.input*1e6:null],['Lot/Wafer 기록',rows.length]]);
+ const isFT=type==='ftYield',mode=$('mode').value;$('mode').options[0].textContent='WW';$('top').disabled=mode==='weekly';$('note').textContent=isFT?'Test in date 기준 ISO WW · Test In / Out Qty 및 가중 Yield · 같은 Lot/Test program 재첨부는 최신 값으로 갱신합니다.':'목요일~수요일 Close Date 집계 · 다음 화요일 발표 · WW는 집계 종료 수요일의 ISO 주차 · 일간 Top 5 / Top 10 / All, 주간은 Top 5 · Bump Yield는 Gross Die 가중 평균, DPPM은 Bump defects 기준입니다.';
  const fanJobs=[],resets=[];let html='<div class="yield-sheet-toolbar"><button id="yieldSheetReset">전체 보기</button></div>';columns=['Device',mode==='weekly'?'WW':'Date','기간 시작','기간 종료','발표일','In Qty','Out Qty','Yield (%)','DPPM','Defect Qty'];shown=[];
- for(const dev of [...new Set(rows.map(r=>r.device))].sort()){let groups=C.aggregate(rows.filter(r=>r.device===dev),type,mode);if(mode==='weekly'){const last=C.week($('to').value,!isFT);const slots=[];const count=8;for(let i=count-1;i>=0;i--){const wi=C.week(C.addDays(last.end,-i*7),!isFT);const found=groups.find(g=>g.label===wi.label);slots.push(found||{...wi,input:0,output:0,reject:0,yield:null,dppm:null,defects:{},count:0});}groups=slots;}
+ const panels=[...new Set(rows.map(r=>r.device))].sort().map(device=>({title:device,rows:rows.filter(r=>r.device===device)}));
+ if(rows.length && !isFT) panels.unshift({title:'전체 Device 합산',rows});
+ for(const panel of panels){
+ const {title:dev,rows:deviceRows}=panel;
+ let groups=C.aggregate(deviceRows,type,mode);
+ if(mode==='weekly'){
+   const first=C.week($('from').value,!isFT);
+   const last=C.week($('to').value,!isFT);
+   const byWeek=new Map(groups.map(g=>[g.label,g]));
+   const slots=[];
+   for(let end=first.end;end<=last.end;end=C.addDays(end,7)){
+     const wi=C.week(end,!isFT);
+     slots.push(byWeek.get(wi.label)||{...wi,input:0,output:0,reject:0,yield:null,dppm:null,defects:{},count:0});
+   }
+   groups=slots;
+ }
  const names=new Map();for(const g of groups)for(const [n,q]of Object.entries(g.defects))names.set(n,(names.get(n)||0)+q);const limit=mode==='weekly'?5:Number($('top').value),def=[...names].filter(([,q])=>q>0).sort((a,b)=>b[1]-a[1]).slice(0,limit||undefined);
- const deviceRows=rows.filter(r=>r.device===dev),fanId=fanJobs.length;fanJobs.push({dev,groups,def,rows:deviceRows});
+ const fanId=fanJobs.length;
+ fanJobs.push({dev,groups,def,rows:deviceRows});
  const wafer=type==='bumpYield'?groups.map(g=>{const rr=deviceRows.filter(r=>(mode==='weekly'?C.week(r.date,true).label:r.date)===g.label);if(!rr.length)return null;const counts=AustinFanout.yieldLots(rr,type).map(l=>l.waferCount);return counts.some(n=>n==null)?null:counts.reduce((n,v)=>n+v,0);}):null;
  const labels=groups.map(g=>g.label);
  html+=`<section class="device-panel yield-dashboard" data-yield-fan="${fanId}"><h2>${esc(dev)}</h2><div class="yield-chart-row"><div class="yield-chart-main" data-chart-kind="yield"><h3>${isFT?'FT Test In / Out & Yield':type==='assyYield'?'Assembly In / Out & Yield':'Bump Die In / Out & Yield'}</h3>${chart(labels,[{name:'In Qty',values:groups.map(g=>g.input)},{name:'Out Qty',values:groups.map(g=>g.output)}],{line:groups.map(g=>g.yield),lineLabel:'Yield',percent:true,fit:true,fitWidth:700,height:330,fan:true,barNotes:wafer?.map(n=>n==null?'':fmt(n)+'장')})}`;
