@@ -576,7 +576,54 @@ function linkLotDetails(panel,members,gradeFor=longClass,labels=longLabels){
   row.title=labels[grade];
   row.setAttribute('aria-label',lot.lot+' · '+labels[grade]);
  });
+ let suppressClick=false;
+ const svg=halo?.ownerSVGElement;
+ if(svg){
+  svg.tabIndex=0;
+  svg.addEventListener('keydown',event=>{
+   if(event.target!==svg)return;
+   if(bulkSelection(event,selected,order))paint();
+  });
+  let drag,box;
+  function position(event){
+   const p=svg.createSVGPoint();p.x=event.clientX;p.y=event.clientY;
+   return p.matrixTransform(svg.getScreenCTM().inverse());
+  }
+  function bounds(a,b){
+   return {x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),width:Math.abs(a.x-b.x),height:Math.abs(a.y-b.y)};
+  }
+  svg.addEventListener('pointerdown',event=>{
+   suppressClick=false;
+   if(event.button!==0||!(event.ctrlKey||event.metaKey))return;
+   drag={id:event.pointerId,point:position(event),x:event.clientX,y:event.clientY};
+  });
+  svg.addEventListener('pointermove',event=>{
+   if(drag?.id!==event.pointerId)return;
+   if(!box){
+    if(Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<5)return;
+    svg.setPointerCapture(event.pointerId);
+    box=document.createElementNS('http://www.w3.org/2000/svg','rect');
+    box.setAttribute('fill','#1267ae25');box.setAttribute('stroke','#1267ae');
+    box.style.pointerEvents='none';svg.append(box);
+   }
+   for(const [key,value] of Object.entries(bounds(drag.point,position(event))))box.setAttribute(key,value);
+  });
+  function finish(){box?.remove();box=null;drag=null;}
+  svg.addEventListener('pointerup',event=>{
+   if(drag?.id!==event.pointerId)return;
+   if(box){
+    const area=bounds(drag.point,position(event));
+    for(const [i,p] of points)if(p.x>=area.x&&p.x<=area.x+area.width&&p.y>=area.y&&p.y<=area.y+area.height)selected.add(i);
+    suppressClick=true;setTimeout(()=>{suppressClick=false},0);
+    svg.focus({preventScroll:true});paint();
+   }
+   finish();
+  });
+  svg.addEventListener('pointercancel',finish);
+  svg.addEventListener('pointerleave',()=>{if(!box)finish();});
+ }
  function activate(event){
+  if(suppressClick&&event.type==='click')return;
   const item=event.target.closest('[data-member]');
   if(!item)return;
   if(bulkSelection(event,selected,order)){paint();return;}

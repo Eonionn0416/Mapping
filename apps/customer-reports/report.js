@@ -1,4 +1,4 @@
-import {pickChart,pickTable} from '../../shared/trend-selection.js?v=202612-qct';
+import {pickChart,pickTable} from '../../shared/trend-selection.js?v=20261202-inventory';
 import {publish,history} from '../../shared/report-history.js';
 const $=s=>document.querySelector(s);
 const qct=new URLSearchParams(location.search).get('report')==='qct';
@@ -50,7 +50,7 @@ function plot(parent,labels,sets,choose,stack=true,legend=true){
  const box=elem('div',parent);box.className='plot';const canvas=elem('canvas',box);
  for(const set of sets)set.order=set.type==='line'?0:1;
  charts.push(new Chart(canvas,{type:'bar',plugins:[quantityLabels],data:{labels,datasets:sets},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:legend}},interaction:{intersect:true},onClick:(_,hits)=>{if(hits.length)choose(hits[0].index,hits[0].datasetIndex)},scales:{x:{stacked:stack},y:{stacked:stack,beginAtZero:true},...(sets.some(s=>s.yAxisID==='loss')?{loss:{position:'right',title:{display:true,text:tab==='lot'?'누적 (%)':'Yield Loss (%)'},grid:{drawOnChartArea:false}}}:{})}}}));
- return pickChart(charts.at(-1),choose,{dragSelection:qct});
+ return pickChart(charts.at(-1),choose,{dragSelection:true});
 }
 const sum=(rows,i)=>rows.reduce((a,r)=>a+(Number(r[i])||0),0);
 function inventory(reports,query){
@@ -58,8 +58,21 @@ function inventory(reports,query){
  const daily=reports.map(r=>({...r,rows:r.rows.filter(row=>!query||String(row[pcb?0:1]).toUpperCase().includes(query))}));
  const types=[...new Set(daily.flatMap(d=>d.rows.map(row=>row[key])))].sort();
  const box=card(pcb?'Material No · Available Qty':'Inventory Type · Unit Qty'),pair=elem('div',box);pair.className='pair';const left=elem('div',pair),right=elem('div',pair);
- function detail(index,type){if(index<0)return;const d=daily[index];elem('h3',right,d.date+' · '+(type||'전체'));table(right,pcb?['Material No','Description','Location','IQA Batch','Vendor Lot','Vendor','Available Qty','Blocked Qty','UoM','G/R','Mfg','Exp']:['Type','PN','Wafer Lot','WO/AI complete date','Aging days','Sandisk location','Unit Qty','SCK Oper','Detail DESC'],d.rows.filter(r=>!type||r[0]===type).map(r=>r.slice(0,pcb?12:9)))}
- plot(left,daily.map(d=>d.date),types.map((k,i)=>({label:k,backgroundColor:palette[i%palette.length],data:daily.map(d=>sum(d.rows.filter(r=>r[0]===k),qty))})),keys=>{right.replaceChildren();if(!keys.length)detail(daily.length-1);for(const [i,j] of keys)detail(i,types[j])},true,!pcb);detail(daily.length-1);
+ const headers=pcb?['Material No','Description','Location','IQA Batch','Vendor Lot','Vendor','Available Qty','Blocked Qty','UoM','G/R','Mfg','Exp']:['Type','PN','Wafer Lot','WO/AI complete date','Aging days','Sandisk location','Unit Qty','SCK Oper','Detail DESC'];
+ const all=daily.flatMap((report,day)=>report.rows.map(row=>({day,row})));
+ const keysFor=(entries,i,j)=>entries.some(entry=>entry.day===i&&entry.row[0]===types[j]);
+ function detail(keys=[]){
+  right.replaceChildren();
+  const entries=keys.length?all.filter(entry=>keys.some(([i,j])=>entry.day===i&&entry.row[0]===types[j])):all.filter(entry=>entry.day===daily.length-1);
+  elem('h3',right,keys.length?'선택 재고 상세':daily.at(-1)?.date||'재고 상세');
+  table(right,['보고일',...headers],entries.map(e=>[daily[e.day].date,...e.row.slice(0,pcb?12:9)]),{onSelect:indices=>{
+   const picked=indices.map(i=>entries[i]);
+   control.selectWhere((i,j)=>keysFor(picked,i,j));
+   if(!indices.length){detail();right.querySelector('table')?.focus({preventScroll:true});}
+  }});
+ }
+ const control=plot(left,daily.map(d=>d.date),types.map((k,i)=>({label:k,backgroundColor:palette[i%palette.length],data:daily.map(d=>sum(d.rows.filter(r=>r[0]===k),qty))})),detail,true,!pcb);
+ detail();
  if(!pcb||!daily.length)return;
  const latest=daily.at(-1),limit=new Date(latest.date+'T12:00:00');const day=limit.getDate();limit.setDate(1);limit.setMonth(limit.getMonth()+6);const end=new Date(limit.getFullYear(),limit.getMonth()+1,0).getDate();limit.setDate(Math.min(day,end));
  const alert=[];for(const [material,rows] of group(latest.rows.filter(r=>Number(r[6])>0||Number(r[7])>0),r=>r[0])){
