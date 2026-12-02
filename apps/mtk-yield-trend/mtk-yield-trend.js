@@ -1,3 +1,4 @@
+import {pickChart,pickTable} from '../../shared/trend-selection.js?v=20261202-mtk';
 import {ingest as ingestEquipment} from '../../shared/equipment-store.js?v=118';
 import {mountLotOverview} from './lot-overview.js?v=20261201-lot';
 let refreshLotOverview=()=>{};
@@ -1430,12 +1431,47 @@ function renderChartCollection(container, chartList, groups, chartFactory, empty
     const pair=document.createElement('section');pair.className='mtk-fan-pair';container.append(pair);
     const left=document.createElement('div'),right=document.createElement('div');left.className='mtk-fan-left';right.className='mtk-fan-right';pair.append(left,right);
     const canvas = makeChartCard(left, group.title),config=styleQaTrend(chartFactory(group.rows, group.title));
-    const unique=rr=>[...new Map(rr.map(r=>[r.dedupeKey||JSON.stringify(r),r])).values()];
+    const key=r=>r.dedupeKey||JSON.stringify(r);
+    const unique=records=>[...new Map(records.map(r=>[key(r),r])).values()];
     const all=unique(group.rows.flatMap(r=>r._records||[]));
-    const draw=(rr,label='전체 기간')=>{right.innerHTML='<h3>'+escapeHtml(group.title+' · '+label)+'</h3>'+fanLotTable(unique(rr));};
-    resets.push(()=>draw(all));draw(all);
-    config.options.onClick=(event,elements,chart)=>{const hit=qaChartHit(chart,event);if(!hit)return;const ds=config.data.datasets[hit.datasetIndex];if(ds.borderDash)return;const label=config.data.labels[hit.index],aggregate=group.rows.filter(r=>(r.label||compactDateToLabel(r.sod))===label);let rr=unique(aggregate.flatMap(r=>r._records||[]));const vendor=ds.label.match(/\((LGIT|LIST)\)/)?.[1];if(vendor)rr=rr.filter(r=>r._vendor===vendor);if(aggregate.some(r=>r.defect===ds.label))rr=rr.filter(r=>[...getDefectsFromRow(r)].some(([d,q])=>d===ds.label&&q>0));draw(rr,label+' · '+ds.label);};
-    chartList.push(new Chart(canvas,config));
+    const byLabel=new Map(),recordCache=new Map();
+    for(const row of group.rows){
+      const label=row.label||compactDateToLabel(row.sod);
+      if(!byLabel.has(label))byLabel.set(label,[]);
+      byLabel.get(label).push(row);
+    }
+    function rowsAt(index,series){
+      const id=index+':'+series;
+      if(recordCache.has(id))return recordCache.get(id);
+      const dataset=config.data.datasets[series];
+      if(!dataset||dataset.borderDash?.length)return [];
+      const aggregate=byLabel.get(config.data.labels[index])||[];
+      let records=unique(aggregate.flatMap(r=>r._records||[]));
+      const vendor=dataset.label.match(/\((LGIT|LIST)\)/)?.[1];
+      if(vendor)records=records.filter(r=>r._vendor===vendor);
+      if(aggregate.some(r=>r.defect===dataset.label)){
+        records=records.filter(r=>[...getDefectsFromRow(r)].some(([name,qty])=>name===dataset.label&&qty>0));
+      }
+      recordCache.set(id,records);
+      return records;
+    }
+    function draw(records,label='전체 기간'){
+      right.innerHTML='<h3>'+escapeHtml(group.title+' · '+label)+'</h3>'+fanLotTable(records);
+      const table=right.querySelector('table');
+      if(!table)return;
+      pickTable(table,{onSelect:indices=>{
+        const selected=new Set(indices.map(i=>key(records[i])));
+        controls.selectWhere((i,j)=>rowsAt(i,j).some(row=>selected.has(key(row))));
+        if(!indices.length){draw(all);right.querySelector('table')?.focus({preventScroll:true});}
+      }});
+    }
+    const chart=new Chart(canvas,config);
+    chartList.push(chart);
+    const controls=pickChart(chart,keys=>{
+      draw(keys.length?unique(keys.flatMap(([i,j])=>rowsAt(i,j))):all,keys.length?'선택 구간':'전체 기간');
+    },{dragSelection:true,hitTest:qaChartHit,isSelectable:(i,j)=>rowsAt(i,j).length>0});
+    resets.push(()=>{controls.selectWhere(()=>false);draw(all)});
+    draw(all);
   });
 }
 
