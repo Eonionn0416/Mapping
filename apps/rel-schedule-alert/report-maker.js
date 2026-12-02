@@ -107,8 +107,82 @@ export function buildPlan(blocks, lotCount, workbook, lookup = recommend, code =
     sheet[address]={t:'s',v:'',z:'m/d'};
   }
   sheet['!merges']=merges;
-  sheet['!cols']=[3,30,28,31,19,21,13,13,12,10,13,15,13,24,18,24].map(wch=>({wch}));
+  sheet['!cols']=[2,24,14,23,10,8,8,8,7,8,8,7,7,16,9,23].map(wch=>({wch}));
   return {sheet, reportHeader, scheduleHeader};
+}
+
+export async function styleReport(bytes, plan, lotCount, zipLibrary = JSZip){
+  const zip=await zipLibrary.loadAsync(bytes);
+  const sheetPath='xl/worksheets/sheet1.xml', stylePath='xl/styles.xml';
+  const parser=new DOMParser(), serializer=new XMLSerializer();
+  const [sheetDoc,styleDoc]=await Promise.all([sheetPath,stylePath].map(async path=>
+    parser.parseFromString(await zip.file(path).async('string'),'application/xml')));
+  const node=(doc,name,attrs={})=>{
+    const result=doc.createElementNS(doc.documentElement.namespaceURI,name);
+    for(const [key,value] of Object.entries(attrs))result.setAttribute(key,value);
+    return result;
+  };
+  function appendStyle(name,element){
+    const parent=styleDoc.getElementsByTagName(name)[0];
+    const id=parent.children.length;
+    parent.append(element);parent.setAttribute('count',id+1);
+    return id;
+  }
+  const boldFont=node(styleDoc,'font');
+  boldFont.append(node(styleDoc,'b'),node(styleDoc,'sz',{val:11}),node(styleDoc,'name',{val:'Calibri'}));
+  const bold=appendStyle('fonts',boldFont);
+  const fill=node(styleDoc,'fill'), pattern=node(styleDoc,'patternFill',{patternType:'solid'});
+  pattern.append(node(styleDoc,'fgColor',{rgb:'FFFFFF00'}),node(styleDoc,'bgColor',{indexed:64}));
+  fill.append(pattern);
+  const yellow=appendStyle('fills',fill);
+  const styles=new Map(), borders=new Map();
+  const getStyle=(base,edges,header,highlight,center)=>{
+    const key=JSON.stringify([base,edges,header,highlight,center]);
+    if(styles.has(key))return styles.get(key);
+    const edgeKey=edges.join(',');
+    if(!borders.has(edgeKey)){
+      const border=node(styleDoc,'border');
+      ['left','right','top','bottom','diagonal'].forEach((name,i)=>{
+        const side=node(styleDoc,name,edges[i]?{style:edges[i]}:{});
+        if(edges[i])side.append(node(styleDoc,'color',{rgb:'FF000000'}));
+        border.append(side);
+      });
+      borders.set(edgeKey,appendStyle('borders',border));
+    }
+    const xf=styleDoc.getElementsByTagName('cellXfs')[0].children[base].cloneNode(true);
+    xf.setAttribute('borderId',borders.get(edgeKey));xf.setAttribute('applyBorder',1);
+    if(header){xf.setAttribute('fontId',bold);xf.setAttribute('applyFont',1);}
+    if(highlight){xf.setAttribute('fillId',yellow);xf.setAttribute('applyFill',1);}
+    if(center){xf.setAttribute('applyAlignment',1);xf.append(node(styleDoc,'alignment',{horizontal:'center',vertical:'center'}));}
+    const id=appendStyle('cellXfs',xf);styles.set(key,id);return id;
+  };
+  sheetDoc.getElementsByTagName('sheetView')[0]?.setAttribute('showGridLines','0');
+  const sheetData=sheetDoc.getElementsByTagName('sheetData')[0];
+  const rows=new Map([...sheetData.children].map(row=>[Number(row.getAttribute('r')),row]));
+  for(const [start,end,last] of [[13,13+lotCount,11],[plan.reportHeader,plan.reportHeader+5,5],
+    [plan.scheduleHeader,Number(plan.sheet['!ref'].match(/\d+$/)[0]),15]]){
+    for(let r=start;r<=end;r++){
+      const row=rows.get(r);
+      if(!row)continue;
+      const cells=new Map([...row.children].map(cell=>[cell.getAttribute('r'),cell]));
+      for(let c=1;c<=last;c++){
+        const address=String.fromCharCode(65+c)+r;
+        const cell=cells.get(address)??node(sheetDoc,'c',{r:address});
+        const merged=plan.sheet['!merges'].find(m=>m.s.c===c&&m.s.r<=r-1&&m.e.r>=r-1);
+        const criteriaStart=start===plan.scheduleHeader&&r>start&&Boolean(plan.sheet['B'+r]?.v);
+        const edges=[c===1?'medium':'thin',c===last?'medium':'thin',
+          merged&&merged.s.r!==r-1?'':r<=start+1||criteriaStart?'medium':'thin',
+          merged&&merged.e.r!==r-1?'':r===end||r===start?'medium':'thin'];
+        const shipping=c===13&&start===plan.scheduleHeader&&/^\(\)\s*To\b/i.test(plan.sheet[address]?.v??'');
+        cell.setAttribute('s',getStyle(Number(cell.getAttribute('s')||0),edges,r===start,shipping,
+          start===plan.reportHeader||(start===plan.scheduleHeader&&r>start&&(c===1||(c>=7&&c<=10)))));
+        row.append(cell);
+      }
+    }
+  }
+  zip.file(sheetPath,serializer.serializeToString(sheetDoc));
+  zip.file(stylePath,serializer.serializeToString(styleDoc));
+  return zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
 
 function mount(){
@@ -185,7 +259,7 @@ function mount(){
   stack.ondragover=event=>{if(event.dataTransfer.types.includes('application/x-rel-criteria')){event.preventDefault();stack.classList.add('dragging');}};
   stack.ondragleave=event=>{if(!stack.contains(event.relatedTarget))stack.classList.remove('dragging');};
   stack.ondrop=event=>{event.preventDefault();stack.classList.remove('dragging');const type=event.dataTransfer.getData('application/x-rel-criteria');if(types.includes(type))add(type);};
-  form.onsubmit=event=>{
+  form.onsubmit=async event=>{
     event.preventDefault();
     const plan=blocks.map(block=>block.read());
     if(!plan.length){status.textContent='Criteria를 추가하세요.';return;}
@@ -196,10 +270,14 @@ function mount(){
       status.textContent='Readout은 작은 값부터 순서대로 입력하세요.';return;
     }
     try {
-      const {sheet}=buildPlan(plan,+form.elements.lotCount.value,XLSX);
+      const lotCount=+form.elements.lotCount.value;
+      const report=buildPlan(plan,lotCount,XLSX);
       const book=XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(book,sheet,'REL_오명욱');
-      XLSX.writeFile(book,'Rel test plan for '+customer+' - Draft.xlsx');
+      XLSX.utils.book_append_sheet(book,report.sheet,'REL_오명욱');
+      const blob=await styleReport(XLSX.write(book,{type:'array',bookType:'xlsx'}),report,lotCount);
+      const url=URL.createObjectURL(blob), link=document.createElement('a');
+      link.href=url;link.download='Rel test plan for '+customer+' - Draft.xlsx';link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
       status.textContent='REL 초안을 다운로드했습니다.';
     } catch(error){status.textContent='Excel 생성 실패: '+error.message;}
   };
