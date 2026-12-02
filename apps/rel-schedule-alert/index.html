@@ -84,14 +84,14 @@
       <h2>Duration Trend</h2>
       <div class="maker-fields">
         <label>Customer<select id="durationCustomer"></select></label>
+        <label>Criteria<select id="durationCriteria"></select></label>
         <label>Rel item / Condition<select id="durationItem"></select></label>
         <label>Qty<select id="durationQty"></select></label>
       </div>
       <p id="durationRecommendation" role="status"></p>
-      <p id="durationRates"></p>
       <p>점선은 평균, 음영은 평균 ±1 표준편차입니다.</p>
       <div id="durationCharts" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px"></div>
-      <div style="max-height:320px;overflow:auto"><table><thead><tr><th>Date in</th><th>Customer</th><th>Qty</th><th>Readout 구간</th><th>시간 / Qty / 구간 단위</th></tr></thead><tbody id="durationRateRows"></tbody></table></div>
+      <div style="max-height:320px;overflow:auto"><table><thead><tr><th>Date in</th><th>Customer</th><th>Rel item</th><th>Qty</th><th>시험 구간</th><th>시간 / Qty / 구간 단위</th></tr></thead><tbody id="durationRateRows"></tbody></table></div>
     </section>
     <section class="panel" id="relMaker" hidden>
 <h2>Schedule report maker</h2>
@@ -196,7 +196,7 @@
 </div>
   </main>
 
-  <script src="../../shared/auto-mail-client.js?v=85"></script><script type="module" src="rel-schedule-alert.js?v=20261202-qty"></script>
+  <script src="../../shared/auto-mail-client.js?v=85"></script><script type="module" src="rel-schedule-alert.js?v=20261202-index"></script>
 <script defer src="../../shared/qa-context.js?v=35"></script></body>
 </html>
 

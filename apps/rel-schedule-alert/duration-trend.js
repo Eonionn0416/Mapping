@@ -1,12 +1,34 @@
 const normalized = value => String(value ?? '').normalize('NFKC').trim().toUpperCase()
-  .replace(/[°·]/g, '').replace(/[−–]/g, '-').replace(/\s+/g, '');
+  .replace(/[°·'’]/g, '').replace(/[−–]/g, '-').replace(/\s+/g, '');
 
-export function durationKey(item, condition) {
+function identify(item,condition,criteria='') {
   const name = normalized(item);
-  if (name.includes('SAT')) return JSON.stringify(['SAT','']);
-  if (/^(?:RE-?)?(?:FT|ET[12])(?:\(|$|\d)/.test(name)) return JSON.stringify(['FT / ET','']);
-  const stress = name.match(/^(TC|UHAST|BHAST|HTST)\d/);
-  return JSON.stringify([stress?.[1] ?? name, name==='SHIPMENT' ? '' : normalized(condition)]);
+  const detail=normalized(condition), section=normalized(criteria);
+  if (name.includes('SAT')) return ['SAT',''];
+  if (/^(?:RE-?)?(?:FT|ET[12]|FUNCTION(?:AL)?TEST)(?:\(|$|\d|X)/.test(name)) return ['FT / ET / Function Test',''];
+  if(name==='SHIPMENT')return ['Shipment',''];
+  const stress=name.match(/^(TC|UHAST|BHAST|HTST)/)?.[1] ??
+    (/^\d+(?:HRS?|HOURS?)$/.test(name)?section.match(/(?:U|B)HAST|HTST/)?.[0]:undefined);
+  if(stress==='UHAST')return [stress,detail.replace(/\/?230KPA/g,'')||'130C/85%RH'];
+  if(stress==='TC')return [stress,(detail.match(/TC[AB]/)||name.match(/TC[AB]/))?.[0]||(detail===''||detail==='-'||/^X\d+$/.test(detail)?'TCB':detail)];
+  if(stress)return [stress,detail];
+  if(name.startsWith('SOAK'))return ['Soak',(detail+' '+name).match(/MSL\d[A-Z]?/)?.[0]??detail];
+  if(name.startsWith('REFLOW'))return ['Reflow',(detail+' '+name).match(/\d+C/)?.[0]??detail];
+  if(/^(?:RE)?BAKE/.test(name))return [name.startsWith('RE')?'Rebake':'Bake',(detail+' '+name).match(/\d+C/)?.[0]??detail];
+  return [String(item).trim(),detail];
+}
+export const durationKey=(item,condition,criteria)=>JSON.stringify(identify(item,condition,criteria));
+const criteriaKey=value=>normalized(value).replace(/^PRECONDITION$/,'PRECON').replace(/^TC(?=WITH)/,'THERMALCYCLE');
+export function exposure(item,condition,criteria){
+  const [kind]=identify(item,condition,criteria);
+  const name=normalized(item), detail=normalized(condition);
+  const unit=['TC','Reflow'].includes(kind)?'cycle':['UHAST','BHAST','HTST','Soak','Bake','Rebake'].includes(kind)?'hr':'';
+  if(!unit)return {unit,interval:1};
+  const match=unit==='cycle'
+    ? name.match(/^TC(\d+)/)??detail.match(/(\d+)(?:CYCLES?|X)(?!\d)/)??detail.match(/^X(\d+)$/)
+    : ['UHAST','BHAST','HTST'].includes(kind)?name.match(/(?:UHAST|BHAST|HTST)?(\d+)(?:HRS?|HOURS?|$)/)
+      :(detail+' '+name).match(/(\d+(?:\.\d+)?)(?:HRS?|HOURS?)/);
+  return {unit,interval:match?Number(match[1]):null};
 }
 
 const numeric = value => value == null || String(value).trim() === '' ? null : Number(value);
@@ -33,29 +55,30 @@ export function durationGroups(rows, customerOf, isComplete) {
       let segment = [], previous = new Map();
       const segments = [];
       for (const row of section) {
-        const readout = normalized(row.relItem).match(/^(TC|UHAST|HTST|BHAST)(\d+)/);
+        const kind=identify(row.relItem,row.condition,row.criteria)[0];
+        const amount=exposure(row.relItem,row.condition,row.criteria);
+        const readout = /^(?:TC|UHAST|HTST|BHAST)?\d/.test(normalized(row.relItem))&&['TC','UHAST','HTST','BHAST'].includes(kind)&&amount.interval;
         if (!segment.length || readout) segments.push(segment=[]);
-        const cumulative=readout?Number(readout[2]):null;
-        const last=readout?(previous.get(readout[1])??0):0;
-        const interval=readout&&cumulative>last?cumulative-last:null;
-        if(readout)previous.set(readout[1],cumulative);
-        segment.push({row,interval,unit:readout?.[1]==='TC'?'cycle':'hr'});
+        const last=readout?(previous.get(kind)??0):0;
+        const interval=readout?(amount.interval>last?amount.interval-last:null):amount.interval;
+        if(readout)previous.set(kind,amount.interval);
+        segment.push({row,interval,unit:amount.unit,readout:Boolean(readout)});
       }
       // A leading T0 SAT belongs to the first readout when it has no test of its own.
-      if(segments.length>1&&!segments[0].some(({row})=>JSON.parse(durationKey(row.relItem,''))[0]==='FT / ET')&&segments[0].every(({interval})=>interval===null)){
+      if(segments.length>1&&!segments[0].some(({row})=>identify(row.relItem,'')[0]==='FT / ET / Function Test')&&segments[0].every(({readout})=>!readout)){
         segments[1].unshift(...segments.shift());
       }
       for (const entries of segments) {
-        const tests=entries.filter(({row})=>JSON.parse(durationKey(row.relItem,''))[0]==='FT / ET');
+        const tests=entries.filter(({row})=>identify(row.relItem,'')[0]==='FT / ET / Function Test');
         const stages=new Map();
         for(const test of tests){
           const label=normalized(test.row.relItem);
-          const stage=label.replace(/^(?:RE-?)?(?:FT|ET[12])/,'');
+          const stage=label.replace(/^(?:RE-?)?(?:FT|ET[12]|FUNCTION(?:AL)?TEST)/,'');
           if(!stages.has(stage))stages.set(stage,[]);
           stages.get(stage).push(test);
         }
         const sampleRows=[...stages.values()].flatMap(stage=>{
-          for(const prefix of ['FT','ET1','ET2']){
+          for(const prefix of ['FT','ET1','ET2','FUNCTION']){
             const matches=stage.filter(({row})=>normalized(row.relItem).replace(/^RE-?/,'').startsWith(prefix));
             if(matches.some(({row})=>numeric(row.qty)>0))return matches;
           }
@@ -84,24 +107,24 @@ export function durationGroups(rows, customerOf, isComplete) {
     const duration = numeric(row.duration), delay = numeric(row.delay);
     if (!row.relItem || !/^\d{4}-\d{2}-\d{2}$/.test(row.dateIn) || !Number.isFinite(duration) || duration < 0) continue;
     const customer = normalized(customerOf(row));
-    const itemKey = durationKey(row.relItem, row.condition);
-    const key = itemKey;
-    const [name,conditionKey]=JSON.parse(key);
-    const electrical=name==='FT / ET';
+    const criteria=row.criteria||'Criteria 미기재';
+    const itemKey = durationKey(row.relItem,row.condition,criteria);
+    const key = JSON.stringify([criteriaKey(criteria),itemKey]);
+    const [name,conditionKey]=JSON.parse(itemKey);
+    const electrical=name==='FT / ET / Function Test';
     const identity = JSON.stringify([customer,row.relNo||row.sheetName,row.criteria,row.relItem,row.dateIn,row.dateOut,duration,delay,row.interval,row.sampleQty,electrical?row.rowNumber:null]);
     const done = row.completed;
     if (seen.has(identity)) {
       seen.get(identity).done ||= done;
       continue;
     }
-    const stepKey = /^(TC|UHAST|BHAST|HTST)\d/.test(normalized(row.relItem))
-      ? JSON.stringify([normalized(row.relItem),normalized(row.condition)]) : itemKey;
-    const point = {customer, date: row.dateIn, duration, delay: Number.isFinite(delay) ? delay : null, done,stepKey,
+    const bareReadout=/^\d+(?:HRS?|HOURS?)$/.test(normalized(row.relItem));
+    const point = {customer, date: row.dateIn, duration, delay: Number.isFinite(delay) ? delay : null, done,
+      label:bareReadout&&['UHAST','BHAST','HTST'].includes(name)?name+' '+row.relItem:row.relItem,
       qty:row.sampleQty,interval:row.interval,unit:row.unit};
     seen.set(identity, point);
     if (!groups.has(key)) {
-      groups.set(key, {key, itemKey, item: ['SAT','FT / ET','TC','UHAST','BHAST','HTST'].includes(name)?name:row.relItem,
-        condition: conditionKey ? (row.condition ?? '') : '', points: []});
+      groups.set(key, {key,criteria,itemKey,item:name,condition:conditionKey,points:[]});
     }
     groups.get(key).points.push(point);
   }
@@ -116,24 +139,26 @@ export function recommendedDays(points) {
   return {days: Math.round(values.length % 2 ? values[middle] : (values[middle-1]+values[middle])/2), count: values.length};
 }
 
+const rate=p=>p.done&&p.qty>0&&p.interval>0&&p.duration+(p.delay??0)>=0?(p.duration+(p.delay??0))/p.qty/p.interval:null;
+const median=values=>{
+  const sorted=values.filter(Number.isFinite).sort((a,b)=>a-b);
+  return sorted.length?(sorted[(sorted.length-1)>>1]+sorted[sorted.length>>1])/2:null;
+};
 export function durationRecommendations(groups) {
-  const samples = new Map();
-  for (const group of groups) {
-    for (const point of group.points) {
-      const key = JSON.stringify([point.customer,point.stepKey]);
-      if (!samples.has(key)) samples.set(key, []);
-      samples.get(key).push(point);
+  const index = new Map();
+  for(const group of groups){
+    for(const customer of new Set(group.points.map(p=>p.customer))){
+      const value=median(group.points.filter(p=>p.customer===customer).map(rate));
+      if(value!==null)index.set(JSON.stringify([customer,group.key]),value);
     }
   }
-  const recommendations = new Map([...samples].map(([key,points])=>[key,recommendedDays(points)?.days]));
-  return (customer,item,condition) => {
-    const key = /^(TC|UHAST|BHAST|HTST)\d/.test(normalized(item))
-      ? JSON.stringify([normalized(item),normalized(condition)]) : durationKey(item,condition);
-    return recommendations.get(JSON.stringify([normalized(customer),key]));
+  return (customer,item,condition,criteria)=>{
+    const key=JSON.stringify([criteriaKey(criteria),durationKey(item,condition,criteria)]);
+    return index.get(JSON.stringify([normalized(customer),key]));
   };
 }
 
-function chart(title, points, valueOf) {
+function chart(title, points, valueOf, unit='일') {
   const card = document.createElement('section');
   const heading = document.createElement('h3');
   heading.textContent = title;
@@ -146,7 +171,8 @@ function chart(title, points, valueOf) {
   }
   const values = data.map(p => p.value), average = mean(values);
   const deviation = data.length > 1 ? Math.sqrt(values.reduce((sum,v) => sum+(v-average)**2,0)/(values.length-1)) : null;
-  stats.textContent = `n=${data.length} · 평균 ${format(average)}일 · 표준편차 ${format(deviation)}일`;
+  const fmt=value=>Number.isFinite(value)&&value!==0&&Math.abs(value)<0.01?value.toPrecision(3):format(value);
+  stats.textContent = `n=${data.length} · 평균 ${fmt(average)} ${unit} · 표준편차 ${fmt(deviation)} ${unit}`;
   const canvas = document.createElement('canvas');
   canvas.width = 800; canvas.height = 320;
   canvas.style.width = '100%';
@@ -156,7 +182,7 @@ function chart(title, points, valueOf) {
   const times = data.map(p => Date.parse(p.date));
   const first = Math.min(...times), last = Math.max(...times);
   let low = Math.min(...values, average-(deviation??0)), high = Math.max(...values, average+(deviation??0));
-  const pad = (high-low)*0.08 || 1;
+  const pad = (high-low)*0.08 || Math.abs(high)*0.1 || 0.0001;
   low -= pad; high += pad;
   const x = time => first===last ? 420 : 64+(time-first)/(last-first)*704;
   const y = value => 266-(value-low)/(high-low)*244;
@@ -165,7 +191,7 @@ function chart(title, points, valueOf) {
   ctx.strokeStyle='#dbe6ef';
   for(let i=0;i<=4;i++){
     const v=low+(high-low)*i/4, pos=y(v);
-    ctx.fillText(format(v),4,pos+5);
+    ctx.fillText(fmt(v),4,pos+5);
     ctx.beginPath();ctx.moveTo(64,pos);ctx.lineTo(768,pos);ctx.stroke();
   }
   if(deviation!==null){
@@ -186,6 +212,7 @@ function chart(title, points, valueOf) {
 
 export function renderDurationTrend(host, groups) {
   const customer = host.querySelector('#durationCustomer');
+  const criteria = host.querySelector('#durationCriteria');
   const qty = host.querySelector('#durationQty');
   const item = host.querySelector('#durationItem');
   const output = host.querySelector('#durationCharts');
@@ -199,25 +226,21 @@ export function renderDurationTrend(host, groups) {
   const draw = () => {
     const group = groups.find(g=>g.key===item.value);
     const points = (group?.points??[]).filter(p=>(!customer.value||p.customer===customer.value)&&(!qty.value||String(p.qty)===qty.value)).sort((a,b)=>a.date.localeCompare(b.date));
-    const recommendation = recommendedDays(points);
-    host.querySelector('#durationRecommendation').textContent = recommendation
-      ? `추천 Duration ${recommendation.days}일 · 완료 ${recommendation.count}건의 Duration + Delay 중앙값 반올림`
+    const recommendation=median(points.map(rate));
+    const unit=points.find(p=>p.unit)?.unit;
+    const unitLabel='일 / Qty'+(unit?' / '+unit:'');
+    host.querySelector('#durationRecommendation').textContent = recommendation!==null
+      ? `적용 지수 ${recommendation.toPrecision(5)} ${unitLabel} · 완료 이력 중앙값`
       : '추천에 사용할 완료 이력이 없습니다.';
     output.replaceChildren(...(points.length ? [
-      chart('Duration (일)',points,p=>p.duration),
-      chart('Duration + Delay (일)',points,p=>p.delay===null&&!p.done?null:p.duration+(p.delay??0)),
-      chart('Delay (일)',points,p=>p.delay??(p.done?0:null))
+      chart('(Duration + Delay) / Qty'+(unit?' / '+unit:''),points,p=>rate(p)===null?null:rate(p)*24,'시간')
     ] : []));
-    const rates=points.filter(p=>p.qty>0);
-    const units=new Set(rates.map(p=>p.interval?p.unit:''));
-    host.querySelector('#durationRates').textContent=units.size===1&&rates.length
-      ? '평균 Duration / Qty'+([...units][0]?' / '+[...units][0]:'')+' · '+format(mean(rates.map(p=>p.duration/p.qty/(p.interval??1)))*24)+' 시간'
-      : '';
+    const rates=points.filter(p=>rate(p)!==null);
     const table=host.querySelector('#durationRateRows');
     table.replaceChildren(...rates.slice().reverse().map(p=>{
       const row=document.createElement('tr');
-      for(const value of [p.date,p.customer,p.qty,p.interval?`${p.interval} ${p.unit}`:'—',
-        (p.duration*24/p.qty/(p.interval??1)).toPrecision(4)]){
+      for(const value of [p.date,p.customer,p.label,p.qty,p.unit?`${p.interval} ${p.unit}`:'—',
+        (rate(p)*24).toPrecision(4)]){
         const cell=row.insertCell();cell.textContent=value;
       }
       return row;
@@ -231,12 +254,18 @@ export function renderDurationTrend(host, groups) {
     draw();
   };
   const filterItems = () => {
-    fill(item,customerGroups()
+    fill(item,customerGroups().filter(g=>criteriaKey(g.criteria)===criteria.value)
       .map(g=>[g.key,[g.item,g.condition].filter(Boolean).join(' · ')]));
     filterQty();
   };
-  customer.onchange=filterItems;
+  const filterCriteria=()=>{
+    const names=new Map(customerGroups().map(g=>[criteriaKey(g.criteria),g.criteria]));
+    fill(criteria,[...names].sort((a,b)=>a[1].localeCompare(b[1])));
+    filterItems();
+  };
+  customer.onchange=filterCriteria;
+  criteria.onchange=filterItems;
   item.onchange=filterQty;
   qty.onchange=draw;
-  filterItems();
+  filterCriteria();
 }

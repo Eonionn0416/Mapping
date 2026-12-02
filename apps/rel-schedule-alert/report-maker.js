@@ -1,3 +1,4 @@
+import { exposure } from './duration-trend.js?v=20261202-index';
 const types = ['Precon', 'TC', 'UHAST', 'BHAST', 'HTST'];
 const soakProfiles = {
   MSL3: "30°C / 60%RH / 192hrs",
@@ -34,18 +35,21 @@ export function buildPlan(blocks, lotCount, workbook, lookup = recommend, code =
     formula('D'+i,'IF(ISNUMBER(C'+i+'),MAX(0,IF(ISNUMBER(E'+i+'),E'+i+',TODAY())-C'+i+'),"")');
   }
   let preconEnd;
+  const qtyRange='H14:H'+(13+lotCount);
   const ordered = [...blocks.filter(b=>b.type==='Precon'),...blocks.filter(b=>b.type!=='Precon')];
+  const preconTargets=ordered.filter(b=>b.type!=='Precon' && (b.withPrecon || b.type==='BHAST'));
   for (const block of ordered) {
     const {type,withPrecon} = block;
     const criteria = type==='Precon' ? 'Pre condition' :
       ({TC:'Thermal Cycle',UHAST:'uHast'}[type]||type)+(withPrecon?' With Precon':' With out Precon');
     let startRef = withPrecon && type!=='Precon' ? preconEnd : '$C$3';
     const first = values.length+1;
-    const step = (item,condition,days,shipping='',remark='',testSuffix='') => {
+    const step = (item,condition,days,shipping='',remark='',testSuffix='',readoutInterval) => {
       const begin=values.length+1;
       const shownCondition=condition||'-';
-      const recommended=lookup(code,item,condition) ?? lookup(code,item,shownCondition);
-      const duration=Math.round(recommended??days);
+      const indexValue=lookup(code,item,condition,criteria) ?? lookup(code,item,shownCondition,criteria);
+      const duration=Math.round(days);
+      const interval=readoutInterval??exposure(item,condition,criteria).interval;
       const count=testSuffix ? lotCount : 1;
       for(let index=0;index<count;index++){
         values.push([begin===first&&index===0?criteria:null,item,index===0?shownCondition:null,null,null,null,null,
@@ -58,6 +62,10 @@ export function buildPlan(blocks, lotCount, workbook, lookup = recommend, code =
         }
       }
       formula('H'+begin,'IF(ISNUMBER('+startRef+'),'+startRef+',"")',true);
+      if(Number.isFinite(indexValue)&&interval>0){
+        const multiplier=type==='Precon'&&!testSuffix?Math.max(1,preconTargets.length):1;
+        formula('J'+begin,'IF(SUM('+qtyRange+')>0,ROUND('+indexValue+'*SUM('+qtyRange+')*'+(interval*multiplier)+',0)-I'+begin+',"")');
+      }
       formula('K'+begin,'IF(AND(ISNUMBER(H'+begin+'),ISNUMBER(I'+begin+')),H'+begin+'+I'+begin+'+N(J'+begin+'),"")',true);
       for(const col of ['D','H','I','J','K','M'])merge(col,begin,begin+count-1);
       startRef='K'+begin;
@@ -75,7 +83,7 @@ export function buildPlan(blocks, lotCount, workbook, lookup = recommend, code =
       step('Reflow',block.reflowTemp+'°C '+block.reflowCycles+'cycle',1);
       sat('Post MSL SAT');
       shipping('FT');
-      const targets=ordered.filter(b=>b.type!=='Precon' && (b.withPrecon || b.type==='BHAST'));
+      const targets=preconTargets;
       const suffixes={TC:'_TC',UHAST:'_UH',BHAST:'_BH',HTST:'_HT'};
       for(const target of targets) tests('MSL '+target.type,suffixes[target.type],block.test);
       if(!targets.length)tests('MSL','_MSL',block.test);
@@ -90,7 +98,7 @@ export function buildPlan(blocks, lotCount, workbook, lookup = recommend, code =
       for(const point of block.points){
         const condition=type==='TC'?block.profile+' '+temperatures[block.profile]:block.condition;
         const item=type==='TC'?'TC'+point+' cycles':type==='UHAST'?'UHAST'+point+'hrs':'HTST'+point+' hrs';
-        step(item,condition,(point-previous)/(type==='TC'?34:24));
+        step(item,condition,(point-previous)/(type==='TC'?34:24),'','','',point-previous);
         sat();
         shipping('FT');
         const label=type==='TC'?point+'X':type==='UHAST'?'uHAST'+point:point+'hrs';
