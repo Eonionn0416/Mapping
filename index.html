@@ -1,43 +1,67 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ko">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>QA Page</title>
-  <link rel="icon" href="data:," />
-  <link rel="stylesheet" href="./shared/common.css" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QA Page</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./shared/common.css">
+<style>
+.qa-map{--line:#98b9d4;max-width:1600px;margin:auto;padding:24px;box-sizing:border-box}
+.map-grid{display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,7fr);gap:44px;align-items:center}
+.map-card{display:grid;align-content:center;gap:5px;min-width:0;min-height:72px;padding:12px;border:1px solid #bfd6e9;border-radius:8px;background:#edf5fc;color:#153b5b;text-decoration:none;box-sizing:border-box;overflow-wrap:anywhere}
+.map-card small{color:#486782}.map-card:hover,.map-card:focus-visible{background:#dbeefa;border-color:#4284b5}
+.search-root{position:relative;text-align:center;min-height:clamp(170px,30vw,370px);background:#1d6298;color:white;font-size:1.15rem}
+.search-root:hover,.search-root:focus-visible{background:#174f7e}
+.search-root:after{content:"";position:absolute;left:100%;top:50%;width:22px;border-top:1px solid var(--line)}
+.map-groups{position:relative;display:grid;gap:22px}
+.map-groups:before{content:"";position:absolute;left:-22px;top:25%;bottom:25%;border-left:1px solid var(--line)}
+.map-group{position:relative;border:1px solid #d6e4ef;border-left:2px solid var(--line);border-radius:9px;padding:16px;background:#fff}
+.map-group:before{content:"";position:absolute;right:100%;top:50%;width:22px;border-top:1px solid var(--line)}
+.map-group h2{font-size:1rem;margin:0 0 14px;color:#173d5c}
+.trend-flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:30px;align-items:start}
+.map-column{display:grid;gap:9px;position:relative}
+.commonality{align-self:start;margin-top:162px;position:relative}
+.operations .map-card,.trends .map-card:nth-child(2){position:relative}
+.operations:before{content:"";position:absolute;left:-15px;top:36px;bottom:36px;border-left:1px solid var(--line)}
+.operations:after{content:"";position:absolute;left:calc(100% + 5px);width:10px;top:14px;bottom:14px;border:1px solid var(--line);border-left:0;border-radius:0 6px 6px 0}
+.operations .map-card:before,.commonality:after,.trends:before,.trends .map-card:nth-child(2):after{content:"";position:absolute;border-top:1px solid var(--line)}
+.operations .map-card:before{right:100%;top:50%;width:15px}
+.commonality:after{left:100%;top:50%;width:15px}
+.trends:before{right:100%;top:118px;width:15px}
+.trends .map-card:nth-child(2):after{left:100%;top:50%;width:30px}
+.mnt-hold{margin-top:81px}
+.management-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.management-grid .map-card{background:#286c9e;color:#fff;text-align:center}.management-grid small{color:#eef6fd}
+.management-grid .map-card:hover,.management-grid .map-card:focus-visible{background:#20567f}
+@media(max-width:1050px){
+ .map-grid,.trend-flow{grid-template-columns:1fr 1fr;gap:14px}.map-grid{grid-template-columns:1fr}
+ .search-root{min-height:70px}.commonality,.mnt-hold{margin-top:0}
+ .search-root:after,.map-groups:before,.map-group:before,.trend-flow :is(a,div):before,.trend-flow :is(a,div):after{display:none}
+}
+@media(max-width:520px){.qa-map{padding:12px}.trend-flow,.management-grid{grid-template-columns:1fr}}
+</style>
 </head>
 <body>
-  <main class="qa-home">
-    <section class="hero-card">
-      <p class="eyebrow">QA Tools</p>
-      <h1>QA Page</h1>
-      <p class="subtitle">Choose a QA analysis tool.</p>
-
-      <div class="tool-grid">
-<a class="tool-card" href="./apps/integrated-search/"><span class="tool-number">01</span><h2>Integrated QA Search</h2><p>Customer / Device / Lot / AI·BI 통합 조회, 관련 이력 연결 및 Issue Summary</p></a>
-<a class="tool-card" href="./apps/2did-mapping/">
-          <span class="tool-number">02</span>
-          <h2>2DID Mapping</h2>
-          <p>Wafer / Strip 2DID mapping, filter, history save, Excel export</p>
-        </a>
-<a class="tool-card" href="./apps/customer-quality-trend/"><span class="tool-number">03</span><h2>Customer Quality Trend Chart</h2><p>MTK · MNT · Austin</p></a>
-<a class="tool-card" href="./apps/rel-schedule-alert/">
-          <span class="tool-number">04</span>
-          <h2>REL Schedule Alert</h2>
-          <p>Reliability test plan의 Criteria별 Date out D-2 예고 및 지연 일정 확인</p>
-        </a>
-<a class="tool-card" href="./apps/fa-history/"><span class="tool-number">05</span><h2>FA History</h2><p>FA 요청서, Lot Bin Summary, Unit별 Fail Pin / 분석 결과 및 2DID Map 연결</p></a>
-<a class="tool-card" href="./apps/ai-bi-comparison/">
-          <span class="tool-number">06</span>
-          <h2>AI/BI Comparison</h2>
-          <p>Assembly / Bumping Instruction 개정 전후 공정 및 항목 추가, 변경, 삭제 비교</p>
-        </a>
-<a class="tool-card" href="./apps/daily-tracker/"><span class="tool-number">07</span><h2>Daily Tracker</h2><p>고객 / Title별 진행 이슈, Done 이력 및 Excel Revision 관리</p></a>
-<a class="tool-card" href="./apps/csr-gap/"><span class="tool-number">08</span><h2>CSR Gap Analysis</h2><p>MTK 고객 문서 Revision · 검토 내용 · DCC Release</p></a>
-      </div>
-    </section>
-  </main>
+<main class="qa-map">
+<h1>QA Page</h1>
+<nav class="map-grid" aria-label="QA 도구">
+<a class="map-card search-root" href="./apps/integrated-search/"><strong>Integrated QA Search</strong></a>
+<div class="map-groups">
+<section class="map-group">
+<h2><a href="./apps/customer-quality-trend/">Commonality and Quality Trend Chart</a></h2>
+<div class="trend-flow">
+<a class="map-card commonality" href="./apps/commonality/"><strong>Commonality and Window Time</strong><small>공정 · 장비 · Lot 비교</small></a><div class="map-column operations"><a class="map-card " href="./apps/mes-hold/"><strong>Customer Hold Lot List</strong><small>MES Hold · Release</small></a><a class="map-card " href="./apps/cycle-lot/"><strong>Cycle Time Trend</strong><small>공정별 Qty · CT</small></a><a class="map-card " href="./apps/npi-status/"><strong>NPI Status</strong></a></div><div class="map-column trends"><a class="map-card " href="./apps/mtk-yield-trend/"><strong>MTK Trend Chart</strong><small>Yield · PPM · OS · FT</small></a><a class="map-card " href="./apps/mnt-trend/"><strong>MNT Trend Chart</strong><small>Yield · VM · CPK · PO</small></a><a class="map-card " href="./apps/austin-wip-ft-status/"><strong>Austin Trend Chart</strong><small>Yield · WIP</small></a><a class="map-card " href="./apps/customer-reports/"><strong>Sandisk Inventory</strong><small>SIP · PCB Inventory</small></a><a class="map-card " href="./apps/customer-reports/?report=qct"><strong>QCT Trend Chart</strong><small>Yield Loss · Lot Pareto</small></a></div><a class="map-card mnt-hold" href="./apps/mnt-hold-list/"><strong>MNT Hold Lot List</strong></a>
+</div>
+</section>
+<section class="map-group">
+<h2>Quality Management System</h2>
+<div class="management-grid">
+<a class="map-card " href="./apps/rel-schedule-alert/"><strong>Reliability</strong><small>일정 · Readout · PCN</small></a><a class="map-card " href="./apps/fa-history/"><strong>Failure Analysis</strong><small>FA History</small></a><a class="map-card " href="./apps/2did-mapping/"><strong>2DID Mapping</strong></a><a class="map-card " href="./apps/csr-gap/"><strong>CSR Management</strong></a><a class="map-card " href="./apps/ai-bi-comparison/"><strong>Assembly and Bumping Instruction</strong><small>AI/BI Comparison</small></a><a class="map-card " href="./apps/daily-tracker/"><strong>Daily Tracker</strong></a>
+</div>
+</section>
+</div>
+</nav>
+</main>
 </body>
 </html>
-
