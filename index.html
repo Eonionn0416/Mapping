@@ -11,14 +11,14 @@
 .map-grid{display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,7fr);gap:44px;align-items:center}
 .map-card{display:grid;align-content:center;gap:5px;min-width:0;min-height:72px;padding:12px;border:1px solid #bfd6e9;border-radius:8px;background:#edf5fc;color:#153b5b;text-decoration:none;box-sizing:border-box;overflow-wrap:anywhere}
 .map-card small{color:#486782}.map-card:hover,.map-card:focus-visible{background:#dbeefa;border-color:#4284b5}
-.search-root{position:relative;text-align:center;min-height:clamp(170px,30vw,370px);background:#1d6298;color:white;font-size:1.15rem}
-.search-root:hover,.search-root:focus-visible{background:#174f7e}
+.search-root{position:relative;min-height:clamp(170px,30vw,370px)}
 .search-root:after{content:"";position:absolute;left:100%;top:50%;width:22px;border-top:1px solid var(--line)}
 .map-groups{position:relative;display:grid;gap:22px}
 .map-groups:before{content:"";position:absolute;left:-22px;top:25%;bottom:25%;border-left:1px solid var(--line)}
 .map-group{position:relative;border:1px solid #d6e4ef;border-left:2px solid var(--line);border-radius:9px;padding:16px;background:#fff}
 .map-group:before{content:"";position:absolute;right:100%;top:50%;width:22px;border-top:1px solid var(--line)}
 .map-group h2{font-size:1rem;margin:0 0 14px;color:#173d5c}
+.map-group h2 a{color:inherit;text-decoration:none}.map-group h2 a:hover,.map-group h2 a:focus-visible{text-decoration:underline}
 .trend-flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:30px;align-items:start}
 .map-column{display:grid;gap:9px;position:relative}
 .commonality{align-self:start;margin-top:162px;position:relative}
@@ -32,8 +32,6 @@
 .trends .map-card:nth-child(2):after{left:100%;top:50%;width:30px}
 .mnt-hold{margin-top:81px}
 .management-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.management-grid .map-card{background:#286c9e;color:#fff;text-align:center}.management-grid small{color:#eef6fd}
-.management-grid .map-card:hover,.management-grid .map-card:focus-visible{background:#20567f}
 @media(max-width:1050px){
  .map-grid,.trend-flow{grid-template-columns:1fr 1fr;gap:14px}.map-grid{grid-template-columns:1fr}
  .search-root{min-height:70px}.commonality,.mnt-hold{margin-top:0}
@@ -57,7 +55,7 @@
 <section class="map-group">
 <h2>Quality Management System</h2>
 <div class="management-grid">
-<a class="map-card " href="./apps/rel-schedule-alert/"><strong>Reliability</strong><small>일정 · Readout · PCN</small></a><a class="map-card " href="./apps/fa-history/"><strong>Failure Analysis</strong><small>FA History</small></a><a class="map-card " href="./apps/2did-mapping/"><strong>2DID Mapping</strong></a><a class="map-card " href="./apps/csr-gap/"><strong>CSR Management</strong></a><a class="map-card " href="./apps/ai-bi-comparison/"><strong>Assembly and Bumping Instruction</strong><small>AI/BI Comparison</small></a><a class="map-card " href="./apps/daily-tracker/"><strong>Daily Tracker</strong></a>
+<a class="map-card " href="./apps/rel-schedule-alert/"><strong>Reliability</strong><small>일정 · Readout · PCN</small></a><a class="map-card " href="./apps/fa-history/"><strong>Failure Analysis</strong><small>FA History</small></a><a class="map-card " href="./apps/2did-mapping/"><strong>2DID Strip and Wafer Auto Mapping</strong></a><a class="map-card " href="./apps/csr-gap/"><strong>CSR Management</strong></a><a class="map-card " href="./apps/ai-bi-comparison/"><strong>Assembly and Bumping Instruction Comparison</strong></a><a class="map-card " href="./apps/daily-tracker/"><strong>Daily Tracker</strong></a>
 </div>
 </section>
 </div>
