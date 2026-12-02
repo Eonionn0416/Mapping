@@ -72,8 +72,8 @@ export function buildPlan(blocks, lotCount, workbook, lookup = recommend, code =
     };
     const shipping = direction => step('Shipment','',3,'() To '+direction,'DHL#');
     const sat = (item='SAT',direction='FGS') => step(item,'',3,'() To '+direction,item==='T0 SAT'?'DHL#':'');
-    const tests = (label,suffix,mode='FT') => {
-      for(const test of mode==='ET1 + ET2'?['ET1','ET2']:[mode])step(test+'('+label+')',test,4,'','',suffix);
+    const tests = (label,suffix,mode='FT',interval) => {
+      for(const test of mode==='ET1 + ET2'?['ET1','ET2']:[mode])step(test+'('+label+')',test,4,'','',suffix,interval);
     };
     if(type==='Precon'){
       step('T0 SAT','',3,'() Invoice receive','DHL#');
@@ -91,7 +91,7 @@ export function buildPlan(blocks, lotCount, workbook, lookup = recommend, code =
       preconEnd=startRef;
     } else if(type==='BHAST'){
       step('BHAST264','110°C/85%RH/1.1Vcc',11,'() To FGS');
-      shipping('FT');tests('BHAST264','_BH');shipping('Rel');step('SAT','',3);
+      shipping('FT');tests('BHAST264','_BH','FT',264);shipping('Rel');step('SAT','',3);
     } else {
       if(type==='HTST'&&!withPrecon)sat('T0 SAT','Rel');
       let previous=0;
@@ -102,7 +102,7 @@ export function buildPlan(blocks, lotCount, workbook, lookup = recommend, code =
         sat();
         shipping('FT');
         const label=type==='TC'?point+'X':type==='UHAST'?'uHAST'+point:point+'hrs';
-        tests(label,{TC:'_TC',UHAST:'_UH',HTST:'_HT'}[type]);
+        tests(label,{TC:'_TC',UHAST:'_UH',HTST:'_HT'}[type],'FT',point-previous);
         shipping('Rel');
         previous=point;
       }

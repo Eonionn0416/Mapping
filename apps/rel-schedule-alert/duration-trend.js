@@ -86,17 +86,29 @@ export function durationGroups(rows, customerOf, isComplete) {
         });
         const quantities=sampleRows.map(({row})=>numeric(row.qty)).filter(q=>Number.isFinite(q)&&q>0);
         const total=quantities.length?quantities.reduce((sum,q)=>sum+q,0):null;
-        const testAnchor=new Map();
+        const readoutEntry=entries.find(entry=>entry.readout);
+        const testRuns=[];
+        let testRun;
         for(const entry of entries){
           const {row}=entry;
           const isTest=tests.includes(entry);
-          const key=normalized(row.relItem);
-          if(isTest&&(row.dateIn||numeric(row.duration)!==null))testAnchor.set(key,row);
-          const anchor=isTest?testAnchor.get(key):null;
-          const sampleQty=isTest?numeric(row.qty):total??numeric(row.qty);
-          enriched.push({...row,dateIn:row.dateIn||anchor?.dateIn,duration:row.duration??anchor?.duration,
-            delay:row.delay??anchor?.delay, sampleQty,interval:entry.interval,unit:entry.unit,
-            completed:isComplete(row)||Boolean(anchor&&isComplete(anchor))});
+          if(!isTest){
+            testRun=undefined;
+            enriched.push({...row,sampleQty:total??numeric(row.qty),interval:entry.interval,unit:entry.unit,completed:isComplete(row)});
+            continue;
+          }
+          const name=normalized(row.relItem);
+          const sameWindow=testRun?.name===name&&(!row.dateIn||row.dateIn===testRun.row.dateIn)
+            &&(!row.dateOut||row.dateOut===testRun.row.dateOut);
+          if(!sameWindow)testRuns.push(testRun={name,row,qty:0,completed:false});
+          const qty=numeric(row.qty);
+          if(Number.isFinite(qty)&&qty>0)testRun.qty+=qty;
+          testRun.completed ||= isComplete(row);
+        }
+        for(const run of testRuns){
+          const {row}=run;
+          enriched.push({...row,sampleQty:run.qty||null,
+            interval:readoutEntry?readoutEntry.interval:1,unit:readoutEntry?.unit??'',completed:run.completed});
         }
       }
     }
