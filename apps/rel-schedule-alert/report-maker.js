@@ -1,4 +1,7 @@
 const types=['Precon','TC','UHAST','BHAST','HTST'];
+let durationRecommendation = () => undefined;
+export function setDurationRecommendation(lookup) { durationRecommendation = lookup; }
+const wholeDays = value => value === '' || value == null ? '' : Math.round(Number(value));
 const soaks={
  'MSL3 · 192 h':'MSL3 · 30°C / 60% RH · 192 h',
  'MSL3a · 52 h':'MSL3a · 60°C / 60% RH · 52 h',
@@ -50,9 +53,9 @@ export function schedule(blocks,receive){
   let cursor=block.settings.withPrecon?preconEnd:first;
   for(const item of block.rows){
    const start=item.start?timestamp(item.start):cursor;
-   const days=item.days===''?NaN:Number(item.days);
+   const days=item.days===''?NaN:wholeDays(item.days);
    const end=item.end?timestamp(item.end):Number.isFinite(days)?start+days*86400000:NaN;
-   result.push({criteria:block.criteria,...item,start:Number.isFinite(start)?iso(start):'',end:Number.isFinite(end)?iso(end):''});
+   result.push({criteria:block.criteria,...item,days:Number.isFinite(days)?days:'',start:Number.isFinite(start)?iso(start):'',end:Number.isFinite(end)?iso(end):''});
    cursor=end;
   }
   if(block.type==='Precon')preconEnd=cursor;
@@ -93,6 +96,18 @@ function mount(){
  form.elements.lotCount.oninput=drawLots;drawLots();
  const stress=()=>[...new Set(blocks.map(b=>b.type).filter(t=>t!=='Precon'))];
  const testsOptions=['없음','ET1','ET1 + ET2','FT'];
+ function applyRecommendedDuration(item){
+  if(item.manualDuration)return;
+  const recommended=durationRecommendation(form.elements.customer.value,item.item,item.condition);
+  item.days=wholeDays(recommended??item.defaultDays);
+ }
+ form.elements.customer.addEventListener('change',()=>{
+  for(const block of blocks){
+   block.rows.forEach(applyRecommendedDuration);
+   drawRows(block);
+  }
+  updateDates();
+ });
  function criteriaName(block){
   if(block.type==='Precon')return 'Precon';
   const type=block.type==='TC'?'Thermal Cycle':block.type;
@@ -114,21 +129,30 @@ function mount(){
    const tr=body.insertRow();
    for(const [j,key] of ['item','condition','lot','qty','start','days','end','shipping','remark'].entries()){
    const el=input(item[key]??'',key==='days'?'number':'text');
-    if(key==='days'){el.min='0';el.step='any';}
+    if(key==='days'){el.min='0';el.step='1';}
     if(key==='start'||key==='end'){el.pattern='[0-9]{4}-[0-9]{2}-[0-9]{2}';item[key+'Input']=el;}
     el.setAttribute('aria-label',headers[j]+' '+(index+1));
-    el.oninput=()=>{item[key]=el.value;updateDates();};
+    el.oninput=()=>{
+     item[key]=el.value;
+     if(key==='days')item.manualDuration=true;
+     updateDates();
+    };
+    if(key==='days')el.onchange=()=>{item.days=el.value=wholeDays(el.value);updateDates();};
     tr.insertCell().append(el);
    }
    button(tr.insertCell(),'삭제',()=>{block.rows.splice(index,1);drawRows(block);updateDates();});
   });
+ }
+ function prepareRows(rows){
+  for(const item of rows){item.defaultDays=item.days;applyRecommendedDuration(item);}
+  return rows;
  }
  function syncPrecon(){
   const valid=stress();
   for(const b of blocks.filter(b=>b.type==='Precon')){
    b.rows=b.rows.filter(r=>!r.stress||valid.includes(r.stress));
    if(b.settings.test!=='없음')for(const type of valid){
-    if(!b.targets?.includes(type))b.rows.push(...shippingTest(b.settings.test,'MSL '+type).map(r=>({...r,stress:type})));
+    if(!b.targets?.includes(type))b.rows.push(...prepareRows(shippingTest(b.settings.test,'MSL '+type).map(r=>({...r,stress:type}))));
    }
    b.targets=valid;drawRows(b);
   }
@@ -188,7 +212,7 @@ function mount(){
    }
    block.criteria=criteriaName(block);title.textContent=block.criteria;
    block.targets=[];
-   block.rows=makeRows(type,settings);
+   block.rows=prepareRows(makeRows(type,settings));
    syncPrecon();drawRows(block);updateDates();status.textContent='';
   }
   button(tools,'설정으로 행 생성',()=>{

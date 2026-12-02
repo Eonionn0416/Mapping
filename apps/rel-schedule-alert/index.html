@@ -81,11 +81,17 @@
     <p id="actionNotice" class="action-notice" role="status" hidden></p>
     <nav id="relTabs" class="rel-tabs" aria-label="Reliability 화면"></nav>
     <section class="panel" id="relDuration" hidden>
-      <h2>Reliability Duration Trend Chart</h2>
-      <p>고객별 REL Item 및 Shipping 소요 시간 추이를 표시할 영역입니다.</p>
+      <h2>Duration Trend</h2>
+      <div class="maker-fields">
+        <label>Customer<select id="durationCustomer"></select></label>
+        <label>Rel item / Condition<select id="durationItem"></select></label>
+      </div>
+      <p id="durationRecommendation" role="status"></p>
+      <p>점선은 평균, 음영은 평균 ±1 표준편차입니다.</p>
+      <div id="durationCharts" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px"></div>
     </section>
     <section class="panel" id="relMaker" hidden>
-<h2>Reliability Schedule Report Maker</h2>
+<h2>Schedule report maker</h2>
 <form id="makerForm">
  <div id="maker-meta" class="maker-fields">
   <label>Customer code<input name="customer" placeholder="MTK" required pattern="[A-Za-z0-9_-]+"></label>
@@ -199,6 +205,6 @@
 </div>
   </main>
 
-  <script src="../../shared/auto-mail-client.js?v=85"></script><script type="module" src="rel-schedule-alert.js?v=20261202-maker"></script>
-<script defer src="../../shared/qa-context.js?v=35"></script><script type="module" src="report-maker.js?v=20261202"></script></body>
+  <script src="../../shared/auto-mail-client.js?v=85"></script><script type="module" src="rel-schedule-alert.js?v=20261202-duration"></script>
+<script defer src="../../shared/qa-context.js?v=35"></script></body>
 </html>

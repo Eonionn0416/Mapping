@@ -2,6 +2,8 @@ import { buildGanttPlans, exportMtkGantt } from "./mtk-readout-gantt.js?v=69";
 import * as PCNCore from "./pcn-core.js?v=35";
 import { readPlanWorkbook, upgradeWorkbook, serialDate, dateSerial, seoulToday } from "./rel-workbook.js?v=46";
 import { fileCache } from "./rel-file-cache.js";
+import { durationGroups, durationRecommendations, renderDurationTrend } from "./duration-trend.js";
+import { setDurationRecommendation } from "./report-maker.js?v=20261202-duration";
 /**
  * REL Schedule Alert
  * - Reliability test plan Excel의 각 Sheet / Criteria / Rel item 일정을 Firestore에 누적
@@ -41,6 +43,7 @@ import {
   markHandoffCheck,
   shipmentContext,
   isTemplateSheet,
+  isDone,
   evaluateAlert,
   isAlerting,
   formatDday,
@@ -1353,7 +1356,7 @@ function inRelCustomer(row){
 }
 function renderRelTabs(){
  const customers=new Set([...rawRows.map(relCustomer),...pcnHistory.map(relCustomer),...[...workbookModels.keys()].map(relCustomer)].filter(Boolean));
- const tabs=[['duration','Reliability Duration Trend Chart'],['maker','Reliability Schedule Report Maker'],['All','All'],
+ const tabs=[['duration','Duration Trend'],['maker','Schedule report maker'],['All','All'],
   ...[...customers].sort().map(code=>[code,code])];
  if(!tabs.some(([id])=>id===activeRelTab))activeRelTab='All';
  const host=el('relTabs');
@@ -1378,6 +1381,11 @@ function renderRelTabs(){
 function refreshAll(options = {}) {
   evaluateRows();
   renderRelTabs();
+  if (activeRelTab === 'duration' || activeRelTab === 'maker') {
+    const groups = durationGroups(rawRows.filter(row => !isTemplateSheet(row.sheetName)), relCustomer, row => isDone(row, statusMap.get(row.dedupeKey)));
+    if (activeRelTab === 'duration') renderDurationTrend(el('relDuration'), groups);
+    else setDurationRecommendation(durationRecommendations(groups));
+  }
   if(el('relCustomerView').hidden)return;
   refreshFilters();
   renderReports();
