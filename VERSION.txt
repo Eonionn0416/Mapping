@@ -1,1 +1,0 @@
-v33 - Retry failed browser file reads; FileReader fallback; preserve v32 features (2026-10-19)
