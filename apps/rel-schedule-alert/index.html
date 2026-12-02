@@ -13,7 +13,16 @@
   <link rel="stylesheet" href="rel-schedule-alert.css?v=35" />
   <link rel="stylesheet" href="../../shared/qa-theme.css?v=35" />
   <link rel="stylesheet" href="rel-dashboard.css?v=37" />
-<link rel="stylesheet" href="../../shared/qa-controls.css?v=37"><style>#mtk-gantt-panel .panel-header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}#mtkReadoutGantt{max-height:480px;overflow:auto;margin-top:16px}.mtk-export-list{width:100%;border-collapse:collapse}.mtk-export-list th{position:sticky;top:0;background:#e9f0f7;z-index:1;text-align:left}.mtk-export-list th,.mtk-export-list td{padding:10px 14px;border-bottom:1px solid #dce5ef}.mtk-export-list td:first-child{overflow-wrap:anywhere}.mtk-export-list button{min-height:40px;padding:8px 16px;white-space:nowrap}</style><style>.gantt-search-fields{display:flex;align-items:flex-end;flex-wrap:wrap;gap:16px;margin:16px 0}.gantt-search-fields label{display:flex;flex:1 1 190px;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#59718d}.gantt-search-fields input,.gantt-search-fields select{width:100%;box-sizing:border-box;height:42px;border:1px solid #ccdbee;border-radius:7px;padding:8px 12px;background:#fff;color:#173753;font:inherit}.gantt-search-fields button{height:42px}.mtk-export-list td:last-child,.mtk-export-list th:last-child{text-align:right;width:180px}</style><script src="dhl-search.js?v=117"></script><style>.dhl-card{padding:28px;margin:24px 0;background:#fff;border:1px solid #d6e2ee;border-radius:16px}.dhl-card h2{margin:0 0 20px}.dhl-filters{display:flex;gap:16px;align-items:end}.dhl-filters label{display:flex;flex-direction:column;gap:7px;flex:0 1 420px;font-size:13px;color:#56718e}.dhl-filters input{height:42px;width:100%;padding:10px 12px;border:1px solid #c8d9ec;border-radius:7px;font:inherit}.dhl-filters button{min-height:42px}.dhl-card table{width:100%;border-collapse:collapse}.dhl-card th{background:#eaf1f7;text-align:left}.dhl-card td,.dhl-card th{padding:13px;border-bottom:1px solid #e4edf6}</style></head>
+<link rel="stylesheet" href="../../shared/qa-controls.css?v=37"><style>#mtk-gantt-panel .panel-header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}#mtkReadoutGantt{max-height:480px;overflow:auto;margin-top:16px}.mtk-export-list{width:100%;border-collapse:collapse}.mtk-export-list th{position:sticky;top:0;background:#e9f0f7;z-index:1;text-align:left}.mtk-export-list th,.mtk-export-list td{padding:10px 14px;border-bottom:1px solid #dce5ef}.mtk-export-list td:first-child{overflow-wrap:anywhere}.mtk-export-list button{min-height:40px;padding:8px 16px;white-space:nowrap}</style><style>.gantt-search-fields{display:flex;align-items:flex-end;flex-wrap:wrap;gap:16px;margin:16px 0}.gantt-search-fields label{display:flex;flex:1 1 190px;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#59718d}.gantt-search-fields input,.gantt-search-fields select{width:100%;box-sizing:border-box;height:42px;border:1px solid #ccdbee;border-radius:7px;padding:8px 12px;background:#fff;color:#173753;font:inherit}.gantt-search-fields button{height:42px}.mtk-export-list td:last-child,.mtk-export-list th:last-child{text-align:right;width:180px}</style><script src="dhl-search.js?v=85"></script><style>.dhl-card{padding:28px;margin:24px 0;background:#fff;border:1px solid #d6e2ee;border-radius:16px}.dhl-card h2{margin:0 0 20px}.dhl-filters{display:flex;gap:16px;align-items:end}.dhl-filters label{display:flex;flex-direction:column;gap:7px;flex:0 1 420px;font-size:13px;color:#56718e}.dhl-filters input{height:42px;width:100%;padding:10px 12px;border:1px solid #c8d9ec;border-radius:7px;font:inherit}.dhl-filters button{min-height:42px}.dhl-card table{width:100%;border-collapse:collapse}.dhl-card th{background:#eaf1f7;text-align:left}.dhl-card td,.dhl-card th{padding:13px;border-bottom:1px solid #e4edf6}</style><style>
+.rel-tabs{display:flex;flex-wrap:wrap;gap:4px;margin:18px 0;border-bottom:1px solid #c9d9ea}
+.rel-tabs button{border:0;border-radius:0;background:transparent;color:#244766;min-height:44px;padding:8px 14px}
+.rel-tabs button[aria-pressed=true]{background:#1268ad;color:#fff;font-weight:700}
+.rel-panel-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.rel-panel-grid>.panel{min-width:0;margin:0}.rel-panel-grid .table-wrap{overflow:auto;max-width:100%}
+.rel-panel-grid .dhl-filters{flex-wrap:wrap}.rel-panel-grid .dhl-filters label{min-width:0}
+#relCustomerView[hidden],#relDuration[hidden],#relMaker[hidden]{display:none}
+@media(max-width:1000px){.rel-panel-grid{grid-template-columns:1fr}}
+</style></head>
 <body>
   <a class="qa-back-link" href="../../index.html">← QA Page</a>
 
@@ -45,11 +54,21 @@
     <section class="hero">
       <div><p class="eyebrow">QUALITY ASSURANCE / RELIABILITY</p><h1>REL Schedule</h1>
         <p class="subtitle">고객 Report와 주요 readout 일정을 한곳에서 관리합니다.</p>
-        <nav class="section-nav"><a href="#reports">Report 발송</a><a href="#summary">Summary 일정</a><a href="#delays">지연 보기</a><a href="#files">Excel 파일</a><a href="#mtk-gantt-panel">REL Gantt</a></nav>
+        <nav class="section-nav"><a href="#reports">Report 발송</a><a href="#summary">Summary 일정</a><a href="#delays">지연 보기</a><a href="#files">Excel 파일</a><a href="#mtk-gantt-panel">REL Gantt</a><a href="#dhl">DHL</a></nav>
       </div>
       <div class="hero-card"><span id="firebaseStatus" class="status warning">연결 중…</span><p>오늘</p><strong id="todayLabel">—</strong><small id="authStatus">Auth 대기 중</small></div>
     </section>
     <p id="actionNotice" class="action-notice" role="status" hidden></p>
+    <nav id="relTabs" class="rel-tabs" aria-label="Reliability 화면"></nav>
+    <section class="panel" id="relDuration" hidden>
+      <h2>Reliability Duration Trend Chart</h2>
+      <p>고객별 REL Item 및 Shipping 소요 시간 추이를 표시할 영역입니다.</p>
+    </section>
+    <section class="panel" id="relMaker" hidden>
+      <h2>Reliability Schedule Report Maker</h2>
+      <p>신뢰성 Item 선택과 Excel 일정 초안 생성 화면입니다. 초안 생성은 후속 단계에서 연결합니다.</p>
+    </section>
+    <div id="relCustomerView">
     <section id="alarmBar" class="alarm-bar quiet">
       <b id="alarmBarText">알림 대상 항목이 없습니다.</b>
       <span class="push">
@@ -58,6 +77,7 @@
       </span>
     </section>
 
+    <div class="rel-panel-grid">
     <section class="panel" id="reports">
       <div class="panel-header"><div><p class="section-kicker">01 / CUSTOMER REPORTS</p><h2>Report 발송 관리 <span id="reportCount" class="count-label"></span></h2><p>발송일과 승인을 저장하면 다운로드 Excel에도 반영됩니다. Interim 발송은 주황색, Full 발송은 초록색 탭으로 표시합니다.</p></div></div>
       <div class="table-wrap report-wrap"><table><thead><tr><th>Plan</th><th>Report</th><th>Due date</th><th>Delay</th><th>Send to Cust</th><th>Approval</th><th></th></tr></thead><tbody id="reportBody"></tbody></table></div>
@@ -146,15 +166,15 @@
       </div>
     </section>
 
-    <section class="panel">
+    <section class="panel" id="uploadedReports">
       <div class="panel-header">
         <div>
-          <h2>Uploaded Plan List</h2>
+          <h2>Uploaded Rel Report</h2>
           <p>Download Excel을 누르면 모든 일정 시트에 Report·Summary를 보완하고, 저장한 일정·발송 정보까지 반영합니다. 이전 파일에서 권한 오류가 나면 원본을 한 번 다시 업로드해 주세요.</p>
         </div>
         <div style="display:flex;gap:8px">
           <button id="reloadBtn" type="button" class="secondary">Firestore 새로고침</button>
-          <button id="clearAllBtn" type="button" class="danger">전체 삭제 (Local+Firestore)</button>
+          <button id="clearAllBtn" type="button" class="danger">전체 고객 이력 삭제 (Local+Firestore)</button>
         </div>
       </div>
       <div class="table-wrap compact">
@@ -178,9 +198,11 @@
       </div>
     </section>
 <section class="panel" id="mtk-gantt-panel"><div class="panel-header"><h2>REL · Gantt Export</h2><span id="mtkGanttCount" role="status"></span></div><div class="gantt-search-fields"><label>Customer<select id="ganttCustomer"><option value="">전체 고객</option></select></label><label>Sheet / REL No / 파일명<input id="ganttSearch" type="search" placeholder="시트명 또는 문서번호"></label><label>Device<input id="ganttDevice" type="search" placeholder="Device 일부 또는 전체"></label><label>Lot<input id="ganttLot" type="search" placeholder="Assy / FT Lot 일부 또는 전체"></label><button id="ganttReset" type="button" class="secondary">검색 초기화</button></div><div id="mtkReadoutGantt" class="table-wrap"></div></section>
-  <section class="section-card dhl-card"><h2>DHL 조회</h2><div class="dhl-filters"><label>DHL# <input id="dhlSearch" type="search" placeholder="예: 7145005921"></label><button type="button" onclick="document.getElementById('dhlSearch').value='';document.getElementById('dhlSearch').dispatchEvent(new Event('input'))">검색 초기화</button></div><div id="dhlResults" style="overflow:auto;margin-top:16px"></div></section></main>
+  <section class="panel dhl-card" id="dhl"><h2>DHL 조회</h2><div class="dhl-filters"><label>DHL# <input id="dhlSearch" type="search" placeholder="예: 7145005921"></label><button type="button" onclick="document.getElementById('dhlSearch').value='';document.getElementById('dhlSearch').dispatchEvent(new Event('input'))">검색 초기화</button></div><div id="dhlResults" style="overflow:auto;margin-top:16px"></div></section>
+    </div>
+    </div>
+  </main>
 
-  <script src="../../shared/auto-mail-client.js?v=85"></script><script type="module" src="rel-schedule-alert.js?v=118"></script>
+  <script src="../../shared/auto-mail-client.js?v=85"></script><script type="module" src="rel-schedule-alert.js?v=20261202-layout"></script>
 <script defer src="../../shared/qa-context.js?v=35"></script></body>
 </html>
-

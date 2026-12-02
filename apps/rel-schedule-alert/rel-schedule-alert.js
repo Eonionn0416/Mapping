@@ -911,7 +911,7 @@ function renderMetrics() {
   ui.m.planned.textContent = counts.planned;
   ui.m.done.textContent = counts.done;
   ui.m.total.textContent = viewRows.length.toLocaleString();
-  ui.m.plans.textContent = new Set(viewRows.map(r => r.sheetName)).size;
+  ui.m.plans.textContent = new Set(viewRows.filter(inRelCustomer).map(r => r.sheetName)).size;
   if (ui.m.recv) ui.m.recv.textContent = recvCheckAlerts().length;
   if (ui.m.handoff) ui.m.handoff.textContent = handoffAlerts().length;
   if (ui.m.newRows) ui.m.newRows.textContent = lastUploadDiff.created.toLocaleString();
@@ -928,10 +928,10 @@ function fillSelect(select, values, allLabel) {
 }
 
 function refreshFilters() {
-  const plans = Array.from(new Set(viewRows.map(r => r.sheetName))).sort();
+  const plans = Array.from(new Set(viewRows.filter(inRelCustomer).map(r => r.sheetName))).sort();
   fillSelect(ui.planSelect, plans, "전체 Plan");
   const plan = ui.planSelect.value;
-  const criteria = Array.from(new Set(viewRows.filter(r => !plan || r.sheetName === plan).map(r => r.criteria))).sort();
+  const criteria = Array.from(new Set(viewRows.filter(r => inRelCustomer(r) && (!plan || r.sheetName === plan)).map(r => r.criteria))).sort();
   fillSelect(ui.criteriaSelect, criteria, "전체 Criteria");
   ui.statusSelect.innerHTML='<option value="alert">미완료 지연 일정</option>';
   ui.statusSelect.value='alert';ui.statusSelect.disabled=true;
@@ -943,6 +943,7 @@ function filteredRows() {
   const status = "alert";
   const term = normalizeText(ui.searchInput.value).toLowerCase();
   return summaryViewRows().filter(row => {
+    if (!inRelCustomer(row)) return false;
     if (plan && row.sheetName !== plan) return false;
     if (!el("showPrealerts").checked && row.state.code === "prealarm" && row.dateOut > today && !row.recvCheck && !row.handoff) return false;
     if (criteria && row.criteria !== criteria) return false;
@@ -1064,7 +1065,7 @@ function selectPlanFromRow(dedupeKey) {
 
 function renderPlanList() {
   const map = new Map();
-  viewRows.forEach(row => {
+  viewRows.filter(inRelCustomer).forEach(row => {
     const key = `${row.sourceFileName || "(local)"}|${row.sheetName}`;
     if (!map.has(key)) {
       map.set(key, {
@@ -1209,7 +1210,7 @@ function renderGantt() {
   if(typeof Chart === "undefined")return;
   if(ganttChart){ganttChart.destroy();ganttChart=null;}
   const plan=timelinePlan||ui.planSelect.value;
-  const rows=summaryViewRows().filter(r=>(!plan||r.sheetName===plan)&&!r.state.done&&r.dateOut&&r.dateOut<=today&&!r.muted&&isAlerting(r.state.code))
+  const rows=summaryViewRows().filter(r=>inRelCustomer(r)&&(!plan||r.sheetName===plan)&&!r.state.done&&r.dateOut&&r.dateOut<=today&&!r.muted&&isAlerting(r.state.code))
     .sort((a,b)=>a.dateOut.localeCompare(b.dateOut));
   ui.ganttLegend.textContent=rows.length?`D-Day 포함 · ${rows.length}개 표시`:'현재 선택 범위에 D-Day 또는 지연된 알림 대상이 없습니다.';
   ui.ganttChart.parentElement.style.height=`${Math.max(140,rows.length*42+55)}px`;
@@ -1320,7 +1321,7 @@ function runAlertCycle({ forceAlert = false } = {}) {
   const scheduleAlerts = activeAlerts();
   const recvAlerts = recvCheckAlerts();
   const handoffAlertsList = handoffAlerts();
-  renderAlarmBar(scheduleAlerts, recvAlerts, handoffAlertsList);
+  renderAlarmBar(scheduleAlerts.filter(inRelCustomer), recvAlerts.filter(inRelCustomer), handoffAlertsList.filter(inRelCustomer));
 
 
 }
@@ -1331,22 +1332,65 @@ function runAlertCycle({ forceAlert = false } = {}) {
 const PCN_HISTORY_STORE='relScheduleAlert.pcnHistory';let pcnHistory=readLS(PCN_HISTORY_STORE,[]);if(!Array.isArray(pcnHistory))pcnHistory=[];const pcnSynced=new Map();let pcnSyncBusy=false;
 function renderPCN(){
  const current=PCNCore.plans(viewRows),map=new Map(pcnHistory.map(p=>[p.historyKey,p]));for(const p of current)map.set(p.historyKey,{...p,id:makeDocId('PCN::'+p.historyKey)});pcnHistory=[...map.values()];writeLS(PCN_HISTORY_STORE,pcnHistory);
- const cust=el('pcnCustomer').value,q=el('pcnSearch').value,shown=pcnHistory.filter(p=>PCNCore.matches(p,cust,q));el('pcnCount').textContent=shown.length+' PCN';
+ const cust=activeRelTab==='All'?el('pcnCustomer').value:'',q=el('pcnSearch').value,shown=pcnHistory.filter(p=>inRelCustomer(p)&&PCNCore.matches(p,cust,q));el('pcnCount').textContent=shown.length+' PCN';
  el('pcnBody').innerHTML=shown.map(p=>`<tr><td>${escapeHtml(p.customer)}</td><td><b>${escapeHtml(p.title)}</b><small class="row-subtitle">${escapeHtml(p.sheetName)} · ${escapeHtml(p.relNo)}</small></td><td>${escapeHtml(p.changeFrom)}</td><td>${escapeHtml(p.changeTo)}</td><td>${p.aiNo?'<a href="../ai-bi-comparison/?ai='+encodeURIComponent(p.aiNo)+'">'+escapeHtml(p.aiNo)+' · Para / 이전 Rev</a>':'AI No 미기재'}</td><td>${escapeHtml(p.status)}<br>${escapeHtml(p.date)}</td><td><details class="pcn-identifiers"><summary>Device ${p.devices.length} · Lot ${p.lots.length} 보기</summary><div class="pcn-identifier-content"><b>Device</b>${p.devices.length?'<ul>'+p.devices.map(v=>'<li>'+escapeHtml(v)+'</li>').join('')+'</ul>':'<p>미기재</p>'}<b>Lot</b>${p.lots.length?'<ul>'+p.lots.map(v=>'<li>'+escapeHtml(v)+'</li>').join('')+'</ul>':'<p>미기재</p>'}</div></details></td></tr>`).join('')||'<tr><td colspan="7" class="empty">PCN 이력이 없습니다. Change From/To가 있는 REL Excel을 업로드하세요.</td></tr>';
  syncPCNHistory();
 }
 async function syncPCNHistory(){if(relClearing||pcnSyncBusy||!db||!currentUser)return;const changed=pcnHistory.filter(p=>pcnSynced.get(p.id)!==JSON.stringify(p));if(!changed.length)return;pcnSyncBusy=true;try{for(let i=0;i<changed.length;i+=350){const b=writeBatch(db);for(const p of changed.slice(i,i+350))b.set(doc(db,'pcnHistories',p.id),{...p,uploadedAt:serverTimestamp()});await b.commit();for(const p of changed.slice(i,i+350))pcnSynced.set(p.id,JSON.stringify(p));}}catch(e){el('pcnCount').textContent+=' · DB 저장 대기';}finally{pcnSyncBusy=false;}}
 el('pcnCustomer').addEventListener('change',renderPCN);el('pcnSearch').addEventListener('input',renderPCN);
 
+let activeRelTab='All';
+function relCustomer(source){
+ const row=typeof source==='string'?{sourceFileName:source}:source;
+ const file=String(row.sourceFileName||'');
+ const code=String(row.customerCode||row.customer||
+  file.match(/\b(?:test plan|schedule)\s+for\s+([a-z]{2,8})(?=\d|[\s._-]|$)/i)?.[1]||
+  PCNCore.customer(file)||'').trim().toUpperCase();
+ return /^(?:AST|BDR|BTDR|AUSTIN)$/.test(code)?'BDR':code;
+}
+function inRelCustomer(row){
+ return activeRelTab==='All'||relCustomer(row)===activeRelTab;
+}
+function renderRelTabs(){
+ const customers=new Set([...rawRows.map(relCustomer),...pcnHistory.map(relCustomer),...[...workbookModels.keys()].map(relCustomer)].filter(Boolean));
+ const tabs=[['duration','Reliability Duration Trend Chart'],['maker','Reliability Schedule Report Maker'],['All','All'],
+  ...[...customers].sort().map(code=>[code,code])];
+ if(!tabs.some(([id])=>id===activeRelTab))activeRelTab='All';
+ const host=el('relTabs');
+ host.replaceChildren(...tabs.map(([id,label])=>{
+  const button=document.createElement('button');
+  button.type='button';button.textContent=label;
+  button.setAttribute('aria-pressed',String(id===activeRelTab));
+  button.onclick=()=>{
+   if(activeRelTab===id)return;
+   activeRelTab=id;timelinePlan=null;ui.planSelect.value='';ui.criteriaSelect.value='';
+   refreshAll();
+   [...host.children].find(candidate=>candidate.getAttribute('aria-pressed')==='true')?.focus({preventScroll:true});
+  };
+  return button;
+ }));
+ el('relDuration').hidden=activeRelTab!=='duration';
+ el('relMaker').hidden=activeRelTab!=='maker';
+ el('relCustomerView').hidden=activeRelTab==='duration'||activeRelTab==='maker';
+ el('pcnCustomer').disabled=activeRelTab!=='All';
+}
+document.querySelector('.section-nav').addEventListener('click',event=>{
+ if(event.target.closest('a')&&el('relCustomerView').hidden){
+  activeRelTab='All';refreshAll();
+ }
+});
+
 function refreshAll(options = {}) {
   evaluateRows();
+  renderRelTabs();
+  if(el('relCustomerView').hidden)return;
   refreshFilters();
   renderReports();
   renderTable();
   renderPlanList();
   renderPCN();
   renderGantt();
-  renderMtkGantt(rawRows);
+  renderMtkGantt(rawRows.filter(inRelCustomer));
   runAlertCycle(options);
 }
 
@@ -1684,6 +1728,7 @@ async function persistDoneToWorkbook(key,checked){
 function renderReports(){renderDhlSearch();
  const filter=ui.planSelect.value,rows=[];
  for(const [name,model] of workbookModels)for(const s of model.sheets){
+  if(!inRelCustomer(name))continue;
   if(isTemplateSheet(s.name)||!s.header||!normalizeText(s.relNo)||(filter&&filter!==s.name))continue;
   for(const r of s.reports){if(r.issue==='N/A')continue;
    const stored=reportStates[name+'|'+s.name+'|'+r.label]||{},sent=stored.sent??serialDate(r.sent),approval=stored.approval??r.approval;
@@ -1778,5 +1823,5 @@ async function handleFiles(files,strict=false){
 }
 QAAutoMail.start('rel',()=>relAutoReady&&!!db&&!!currentUser&&!relImportBusy&&!relClearing&&!relAutoPaused,async file=>{await handleFiles([file],true);},{forceOnClick:true,onManual:()=>{relAutoPaused=false;localStorage.removeItem('relScheduleAlert.autoPaused');}});
 
-function renderDhlSearch(){const q=document.getElementById('dhlSearch').value;const hits=DHLSearch.find(rawRows,q);const body=document.getElementById('dhlResults');body.replaceChildren();if(!q.trim())return;const table=document.createElement('table');for(const [index,row] of [['Title','Sheet','Criteria','Readout','Rel item','Condition','Status','DHL#'],...hits.map(r=>[r.title||r.sheetName,r.sheetName,r.criteria,r.readout,r.item,r.condition,r.status,r.tracking])].entries()){const tr=document.createElement('tr');for(const value of row){const td=document.createElement(index?'td':'th');td.textContent=value||'—';tr.append(td);}table.append(tr);}body.append(table);if(!hits.length)body.append('일치하는 DHL 번호가 없습니다. 최신 Excel을 다시 가져와 주세요.');}
+function renderDhlSearch(){const q=document.getElementById('dhlSearch').value;const hits=DHLSearch.find(rawRows.filter(inRelCustomer),q);const body=document.getElementById('dhlResults');body.replaceChildren();if(!q.trim())return;const table=document.createElement('table');for(const [index,row] of [['Title','Sheet','Criteria','Readout','Rel item','Condition','Status','DHL#'],...hits.map(r=>[r.title||r.sheetName,r.sheetName,r.criteria,r.readout,r.item,r.condition,r.status,r.tracking])].entries()){const tr=document.createElement('tr');for(const value of row){const td=document.createElement(index?'td':'th');td.textContent=value||'—';tr.append(td);}table.append(tr);}body.append(table);if(!hits.length)body.append('일치하는 DHL 번호가 없습니다. 최신 Excel을 다시 가져와 주세요.');}
 document.getElementById('dhlSearch').addEventListener('input',renderDhlSearch);
