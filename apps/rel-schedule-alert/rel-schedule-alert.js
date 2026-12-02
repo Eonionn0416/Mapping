@@ -3,7 +3,7 @@ import * as PCNCore from "./pcn-core.js?v=35";
 import { readPlanWorkbook, upgradeWorkbook, serialDate, dateSerial, seoulToday } from "./rel-workbook.js?v=46";
 import { fileCache } from "./rel-file-cache.js";
 import { durationGroups, durationRecommendations, renderDurationTrend } from "./duration-trend.js";
-import { setDurationRecommendation } from "./report-maker.js?v=20261202-duration";
+import { setDurationRecommendation } from "./report-maker.js?v=20261202-maker-simple";
 /**
  * REL Schedule Alert
  * - Reliability test plan Excel의 각 Sheet / Criteria / Rel item 일정을 Firestore에 누적
@@ -1384,7 +1384,7 @@ function refreshAll(options = {}) {
   if (activeRelTab === 'duration' || activeRelTab === 'maker') {
     const groups = durationGroups(rawRows.filter(row => !isTemplateSheet(row.sheetName)), relCustomer, row => isDone(row, statusMap.get(row.dedupeKey)));
     if (activeRelTab === 'duration') renderDurationTrend(el('relDuration'), groups);
-    else setDurationRecommendation(durationRecommendations(groups));
+    else setDurationRecommendation(durationRecommendations(groups), el("durationCustomer").value);
   }
   if(el('relCustomerView').hidden)return;
   refreshFilters();
@@ -1842,3 +1842,4 @@ QAAutoMail.start('rel',()=>relAutoReady&&!!db&&!!currentUser&&!relImportBusy&&!r
 
 function renderDhlSearch(){const q=document.getElementById('dhlSearch').value;const hits=DHLSearch.find(rawRows.filter(inRelCustomer),q);const body=document.getElementById('dhlResults');body.replaceChildren();if(!q.trim())return;const table=document.createElement('table');for(const [index,row] of [['Title','Sheet','Criteria','Readout','Rel item','Condition','Status','DHL#'],...hits.map(r=>[r.title||r.sheetName,r.sheetName,r.criteria,r.readout,r.item,r.condition,r.status,r.tracking])].entries()){const tr=document.createElement('tr');for(const value of row){const td=document.createElement(index?'td':'th');td.textContent=value||'—';tr.append(td);}table.append(tr);}body.append(table);if(!hits.length)body.append('일치하는 DHL 번호가 없습니다. 최신 Excel을 다시 가져와 주세요.');}
 document.getElementById('dhlSearch').addEventListener('input',renderDhlSearch);
+

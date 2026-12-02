@@ -93,19 +93,7 @@
     <section class="panel" id="relMaker" hidden>
 <h2>Schedule report maker</h2>
 <form id="makerForm">
- <div id="maker-meta" class="maker-fields">
-  <label>Customer code<input name="customer" placeholder="MTK" required pattern="[A-Za-z0-9_-]+"></label>
-  <label>Title<input name="title" required></label>
-  <label>Receive date<input name="receive" type="date" required></label>
-  <label>Rel.#<input name="relNo" required></label>
-  <label>Package Type<input name="packageType"></label>
-  <label>PKG Size<input name="packageSize"></label>
-  <label>Lead Size<input name="lead"></label>
-  <label>Change From<input name="changeFrom"></label>
-  <label>Change To<input name="changeTo"></label>
-  <label>Lot Qty<input name="lotCount" type="number" min="1" max="100" value="1" required></label>
- </div>
- <h3>T0 Test result</h3><div class="maker-scroll" id="makerLots"></div>
+ <div class="maker-fields"><label>Lot Qty<input name="lotCount" type="number" min="1" max="100" value="1" required></label></div>
  <div class="maker-workspace">
   <aside id="makerPalette"><h3>Criteria 추가</h3><p>오른쪽으로 끌어 놓거나 클릭하세요.</p></aside>
   <div id="makerStack" aria-label="Criteria 일정"></div>
@@ -205,6 +193,7 @@
 </div>
   </main>
 
-  <script src="../../shared/auto-mail-client.js?v=85"></script><script type="module" src="rel-schedule-alert.js?v=20261202-duration"></script>
+  <script src="../../shared/auto-mail-client.js?v=85"></script><script type="module" src="rel-schedule-alert.js?v=20261202-maker-simple"></script>
 <script defer src="../../shared/qa-context.js?v=35"></script></body>
 </html>
+
