@@ -17,8 +17,10 @@ export function durationGroups(rows, customerOf, isComplete) {
     const duration = numeric(row.duration), delay = numeric(row.delay);
     if (!row.relItem || !/^\d{4}-\d{2}-\d{2}$/.test(row.dateIn) || !Number.isFinite(duration) || duration < 0) continue;
     const customer = normalized(customerOf(row));
-    const key = durationKey(row.relItem, row.condition);
-    const identity = JSON.stringify([customer, row.relNo || row.sheetName, row.criteria, key, row.dateIn, row.dateOut, duration, delay]);
+    const criteria = String(row.criteria ?? '').trim() || 'Criteria 미기재';
+    const itemKey = durationKey(row.relItem, row.condition);
+    const key = JSON.stringify([normalized(criteria),itemKey]);
+    const identity = JSON.stringify([customer, row.relNo || row.sheetName, key, row.dateIn, row.dateOut, duration, delay]);
     const done = isComplete(row);
     if (seen.has(identity)) {
       seen.get(identity).done ||= done;
@@ -27,7 +29,7 @@ export function durationGroups(rows, customerOf, isComplete) {
     const point = {customer, date: row.dateIn, duration, delay: Number.isFinite(delay) ? delay : null, done};
     seen.set(identity, point);
     if (!groups.has(key)) {
-      groups.set(key, {key, item: row.relItem, condition: JSON.parse(key)[1] ? (row.condition ?? '') : '', points: []});
+      groups.set(key, {key, criteria, itemKey, item: row.relItem, condition: JSON.parse(itemKey)[1] ? (row.condition ?? '') : '', points: []});
     }
     groups.get(key).points.push(point);
   }
@@ -43,18 +45,15 @@ export function recommendedDays(points) {
 }
 
 export function durationRecommendations(groups) {
-  const recommendations = new Map();
+  const samples = new Map();
   for (const group of groups) {
-    const byCustomer = new Map();
     for (const point of group.points) {
-      if (!byCustomer.has(point.customer)) byCustomer.set(point.customer, []);
-      byCustomer.get(point.customer).push(point);
-    }
-    for (const [customer, points] of byCustomer) {
-      const recommendation = recommendedDays(points);
-      if (recommendation) recommendations.set(JSON.stringify([customer,group.key]),recommendation.days);
+      const key = JSON.stringify([point.customer,group.itemKey]);
+      if (!samples.has(key)) samples.set(key, []);
+      samples.get(key).push(point);
     }
   }
+  const recommendations = new Map([...samples].map(([key,points])=>[key,recommendedDays(points)?.days]));
   return (customer,item,condition) => recommendations.get(JSON.stringify([normalized(customer),durationKey(item,condition)]));
 }
 
@@ -111,6 +110,7 @@ function chart(title, points, valueOf) {
 
 export function renderDurationTrend(host, groups) {
   const customer = host.querySelector('#durationCustomer');
+  const criteria = host.querySelector('#durationCriteria');
   const item = host.querySelector('#durationItem');
   const output = host.querySelector('#durationCharts');
   const fill = (select, options) => {
@@ -133,12 +133,19 @@ export function renderDurationTrend(host, groups) {
       chart('Delay (일)',points,p=>p.delay??(p.done?0:null))
     ] : []));
   };
-  const filter = () => {
-    fill(item,groups.filter(g=>g.points.some(p=>!customer.value||p.customer===customer.value))
+  const customerGroups = () => groups.filter(g=>g.points.some(p=>!customer.value||p.customer===customer.value));
+  const filterItems = () => {
+    fill(item,customerGroups().filter(g=>normalized(g.criteria)===criteria.value)
       .map(g=>[g.key,[g.item,g.condition].filter(Boolean).join(' · ')]));
     draw();
   };
-  customer.onchange=filter;
+  const filterCriteria = () => {
+    const names = new Map(customerGroups().map(g=>[normalized(g.criteria),g.criteria]));
+    fill(criteria,[...names].sort((a,b)=>a[1].localeCompare(b[1],undefined,{numeric:true})));
+    filterItems();
+  };
+  customer.onchange=filterCriteria;
+  criteria.onchange=filterItems;
   item.onchange=draw;
-  filter();
+  filterCriteria();
 }
