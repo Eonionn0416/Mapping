@@ -4,7 +4,7 @@ import {mtkLotFamily} from '../../shared/mtk-lot.js';
 import {load as loadSan,ingest as ingestSan} from '../cycle-lot/data.js';
 import * as C from '../../shared/equipment-core.js?v=120';
 import * as Store from '../../shared/equipment-store.js?v=132';
-import {loadYields} from './yield-sources.js?v=125';
+import {loadYields} from './yield-sources.js?v=20261202-bdr';
 const $=id=>document.getElementById(id),esc=Store.esc,fmt=v=>v==null?'—':typeof v==='number'?v.toLocaleString(undefined,{maximumFractionDigits:4}):String(v);let equipment=[],yieldRecords=[],busy=false;
 const table=(headers,rows)=>'<div class="wrap"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(fmt(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
 async function ingest(file){
@@ -382,7 +382,7 @@ function stageCards(rows){
   const input=data.reduce((sum,r)=>sum+(r.input||0),0);
   const scale=hasInput&&input>0?1e6/input:1;
   const unit=scale===1&&!(hasInput&&input>0)?'Qty':'DPPM';
-  const chart=paretoChart(pairs,total,scale,unit);
+  const chart=stage==='Bump'&&!pairs.length&&data.length&&data.every(r=>r.input>0&&r.reject===0)?'<p>Bump 불량 0건</p>':paretoChart(pairs,total,scale,unit);
   const y=stageYield(data);
   return '<section class="stage"><h3>'+stage+' Yield</h3><strong>'+(y==null?'—':fmt(y)+'%')+'</strong>'+ (data.some(y=>y.parent)?' · 모 Lot 수율 포함':'')+'<div class="stage-hold">'+holdBadges(rows,stage)+'</div><h4>Defect Pareto · '+unit+' / 누적 %</h4>'+chart+'</section>';
  }).join('')+'</div>';
