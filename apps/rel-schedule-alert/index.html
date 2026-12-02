@@ -22,6 +22,14 @@
 .rel-panel-grid .dhl-filters{flex-wrap:wrap}.rel-panel-grid .dhl-filters label{min-width:0}
 #relCustomerView[hidden],#relDuration[hidden],#relMaker[hidden]{display:none}
 @media(max-width:1000px){.rel-panel-grid{grid-template-columns:1fr}}
+</style><style>
+#dropZone{margin-top:12px}
+.rel-panel-grid>#reports,.rel-panel-grid>#pcn,.rel-panel-grid>#uploadedReports{grid-column:1/-1}
+.rel-delay-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start;min-width:0}
+.rel-delay-pair>.panel{min-width:0;margin:0;padding:16px}
+.rel-delay-pair .dhl-filters{display:grid;gap:8px}.rel-delay-pair .dhl-filters input{box-sizing:border-box}
+.uploaded-actions{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:750px){.rel-delay-pair{grid-template-columns:1fr}}
 </style></head>
 <body>
   <a class="qa-back-link" href="../../index.html">← QA Page</a>
@@ -54,7 +62,7 @@
     <section class="hero">
       <div><p class="eyebrow">QUALITY ASSURANCE / RELIABILITY</p><h1>REL Schedule</h1>
         <p class="subtitle">고객 Report와 주요 readout 일정을 한곳에서 관리합니다.</p>
-        <nav class="section-nav"><a href="#reports">Report 발송</a><a href="#summary">Summary 일정</a><a href="#delays">지연 보기</a><a href="#files">Excel 파일</a><a href="#mtk-gantt-panel">REL Gantt</a><a href="#dhl">DHL</a></nav>
+        <button id="dropZone" type="button" class="primary">Excel 업로드</button><input id="excelFiles" type="file" accept=".xlsx,.xlsm" multiple hidden><ul id="selectedFileList" hidden></ul>
       </div>
       <div class="hero-card"><span id="firebaseStatus" class="status warning">연결 중…</span><p>오늘</p><strong id="todayLabel">—</strong><small id="authStatus">Auth 대기 중</small></div>
     </section>
@@ -78,11 +86,7 @@
     </section>
 
     <div class="rel-panel-grid">
-    <section class="panel" id="reports">
-      <div class="panel-header"><div><p class="section-kicker">01 / CUSTOMER REPORTS</p><h2>Report 발송 관리 <span id="reportCount" class="count-label"></span></h2><p>발송일과 승인을 저장하면 다운로드 Excel에도 반영됩니다. Interim 발송은 주황색, Full 발송은 초록색 탭으로 표시합니다.</p></div></div>
-      <div class="table-wrap report-wrap"><table><thead><tr><th>Plan</th><th>Report</th><th>Due date</th><th>Delay</th><th>Send to Cust</th><th>Approval</th><th></th></tr></thead><tbody id="reportBody"></tbody></table></div>
-    </section>
-    <section class="panel" id="summary">
+<section class="panel" id="summary">
       <div class="panel-header">
         <div>
           <p class="section-kicker">02 / READOUT CHECKPOINTS</p><h2>Summary 일정 <span id="summaryCount" class="count-label"></span></h2>
@@ -122,8 +126,7 @@
         </table>
       </div>
     </section>
-
-    <section class="panel" id="delays">
+<div class="rel-delay-pair"><section class="panel" id="delays">
       <div class="panel-header">
         <div>
           <p class="section-kicker">03 / DELAY FOCUS</p><h2>D-Day · 지연 주요 일정</h2>
@@ -134,39 +137,13 @@
       <div class="gantt-wrap">
         <canvas id="ganttChart"></canvas>
       </div>
+    </section><section class="panel dhl-card" id="dhl"><h2>DHL 조회</h2><div class="dhl-filters"><label>DHL# <input id="dhlSearch" type="search" placeholder="예: 7145005921"></label><button type="button" onclick="document.getElementById('dhlSearch').value='';document.getElementById('dhlSearch').dispatchEvent(new Event('input'))">검색 초기화</button></div><div id="dhlResults" style="overflow:auto;margin-top:16px"></div></section></div>
+<section class="panel" id="reports">
+      <div class="panel-header"><div><p class="section-kicker">01 / CUSTOMER REPORTS</p><h2>Report 발송 관리 <span id="reportCount" class="count-label"></span></h2><p>발송일과 승인을 저장하면 다운로드 Excel에도 반영됩니다. Interim 발송은 주황색, Full 발송은 초록색 탭으로 표시합니다.</p></div></div>
+      <div class="table-wrap report-wrap"><table><thead><tr><th>Plan</th><th>Report</th><th>Due date</th><th>Delay</th><th>Send to Cust</th><th>Approval</th><th></th></tr></thead><tbody id="reportBody"></tbody></table></div>
     </section>
-
-    <section class="panel" id="pcn"><div class="panel-header"><div><p class="section-kicker">PCN HISTORY</p><h2>PCN List <span id="pcnCount" class="count-label"></span></h2><p>완료 여부와 관계없이 PCN 이력을 조회합니다. AI/BI 번호를 누르면 Para와 이전 Revision 변경점을 확인합니다.</p></div></div><div class="filters"><label>Customer<select id="pcnCustomer"><option value="">전체</option><option>MNT</option><option>MTK</option><option>AUSTIN</option></select></label><label>PCN / Lot / Device / AI No / From / To<input id="pcnSearch" type="search" placeholder="PCN 이력 검색"></label></div><div class="table-wrap"><table><thead><tr><th>Customer</th><th>PCN / Plan</th><th>Change From</th><th>Change To</th><th>AI/BI Para / Rev</th><th>상태 / 최근 Due</th><th>Device / Lot</th></tr></thead><tbody id="pcnBody"></tbody></table></div></section>
-
-    <section class="panel" id="files">
-      <div class="panel-header">
-        <div>
-          <p class="section-kicker">04 / EXCEL WORKBOOKS</p><h2>Excel 업로드</h2>
-          <p>
-            <b>Cirteria / Rel item / Date in / Duration / Date out</b> header가 있는 Sheet와
-            <b>Test item / Duration / Date in / Date out</b> 형식(Tianchi 계열) Sheet를 모두 자동 인식합니다.
-            같은 Plan을 다시 넣으면 <b>바뀐 row만</b> 갱신합니다. 중복 판단에 파일명이 들어가지 않으므로
-            제목의 <b>WW</b>가 매주 바뀌어도 같은 항목으로 인식합니다.
-          </p>
-        </div>
-      </div>
-
-      <div id="dropZone" class="drop-zone" role="button" tabindex="0">
-        <input id="excelFiles" type="file" accept=".xlsx,.xlsm" multiple />
-        <div class="drop-icon">⬇</div>
-        <span>Reliability test plan을 여기에 Drag &amp; Drop 하면 자동 Upload</span>
-        <small>또는 이 영역을 클릭해서 파일 선택 · 여러 개 한 번에 가능</small>
-      </div>
-
-      <div class="file-row single">
-        <div>
-          <h3>Selected / Last Dropped Files</h3>
-          <ul id="selectedFileList" class="file-list"><li class="empty-li">선택된 파일이 없습니다.</li></ul>
-        </div>
-      </div>
-    </section>
-
-    <section class="panel" id="uploadedReports">
+<section class="panel" id="pcn"><div class="panel-header"><div><p class="section-kicker">PCN HISTORY</p><h2>PCN List <span id="pcnCount" class="count-label"></span></h2><p>완료 여부와 관계없이 PCN 이력을 조회합니다. AI/BI 번호를 누르면 Para와 이전 Revision 변경점을 확인합니다.</p></div></div><div class="filters"><label>Customer<select id="pcnCustomer"><option value="">전체</option><option>MNT</option><option>MTK</option><option>AUSTIN</option></select></label><label>PCN / Lot / Device / AI No / From / To<input id="pcnSearch" type="search" placeholder="PCN 이력 검색"></label></div><div class="table-wrap"><table><thead><tr><th>Customer</th><th>PCN / Plan</th><th>Change From</th><th>Change To</th><th>AI/BI Para / Rev</th><th>상태 / 최근 Due</th><th>Device / Lot</th></tr></thead><tbody id="pcnBody"></tbody></table></div></section>
+<section class="panel" id="uploadedReports">
       <div class="panel-header">
         <div>
           <h2>Uploaded Rel Report</h2>
@@ -188,7 +165,7 @@
               <th>Items</th>
               <th>Delayed</th>
               <th>Last Date out</th>
-              <th>File</th>
+              <th>Excel / Gantt</th>
             </tr>
           </thead>
           <tbody id="uploadedBody">
@@ -197,12 +174,10 @@
         </table>
       </div>
     </section>
-<section class="panel" id="mtk-gantt-panel"><div class="panel-header"><h2>REL · Gantt Export</h2><span id="mtkGanttCount" role="status"></span></div><div class="gantt-search-fields"><label>Customer<select id="ganttCustomer"><option value="">전체 고객</option></select></label><label>Sheet / REL No / 파일명<input id="ganttSearch" type="search" placeholder="시트명 또는 문서번호"></label><label>Device<input id="ganttDevice" type="search" placeholder="Device 일부 또는 전체"></label><label>Lot<input id="ganttLot" type="search" placeholder="Assy / FT Lot 일부 또는 전체"></label><button id="ganttReset" type="button" class="secondary">검색 초기화</button></div><div id="mtkReadoutGantt" class="table-wrap"></div></section>
-  <section class="panel dhl-card" id="dhl"><h2>DHL 조회</h2><div class="dhl-filters"><label>DHL# <input id="dhlSearch" type="search" placeholder="예: 7145005921"></label><button type="button" onclick="document.getElementById('dhlSearch').value='';document.getElementById('dhlSearch').dispatchEvent(new Event('input'))">검색 초기화</button></div><div id="dhlResults" style="overflow:auto;margin-top:16px"></div></section>
-    </div>
-    </div>
+</div>
+</div>
   </main>
 
-  <script src="../../shared/auto-mail-client.js?v=85"></script><script type="module" src="rel-schedule-alert.js?v=20261202-layout"></script>
+  <script src="../../shared/auto-mail-client.js?v=85"></script><script type="module" src="rel-schedule-alert.js?v=20261202-report-layout"></script>
 <script defer src="../../shared/qa-context.js?v=35"></script></body>
 </html>

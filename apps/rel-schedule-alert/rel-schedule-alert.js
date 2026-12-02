@@ -1,4 +1,4 @@
-import { renderMtkGantt } from "./mtk-readout-gantt.js?v=69";
+import { buildGanttPlans, exportMtkGantt } from "./mtk-readout-gantt.js?v=69";
 import * as PCNCore from "./pcn-core.js?v=35";
 import { readPlanWorkbook, upgradeWorkbook, serialDate, dateSerial, seoulToday } from "./rel-workbook.js?v=46";
 import { fileCache } from "./rel-file-cache.js";
@@ -1091,7 +1091,7 @@ function renderPlanList() {
   ui.uploadedBody.innerHTML = list.map(item => {
     const muted = planMuted(item.sheetName);
     const fileInfo = sourceFileMap.get(item.sourceFileName);
-    const downloadCell = `<button type="button" class="secondary file-download" data-file="${escapeHtml(item.sourceFileName)}">Download Excel</button>`;
+    const downloadCell = `<div class="uploaded-actions"><button type="button" class="secondary file-download" data-file="${escapeHtml(item.sourceFileName)}">Download Excel</button><button type="button" class="secondary file-gantt" data-file="${escapeHtml(item.sourceFileName)}" data-plan="${escapeHtml(item.sheetName)}">REL Gantt Export</button></div>`;
     return `<tr>
       <td>${escapeHtml(item.sourceFileName)}</td>
       <td class="criteria-cell">${escapeHtml(item.sheetName)}
@@ -1374,11 +1374,6 @@ function renderRelTabs(){
  el('relCustomerView').hidden=activeRelTab==='duration'||activeRelTab==='maker';
  el('pcnCustomer').disabled=activeRelTab!=='All';
 }
-document.querySelector('.section-nav').addEventListener('click',event=>{
- if(event.target.closest('a')&&el('relCustomerView').hidden){
-  activeRelTab='All';refreshAll();
- }
-});
 
 function refreshAll(options = {}) {
   evaluateRows();
@@ -1390,7 +1385,6 @@ function refreshAll(options = {}) {
   renderPlanList();
   renderPCN();
   renderGantt();
-  renderMtkGantt(rawRows.filter(inRelCustomer));
   runAlertCycle(options);
 }
 
@@ -1439,18 +1433,8 @@ function exportReport() {
    ============================================================ */
 function setupEvents() {
   ui.dropZone.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); ui.excelFiles.click(); });
-  ui.dropZone.addEventListener("keydown", event => {
-    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); ui.excelFiles.click(); }
-  });
   ui.excelFiles.addEventListener("click", event => event.stopPropagation());
   ui.excelFiles.addEventListener("change", async event => { const files=Array.from(event.target.files||[]);event.target.value="";await handleFiles(files); });
-  ["dragenter", "dragover"].forEach(name => {
-    ui.dropZone.addEventListener(name, event => { event.preventDefault(); ui.dropZone.classList.add("active"); });
-  });
-  ["dragleave", "drop"].forEach(name => {
-    ui.dropZone.addEventListener(name, event => { event.preventDefault(); ui.dropZone.classList.remove("active"); });
-  });
-  ui.dropZone.addEventListener("drop", event => handleFiles(event.dataTransfer?.files));
 
   // Plan(Sheet) select를 사용자가 직접 바꾸면 표 클릭으로 지정했던 timelinePlan은 해제하고
   // 다시 select 값을 기준으로 Plan Timeline이 따라가도록 합니다.
@@ -1725,6 +1709,29 @@ async function persistDoneToWorkbook(key,checked){
  const base=workbookModels.get(row.sourceFileName)?.sheets.find(s=>s.name===row.sheetName)?.records.find(r=>r.dueRef===row.dueRef);
  try{await saveChange({fileName:row.sourceFileName,sheetName:row.sheetName,dueRef:row.dueRef,rowKey:key,status:checked?'Done':base?.status||'On going'});}catch(e){setNotice('완료 상태의 Excel 반영 실패: '+e.message,true);}
 }
+function reportComplete(approval){
+ const value=normalizeText(approval);
+ return /^(?:approv(?:e|ed)|done|complete(?:d)?|approved\s*[.!]|승인(?:\s*완료)?|완료)$/i.test(value)
+   || /^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(value)
+   || /^\d{1,2}[-/.]\d{1,2}(?:[-/.]\d{2,4})?$/.test(value)
+   || /^\d{5}(?:\.0+)?$/.test(value);
+}
+async function downloadPlanGantt(button){
+ const {file,plan}=button.dataset;
+ const records=rawRows.filter(row=>row.sourceFileName===file&&row.sheetName===plan);
+ const rows=buildGanttPlans(records).flatMap(item=>item.rows);
+ if(!rows.length){setNotice('이 Plan에 내보낼 Gantt Readout이 없습니다.',true);return;}
+ button.disabled=true;
+ try{
+  const bytes=await exportMtkGantt(rows,window.JSZip,{singlePlan:true});
+  const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+  const link=document.createElement('a');
+  link.href=url;link.download=plan.replace(/[<>:"/\\|?*]/g,'_')+'_Gantt.xlsx';
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }catch(error){setNotice('Gantt Export 실패: '+error.message,true);}
+ finally{button.disabled=false;}
+}
 function renderReports(){renderDhlSearch();
  const filter=ui.planSelect.value,rows=[];
  for(const [name,model] of workbookModels)for(const s of model.sheets){
@@ -1732,6 +1739,7 @@ function renderReports(){renderDhlSearch();
   if(isTemplateSheet(s.name)||!s.header||!normalizeText(s.relNo)||(filter&&filter!==s.name))continue;
   for(const r of s.reports){if(r.issue==='N/A')continue;
    const stored=reportStates[name+'|'+s.name+'|'+r.label]||{},sent=stored.sent??serialDate(r.sent),approval=stored.approval??r.approval;
+   if(reportComplete(approval))continue;
    const dates=r.refs.map(ref=>rawRows.find(row=>row.sourceFileName===name&&row.sheetName===s.name&&row.dueRef===ref)?.dateOut||serialDate(s.cells.get(ref)?.v));
    const due=!r.issue&&dates.length&&dates.every(Boolean)?serialDate(Math.max(...dates.map(dateSerial))+r.extra):'';
    const delay=due?Math.max(0,dayDiff(sent||today,due)):0;
@@ -1744,10 +1752,11 @@ function renderReports(){renderDhlSearch();
  <td><b>${escapeHtml(r.sheet)}</b></td><td>${escapeHtml(r.label)}</td><td>${escapeHtml(r.due||r.issue||'일정 미정')}</td><td>${r.delay?'+'+r.delay+'일':'—'}</td>
  <td><input type="date" class="report-sent-date" value="${escapeHtml(r.sent||'')}" aria-label="Send to Cust" /></td>
  <td><input type="text" class="report-approval" value="${escapeHtml(r.approval||'')}" placeholder="승인일 또는 상태" aria-label="Approval" /></td>
- <td><button class="secondary report-save">저장</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">Excel을 업로드하면 고객별 Report 일정이 표시됩니다.</td></tr>';
+ <td><button class="secondary report-save">저장</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">미승인 또는 미완료 Report가 없습니다.</td></tr>';
 }
 function setupReportEvents(){
  document.addEventListener('click',async event=>{
+  const gantt=event.target.closest('.file-gantt');if(gantt){await downloadPlanGantt(gantt);return;}
   const dl=event.target.closest('.file-download');if(dl){await downloadWorkbook(dl.dataset.file,dl);return;}
   const delay=event.target.closest('.delay-apply');if(delay){
    const row=rawRows.find(r=>r.dedupeKey===delay.dataset.key);if(!row?.dueRef){setNotice('Excel을 한 번 다시 업로드하여 원본 위치를 연결해 주세요.',true);return;}
