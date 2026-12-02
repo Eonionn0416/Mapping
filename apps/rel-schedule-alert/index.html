@@ -30,6 +30,18 @@
 .rel-delay-pair .dhl-filters{display:grid;gap:8px}.rel-delay-pair .dhl-filters input{box-sizing:border-box}
 .uploaded-actions{display:flex;gap:8px;flex-wrap:wrap}
 @media(max-width:750px){.rel-delay-pair{grid-template-columns:1fr}}
+</style><style>
+.maker-fields{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}.maker-fields label{display:grid;gap:5px;align-content:start;min-width:95px;font-size:13px}
+#makerForm input:not([type=checkbox]),#makerForm select{width:100%;min-height:34px;border:1px solid #bdcfe0;border-radius:5px;padding:5px 7px;box-sizing:border-box;font:inherit}
+.maker-scroll{overflow:auto}.maker-scroll table{min-width:880px;width:100%}.maker-scroll th,.maker-scroll td{padding:5px}
+.maker-workspace{display:grid;grid-template-columns:minmax(130px,185px) minmax(0,1fr);gap:16px;margin:18px 0}
+#makerPalette button{display:block;width:100%;margin:6px 0}#makerStack{min-height:150px;border:1px dashed #9ab8d0;border-radius:8px;padding:10px;background:#f5f9fd}
+#makerStack.dragging{border-color:#1268ad;background:#eaf4ff}
+.maker-block{background:white;border:1px solid #c3d5e6;border-radius:7px;padding:10px;margin:0;animation:maker-stack-in .22s ease-out}
+.maker-block header,.maker-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.maker-block h3{margin:0 auto 0 0}.maker-actions{margin:8px 0}
+@keyframes maker-stack-in{from{transform:translateY(-12px);opacity:.4}to{transform:translateY(0);opacity:1}}
+@media(prefers-reduced-motion:reduce){.maker-block{animation:none}}
+@media(max-width:780px){.maker-workspace{grid-template-columns:1fr}}
 </style></head>
 <body>
   <a class="qa-back-link" href="../../index.html">← QA Page</a>
@@ -73,9 +85,29 @@
       <p>고객별 REL Item 및 Shipping 소요 시간 추이를 표시할 영역입니다.</p>
     </section>
     <section class="panel" id="relMaker" hidden>
-      <h2>Reliability Schedule Report Maker</h2>
-      <p>신뢰성 Item 선택과 Excel 일정 초안 생성 화면입니다. 초안 생성은 후속 단계에서 연결합니다.</p>
-    </section>
+<h2>Reliability Schedule Report Maker</h2>
+<form id="makerForm">
+ <div id="maker-meta" class="maker-fields">
+  <label>Customer code<input name="customer" placeholder="MTK" required pattern="[A-Za-z0-9_-]+"></label>
+  <label>Title<input name="title" required></label>
+  <label>Receive date<input name="receive" type="date" required></label>
+  <label>Rel.#<input name="relNo" required></label>
+  <label>Package Type<input name="packageType"></label>
+  <label>PKG Size<input name="packageSize"></label>
+  <label>Lead Size<input name="lead"></label>
+  <label>Change From<input name="changeFrom"></label>
+  <label>Change To<input name="changeTo"></label>
+  <label>Lot Qty<input name="lotCount" type="number" min="1" max="100" value="1" required></label>
+ </div>
+ <h3>T0 Test result</h3><div class="maker-scroll" id="makerLots"></div>
+ <div class="maker-workspace">
+  <aside id="makerPalette"><h3>Criteria 추가</h3><p>오른쪽으로 끌어 놓거나 클릭하세요.</p></aside>
+  <div id="makerStack" aria-label="Criteria 일정"></div>
+ </div>
+ <button type="submit" class="primary">REL 초안 Excel 다운로드</button>
+ <p id="makerStatus" role="status"></p>
+</form>
+</section>
     <div id="relCustomerView">
     <section id="alarmBar" class="alarm-bar quiet">
       <b id="alarmBarText">알림 대상 항목이 없습니다.</b>
@@ -126,18 +158,7 @@
         </table>
       </div>
     </section>
-<div class="rel-delay-pair"><section class="panel" id="delays">
-      <div class="panel-header">
-        <div>
-          <p class="section-kicker">03 / DELAY FOCUS</p><h2>D-Day · 지연 주요 일정</h2>
-          <p>선택한 Plan의 D-Day와 지연된 알림 대상 Summary 항목을 보여줍니다. 지연이 큰 순서로 표시하며 오늘 마감 항목도 빠짐없이 포함합니다.</p>
-        </div>
-      </div>
-      <div class="legend" id="ganttLegend"></div>
-      <div class="gantt-wrap">
-        <canvas id="ganttChart"></canvas>
-      </div>
-    </section><section class="panel dhl-card" id="dhl"><h2>DHL 조회</h2><div class="dhl-filters"><label>DHL# <input id="dhlSearch" type="search" placeholder="예: 7145005921"></label><button type="button" onclick="document.getElementById('dhlSearch').value='';document.getElementById('dhlSearch').dispatchEvent(new Event('input'))">검색 초기화</button></div><div id="dhlResults" style="overflow:auto;margin-top:16px"></div></section></div>
+<section class="panel dhl-card" id="dhl"><h2>DHL 조회</h2><div class="dhl-filters"><label>DHL# <input id="dhlSearch" type="search" placeholder="예: 7145005921"></label><button type="button" onclick="document.getElementById('dhlSearch').value='';document.getElementById('dhlSearch').dispatchEvent(new Event('input'))">검색 초기화</button></div><div id="dhlResults" style="overflow:auto;margin-top:16px"></div></section>
 <section class="panel" id="reports">
       <div class="panel-header"><div><p class="section-kicker">01 / CUSTOMER REPORTS</p><h2>Report 발송 관리 <span id="reportCount" class="count-label"></span></h2><p>발송일과 승인을 저장하면 다운로드 Excel에도 반영됩니다. Interim 발송은 주황색, Full 발송은 초록색 탭으로 표시합니다.</p></div></div>
       <div class="table-wrap report-wrap"><table><thead><tr><th>Plan</th><th>Report</th><th>Due date</th><th>Delay</th><th>Send to Cust</th><th>Approval</th><th></th></tr></thead><tbody id="reportBody"></tbody></table></div>
@@ -178,6 +199,6 @@
 </div>
   </main>
 
-  <script src="../../shared/auto-mail-client.js?v=85"></script><script type="module" src="rel-schedule-alert.js?v=20261202-report-layout"></script>
-<script defer src="../../shared/qa-context.js?v=35"></script></body>
+  <script src="../../shared/auto-mail-client.js?v=85"></script><script type="module" src="rel-schedule-alert.js?v=20261202-maker"></script>
+<script defer src="../../shared/qa-context.js?v=35"></script><script type="module" src="report-maker.js?v=20261202"></script></body>
 </html>

@@ -1207,7 +1207,7 @@ function renderGanttLegend(rows) {
 }
 
 function renderGantt() {
-  if(typeof Chart === "undefined")return;
+  if(!ui.ganttChart||typeof Chart === "undefined")return;
   if(ganttChart){ganttChart.destroy();ganttChart=null;}
   const plan=timelinePlan||ui.planSelect.value;
   const rows=summaryViewRows().filter(r=>inRelCustomer(r)&&(!plan||r.sheetName===plan)&&!r.state.done&&r.dateOut&&r.dateOut<=today&&!r.muted&&isAlerting(r.state.code))
