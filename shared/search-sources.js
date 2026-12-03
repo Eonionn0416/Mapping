@@ -8,6 +8,43 @@ const sourceCustomer=f=>C.customer((String(f).match(/\b(MTK|MNT|AST|BDR|BTDR)/i)
 const row=C.makeRow,lotKey=value=>C.norm(value).replace(/\s+/g,'');
 export async function collect(report){const all=[],states=[];let cloud;try{cloud=await import('./qa-cloud.js?v=85');}catch(e){cloud=null;}
 async function run(name,fn){report(name+' 확인 중…');try{const rows=await fn();all.push(...rows);states.push({source:name,count:rows.length,status:'조회 완료'});}catch(e){states.push({source:name,count:null,status:'조회 실패: '+e.message});}}
+const readHistory=async (kind,prefix='')=>(await import('./report-history.js?v=20261203-fast-progress')).history(kind,prefix);
+await Promise.all([
+run('QCT Trend',async()=>{
+ const records=new Map();
+ for(const report of (await readHistory('qaQctLoss')).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)))){
+  for(const values of report.rows||[]){
+   const [customer,,,device,lot]=values;
+   if(!lot)continue;
+   const key=JSON.stringify([customer,device,lot,values[8],values[9]]);
+   records.set(key,row('QCT Trend',key,{customer,devices:device,lots:lot,date:values[8]||report.date,
+    status:'Yield Loss',summary:[device,lot,report.file].filter(Boolean).join(' · '),raw:{reportDate:report.date,file:report.file,values}}));
+  }
+ }
+ return [...records.values()];
+}),
+run('Sandisk NBM',async()=>{
+ const {latestLots}=await import('../apps/customer-reports/nbm-core.js?v=20261203-lot-commonality');
+ return latestLots(await readHistory('qaSanInventory','nbm-')).map(r=>row('Sandisk NBM',r.wo,{
+  customer:'SAN',devices:r.device,lots:r.wo,date:r.dbIn||r.reportDate,status:'NBM',
+  summary:[r.source,r.totalYield==null?'':'Assy Yield '+r.totalYield+'%'].filter(Boolean).join(' · '),raw:r}));
+}),
+run('Sandisk Inventory',async()=>{
+ const reports=await readHistory('qaSanInventory');
+ return reports.filter(r=>r.kind==='sip'||r.kind==='pcb').flatMap(report=>(report.rows||[]).map((values,index)=>{
+  const pcb=report.kind==='pcb',item=values[pcb?0:1];
+  return row('Sandisk Inventory',JSON.stringify([report.kind,report.date,report.file,index]),{
+   customer:'SAN',devices:item,lots:pcb?[values[3],values[4]]:values[2],date:report.date,
+   status:pcb?'PCB':'SIP',summary:[item,values[6]+' Qty',report.file].filter(Boolean).join(' · '),raw:{kind:report.kind,item,values}});
+ }));
+}),
+run('Customer Hold',async()=>{
+ const {episodes,dateOf}=await import('../apps/mes-hold/core.js');
+ return episodes(await readHistory('qaMesHoldEvents')).map(r=>row('Customer Hold',
+  JSON.stringify([r.customer,r.lot,r.start]),{customer:r.customer,devices:r.device,lots:r.lot,
+   date:dateOf(r.start),status:r.end?'Released':'Hold',summary:[r.operation,r.reason||r.code].filter(Boolean).join(' · '),raw:r}));
+}),
+]);
 await run('Window time',async()=>{
  const eq=await import('./equipment-store.js?v=132');
  return (await eq.readCycleWindows()).map(r=>row('Window time',r.id,{customer:r.customer,devices:r.device,lots:[r.lot,r.lot.replace(/\s+\d{1,3}$/,'')],date:r.start,status:r.process,summary:[r.process,r.start,r.end,(r.hours??'—')+' h'].join(' · '),raw:r}));
@@ -20,7 +57,12 @@ await run('Machine List',async()=>{
 await run('MNT Yield',async()=>{const core=await import('../apps/mnt-yield-trend/core.js?v=95');let rr=store('qa-mnt-yield-v1');if(cloud)rr=core.merge(rr,await cloud.rows('mntYieldRecords'));return rr.map(r=>row('MNT Yield',r.id,{customer:'MNT',devices:r.device,lots:[r.lot],date:r.date,status:'Yield',summary:`${r.device} · PK ${r.pk} · LEAD ${r.lead} · INV.Q ${r.invQty??'—'} · ACT.Q ${r.actQty??'—'} · C/V.Q ${r.cvQty??'—'} · `+core.stages.map(([k,label])=>`${label}: ${r.rates[k]??'—'} / Qty ${r.qty[k]??'—'}`).join(' · '),raw:r}));});
 await run('MNT PO',async()=>{await import('../apps/mnt-po-history/po-core.js?v=85');await import('../apps/mnt-po-history/initial-data.js?v=85');let rr=MNTPO.merge(MNTPOInitial,store('qa-mnt-po-v1'));if(cloud){try{rr=MNTPO.merge(rr,await cloud.rows('mntPORecords'));}catch(e){states.push({source:'MNT PO Firestore',status:'조회 실패: '+e.message,count:null});}}return rr.map(r=>row('MNT PO',r.id,{customer:'MNT',devices:r.device,lots:[r.lot,r.waferLot],date:r.date,status:r.process,summary:`${r.wo} · ${r.po} · ${r.quantity} ${r.quantityUnit} · ${r.file}`,raw:r}));});
 await run('FA History (local)',async()=>{await import('../apps/fa-history/fa-core.js?v=38');await import('./fa-store.js?v=43');await import('../apps/fa-history/initial-data.js?v=38');FAStore.init(globalThis.FAInitial||[]);return FAStore.latest().map(faRow);});
-await run('Austin',async()=>{const snaps=await localDB('AustinWipFtStatus','snapshots'),groups=new Map();for(const s of snaps.sort((a,b)=>a.stamp.localeCompare(b.stamp)))for(const r of s.rows){const k=s.type+'|'+r.id;groups.set(k,row('Austin',k,{customer:'AUSTIN',devices:r.device,lots:[r.lot,r.mark],date:s.date,status:s.type,summary:`${s.sheet} · ${r.qty??r.input??r.wafer??''}`,raw:{...r,reportType:s.type,reportDate:s.date,sourceFile:s.file}}));}return [...groups.values()];});
+await run('Austin',async()=>{const snaps=await localDB('AustinWipFtStatus','snapshots'),groups=new Map();
+ if(cloud)try{
+  const remote=await readHistory('qaAustinSnapshots'),versions=new Map(snaps.map(s=>[s.id,s]));
+  for(const snapshot of remote)versions.set(snapshot.id,snapshot);
+  snaps.splice(0,snaps.length,...versions.values());
+ }catch(error){states.push({source:'Austin Firestore',count:null,status:'조회 실패: '+error.message});}for(const s of snaps.sort((a,b)=>a.stamp.localeCompare(b.stamp)))for(const r of s.rows){const k=s.type+'|'+r.id;groups.set(k,row('Austin',k,{customer:'AUSTIN',devices:r.device,lots:[r.lot,r.mark],date:s.date,status:s.type,summary:`${s.sheet} · ${r.qty??r.input??r.wafer??''}`,raw:{...r,reportType:s.type,reportDate:s.date,sourceFile:s.file}}));}return [...groups.values()];});
 await run('NPI Status',async()=>store('qa-npi-sheets-v1').flatMap((g,i)=>(g.records||[]).map((r,j)=>row('NPI Status',i+'|'+j,{customer:g.customer,devices:[r.device,C.field(r.fields,['device','deviceno'])],lots:r.lot,status:r.status,summary:g.purpose,raw:r}))));
 await run('MNT Hold (local)',async()=>store('mnt-hold-history-v1').map(r=>holdRow(r)));
 await run('REL (local)',async()=>{const rr=store('relScheduleAlert.rows');return [...rr.map(relRow),...PCNCore.plans(rr).map(pcnRow)];});
@@ -30,6 +72,21 @@ if(cloud){
  if(!store('qa-npi-sheets-v1').length)await run('NPI Status (Firestore)',async()=>(await cloud.loadNPI()).flatMap((g,i)=>(g.records||[]).map((r,j)=>row('NPI Status',i+'|'+j,{customer:g.customer,devices:r.device,lots:r.lot,status:r.status,summary:g.purpose,raw:r}))));
  await run('FA History (Firestore)',async()=>{const service=await import('./fa-service.js?v=43');const result=await service.load();if(result.failed)throw Error(result.failed+'개 FA Revision 조회 실패');for(let i=all.length-1;i>=0;i--)if(all[i].source==='FA History')all.splice(i,1);return FAStore.latest().map(faRow);});
  for(const [name,col]of [['MTK Assy','yieldSummaryTapRaw'],['MTK OS','osComparisonRaw'],['MTK Bin','binInformationRaw']])await run(name,async()=>(await cloud.rows(col)).map(r=>row(name,r.id,{customer:'MTK',devices:[r.device,r.lead,r.leadId],lots:[r.sckInputLotNo,r.lotId,r.mtkMoLot,r.ftLotNo,r.batchNo1,r.batchNo2,r.batchNo3],date:r.sod||r.inputDate||r.reportMonth,summary:`In ${r.inQty??r.osInQty??''} / Out ${r.outQty??r.osOutQty??''}`,raw:r})));
+ await run('MNT VM',async()=>(await cloud.rows('mntVMYieldRecords')).map(r=>row('MNT VM',r.id,{
+  customer:'MNT',devices:r.device,lots:[r.lot,r.custLot,r.waferLot],date:r.date,status:'VM Yield',
+  summary:['In '+(r.input??'—'),'Out '+(r.output??'—')].join(' · '),raw:r})));
+ await run('MNT CPK',async()=>(await cloud.rows('mntCpkTrendRaw')).map(r=>row('MNT CPK',r.id,{
+  customer:'MNT',devices:[r.device,r.product],date:r.reportMonth,status:r.reportType||'BUMP',
+  summary:[r.process,r.characteristics||r.item,r.cpk==null?'':'CPK '+r.cpk,r.ppk==null?'':'PPK '+r.ppk].filter(Boolean).join(' · '),raw:r})));
+ await run('CSR Gap',async()=>{
+  const latest=(await cloud.rows('csrVersions')).sort((a,b)=>String(b.savedAtText).localeCompare(String(a.savedAtText)))[0];
+  if(!latest)return [];
+  const parts=(await cloud.chunks('csrVersions',latest.digest,'chunks')).sort((a,b)=>a.index-b.index);
+  const payload=parts.map(p=>p.data).join('');
+  if(parts.length!==latest.chunkCount||await cloud.hash(payload)!==latest.digest)throw Error('CSR 저장본 검증 실패');
+  return JSON.parse(payload).records.map(r=>row('CSR Gap',r.key,{customer:'MTK',date:r.values[0],status:r.values[4],
+   summary:[r.values[1],r.values[2],'Rev '+r.values[3],r.values[7],r.values[9]].filter(Boolean).join(' · '),raw:r}));
+ });
  await run('REL (Firestore)',async()=>{const rr=await cloud.rows('relScheduleRaw');return [...rr.map(relRow),...PCNCore.plans(rr).map(pcnRow)];});
  await run('PCN (Firestore)',async()=>(await cloud.rows('pcnHistories')).map(pcnRow));
  await run('Daily Tracker (Firestore)',async()=>{const remote=await cloud.rows('dailyTrackerVersions'),map=new Map(trackerVersions.map(v=>[v.id,v]));for(const v of remote)if(!map.get(v.id)?.payload)map.set(v.id,{...v,payload:await cloud.loadTracker(v)});trackerVersions=[...map.values()];const result=trackerRows(trackerVersions);for(let i=all.length-1;i>=0;i--)if(all[i].source==='Daily Tracker')all.splice(i,1);return result;});
@@ -50,7 +107,12 @@ export function groupRelRows(rows){
 }
 function holdRow(r){return row('MNT Hold',r.id,{customer:'MNT',devices:[r.device,C.field(r.fields,['device','deviceno'])],lots:r.lot,date:r.date||r.sheetNumber,status:r.status,summary:r.reason||r.comment||r.mailText,raw:r});}
 export function related(rows,q){const direct=rows.filter(r=>C.matches(r,q)),lots=new Set(direct.flatMap(r=>r.lots.map(lotKey))),ais=new Set(direct.filter(r=>r.ai).map(r=>C.norm(C.revisionInfo(r.ai).number)));const found=new Map(direct.map(r=>[r.source+'|'+r.id,r]));for(const r of rows)if(r.lots.some(l=>lots.has(lotKey(l)))&&(!q.customer||!r.customer||C.customer(r.customer)===C.customer(q.customer))&&(!q.device||!r.devices.length||r.devices.some(d=>C.norm(d).includes(C.norm(q.device))))&&(!q.lot||r.lots.some(l=>q.exactLot!==false?lotKey(l)===lotKey(q.lot):lotKey(l).includes(lotKey(q.lot)))))found.set(r.source+'|'+r.id,r);for(const r of rows)if(r.source==='AI/BI DB'&&ais.has(C.norm(C.revisionInfo(r.ai).number)))found.set(r.source+'|'+r.id,r);return [...found.values()];}
-export function link(r){const paths={'Window time':'commonality','Machine List':'commonality','MNT Yield':'mnt-yield-trend','MNT PO':'mnt-po-history','Austin':'austin-wip-ft-status','NPI Status':'npi-status','MNT Hold':'mnt-hold-list','REL':'rel-schedule-alert','AI/BI DB':'ai-bi-comparison','2DID Mapping':'2did-mapping','MTK Assy':'mtk-yield-trend','MTK OS':'mtk-yield-trend','MTK Bin':'mtk-yield-trend','PCN':'rel-schedule-alert','Daily Tracker':'daily-tracker','FA History':'fa-history'};const q=new URLSearchParams({qaLot:r.lots[0]||'',qaRecord:r.id,qaSource:r.source});if(r.ai)q.set('ai',r.ai);if(r.source==='REL'&&r.raw.dedupeKey)q.set('qaRecord',r.raw.dedupeKey);if(r.source==='FA History')q.set('qaFA',r.raw.versionId);if(r.source==='PCN')q.set('qaPCN',r.raw.sheetName||r.raw.title);if(r.source==='Daily Tracker'){q.set('qaTitle',r.raw.title);q.set('qaVersion',r.raw.versionId);}if(r.source==='Austin')q.set('qaType',r.raw.reportType);if(r.source==='2DID Mapping')q.set('qaHistory',r.raw.historyId);return '../'+paths[r.source]+'/?'+q;}
+export function link(r){const paths={'QCT Trend':'customer-reports','Sandisk NBM':'customer-reports','Sandisk Inventory':'customer-reports','Customer Hold':'mes-hold','MNT VM':'mnt-yield-trend','MNT CPK':'mnt-cpk-trend','CSR Gap':'csr-gap','Window time':'commonality','Machine List':'commonality','MNT Yield':'mnt-yield-trend','MNT PO':'mnt-po-history','Austin':'austin-wip-ft-status','NPI Status':'npi-status','MNT Hold':'mnt-hold-list','REL':'rel-schedule-alert','AI/BI DB':'ai-bi-comparison','2DID Mapping':'2did-mapping','MTK Assy':'mtk-yield-trend','MTK OS':'mtk-yield-trend','MTK Bin':'mtk-yield-trend','PCN':'rel-schedule-alert','Daily Tracker':'daily-tracker','FA History':'fa-history'};const q=new URLSearchParams({qaLot:r.lots[0]||'',qaRecord:r.id,qaSource:r.source});if(r.source==='QCT Trend'){q.set('report','qct');q.set('qaTab',r.lots.length?'lot':'qct');}
+if(r.source==='Sandisk NBM')q.set('qaTab','lotcommon');
+if(r.source==='Sandisk Inventory'){q.set('qaTab',r.raw.kind);q.set('qaItem',r.raw.item);q.set('qaDate',r.date);}
+if(r.devices[0])q.set('qaDevice',r.devices[0]);
+if(r.source==='CSR Gap')q.set('qaSpec',r.raw.values[1]);
+if(r.ai)q.set('ai',r.ai);if(r.source==='REL'&&r.raw.dedupeKey)q.set('qaRecord',r.raw.dedupeKey);if(r.source==='FA History')q.set('qaFA',r.raw.versionId);if(r.source==='PCN')q.set('qaPCN',r.raw.sheetName||r.raw.title);if(r.source==='Daily Tracker'){q.set('qaTitle',r.raw.title);q.set('qaVersion',r.raw.versionId);}if(r.source==='Austin')q.set('qaType',r.raw.reportType);if(r.source==='2DID Mapping')q.set('qaHistory',r.raw.historyId);return '../'+paths[r.source]+'/?'+q;}
 
 function trackerRows(versions){const latest=new Map(),records=new Map();for(const v of versions)if(!latest.has(v.series)||latest.get(v.series).savedAtText<v.savedAtText)latest.set(v.series,v);for(const v of versions.sort((a,b)=>a.savedAtText.localeCompare(b.savedAtText)))for(const original of v.payload?.records||[]){const r={...original,...globalThis.TrackerCore.identifiers(original)};const current=latest.get(v.series)?.id===v.id;records.set(v.series+'|'+r.id,row('Daily Tracker',v.id+'|'+r.id,{customer:r.customer,devices:r.devices,lots:r.lots,ai:r.ai,date:r.dueDate||r.startDate,status:r.state+(current?'':' · 과거 Revision'),summary:r.title+' · '+r.body,searchText:JSON.stringify(r),raw:{...r,versionId:v.id,series:v.series,sourceFile:v.file,savedAtText:v.savedAtText}}));}return [...records.values()];}
 function pcnRow(p){return row('PCN',p.historyKey||p.id,{customer:p.customer,devices:p.devices,lots:p.lots,ai:p.aiNo,date:p.date,status:p.status,summary:p.title+' · From: '+p.changeFrom+' → To: '+p.changeTo,raw:p});}
