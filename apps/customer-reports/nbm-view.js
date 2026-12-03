@@ -1,9 +1,10 @@
-import {latestLots,dailyYield,specBounds} from './nbm-core.js?v=20261203-nbm';
+import {latestLots,dailyYield,specBounds,lotAliases} from './nbm-core.js?v=20261203-lot-commonality';
 const colors=['#1878b7','#8a35b5','#de6c24','#168775','#cf386a'];
 const fmt=v=>v==null?'—':typeof v==='number'?v.toLocaleString(undefined,{maximumFractionDigits:4}):v;
 const make=(tag,parent,value)=>{const e=document.createElement(tag);if(value!=null)e.textContent=value;parent.append(e);return e;};
 export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickChart}){
- const all=latestLots(reports).filter(l=>(!query||l.wo.toUpperCase().includes(query))&&(tab==='ctq'||((!from||l.dbIn.slice(0,10)>=from)&&(!to||l.dbIn.slice(0,10)<=to))));
+ if(tab==='lotcommon'&&!query){make('p',host,'Lot / WO#를 입력한 뒤 조회하세요.');return;}
+ const all=latestLots(reports).filter(l=>(!query||(tab==='lotcommon'?lotAliases(l.wo).includes(query):l.wo.toUpperCase().includes(query)))&&(['ctq','lotcommon'].includes(tab)||((!from||l.dbIn.slice(0,10)>=from)&&(!to||l.dbIn.slice(0,10)<=to))));
  if(!all.length){make('p',host,'조회 조건에 해당하는 NBM 보고서가 없습니다.');return;}
  const panel=title=>{const box=make('section',host);box.className='panel';make('h2',box,title);return box;};
  const modeListeners=[];
@@ -15,17 +16,18 @@ export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickC
   };
  }
  function table(parent,headers,rows){const wrap=make('div',parent);wrap.className='scroll';const t=make('table',wrap),head=t.createTHead().insertRow(),body=t.createTBody();headers.forEach(h=>make('th',head,h));rows.forEach(row=>{const tr=body.insertRow();row.forEach(v=>make('td',tr,fmt(v)));});return t;}
- function plot(box,title,labels,sets,unit,details,headers,rows,{combined=false,yieldOnly=false}={}){
+ function plot(box,title,labels,sets,unit,details,headers,rows,{combined=false,yieldOnly=false,category=false,secondaryUnit='시간 (h)'}={}){
   make('h3',box,title);const pair=make('div',box);pair.className='nbm-pair';const left=make('div',pair);left.className='plot';const canvas=make('canvas',left),right=make('div',pair);
   const t=table(right,headers,rows);
-  const dates=labels.map(label=>String(label).slice(0,10)),times=dates.map(day=>Date.parse(day+'T00:00:00Z'));
+  const dates=labels.map(label=>category?String(label):String(label).slice(0,10)),times=dates.map(day=>Date.parse(day+'T00:00:00Z'));
   const yields=sets.filter(s=>s.yAxisID==='yield'||yieldOnly).flatMap(s=>s.data).filter(Number.isFinite);
   const yieldScale={position:'left',min:yields.length?Math.min(...yields)===100?99.99:Math.min(...yields):0,max:100,title:{display:true,text:'Yield %'},ticks:{callback:v=>fmt(v)+'%'}};
-  const scales=combined?{yield:yieldScale,time:{position:'right',title:{display:true,text:'시간 (h)'},grid:{drawOnChartArea:false}}}: {y:yieldOnly?yieldScale:{title:{display:true,text:unit}}};
+  const scales=combined?{yield:yieldScale,time:{position:'right',title:{display:true,text:secondaryUnit},grid:{drawOnChartArea:false}}}: {y:yieldOnly?yieldScale:{title:{display:true,text:unit}}};
   const minimum=Math.min(...times),maximum=Math.max(...times);
   scales.x={type:'linear',min:minimum===maximum?minimum-43200000:minimum,max:minimum===maximum?maximum+43200000:maximum,afterBuildTicks:scale=>{scale.ticks=[...new Set(times)].sort((a,b)=>a-b).map(value=>({value}));},ticks:{maxRotation:35,maxTicksLimit:6,callback:v=>new Date(v).toISOString().slice(0,10)},title:{display:true,text:tab==='ctq'?'공정 Out date':'D/B In date'}};
+  if(category)scales.x={type:'category',ticks:{maxRotation:45},title:{display:true,text:'공정 / 불량 항목'}};
   const references={id:'nbmReferenceLines',afterDatasetsDraw(chart){const {ctx,chartArea:a}=chart;ctx.save();sets.forEach((set,j)=>{if(!set.reference||!chart.isDatasetVisible(j))return;const value=set.data.find(Number.isFinite),scale=chart.scales[set.yAxisID||'y'];if(!scale||value==null)return;const y=scale.getPixelForValue(value);ctx.strokeStyle=set.borderColor;ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo(a.left,y);ctx.lineTo(a.right,y);ctx.stroke();});ctx.restore();}};
-  const chart=new Chart(canvas,{type:'line',data:{datasets:sets.map((set,i)=>({...set,data:set.data.map((value,index)=>({x:times[index],y:value})),borderColor:set.borderColor||colors[i%colors.length],backgroundColor:set.borderColor||colors[i%colors.length],borderWidth:2,pointRadius:set.pointRadius??4,spanGaps:false,tension:0}))},plugins:[references],options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'nearest',intersect:false},plugins:{legend:{position:'bottom'},tooltip:{callbacks:{title:items=>items.length?dates[items[0].dataIndex]:''}}},scales}});charts.push(chart);
+  const chart=new Chart(canvas,{type:'line',data:{labels:category?labels:undefined,datasets:sets.map((set,i)=>({...set,type:set.type||'line',data:category?set.data:set.data.map((value,index)=>({x:times[index],y:value})),borderColor:set.borderColor||colors[i%colors.length],backgroundColor:set.borderColor||colors[i%colors.length],borderWidth:2,pointRadius:set.pointRadius??4,spanGaps:false,tension:0}))},plugins:[references],options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'nearest',intersect:false},plugins:{legend:{position:'bottom'},tooltip:{callbacks:{title:items=>items.length?dates[items[0].dataIndex]:''}}},scales}});charts.push(chart);
   const selectable=(i,j)=>!sets[j].reference&&Number.isFinite(sets[j].data[i]);
   const control=pickChart(chart,keys=>{
    const selectedDates=new Set(keys.map(([i])=>dates[i]));
@@ -36,6 +38,23 @@ export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickC
   if(combined){
    modeListeners.push(mode=>{chart.data.datasets.forEach((set,i)=>{set.hidden=mode===0?sets[i].yAxisID!=='yield':mode===1?sets[i].yAxisID==='yield':false;});chart.options.scales.yield.display=mode!==1;chart.options.scales.time.display=mode!==0;control.selectWhere(()=>false);selection.selectWhere(()=>false);chart.update();});
   }
+ }
+ if(tab==='lotcommon'){
+  for(const lot of all){
+   const box=panel('Lot Commonality · '+lot.wo),test=lot.processes.find(p=>p.process==='F/T');
+   make('p',box,'D/B In: '+lot.dbIn+' · 보고일: '+lot.reportDate+' · '+lot.source);
+   table(box,['Bump Yield %','Assy Yield %','FT Yield %'],[['원본 미제공',lot.totalYield,test?.yield]]);
+   let split=lot.processes.findIndex(p=>p.process==='T/Q');if(split<0)split=lot.processes.findIndex(p=>p.process==='F/T');if(split<0)split=lot.processes.length;
+   for(const [title,processes] of [['Assy 공정별 Yield / Defect PPM',lot.processes.slice(0,split)],['Test 공정별 Yield / Defect PPM',lot.processes.slice(split)]]){
+    if(!processes.length)continue;
+    const ppm=p=>p.input>0&&p.output!==null?Math.max(0,p.input-p.output)/p.input*1e6:null;
+    plot(box,title,processes.map(p=>p.process),[{label:'Yield %',yAxisID:'yield',data:processes.map(p=>p.yield)},{label:'Defect PPM (In − Out)',yAxisID:'time',data:processes.map(ppm)}],'Defect PPM',i=>[i],['Process','설명','In Qty','Out Qty','Yield %','Defect Qty','Defect PPM','Load In','Load Out'],processes.map(p=>[p.process,p.label,p.input,p.output,p.yield,p.input!==null&&p.output!==null?Math.max(0,p.input-p.output):null,ppm(p),p.start,p.end]),{combined:true,category:true,secondaryUnit:'Defect PPM'});
+   }
+   const defects=new Map();for(const defect of lot.defects)defects.set(defect.name,(defects.get(defect.name)||0)+defect.dppm);
+   const sorted=[...defects].sort((a,b)=>b[1]-a[1]);
+   if(sorted.length)plot(box,'Assy Defect Pareto · 보고 Top 3',sorted.map(d=>d[0]),[{type:'bar',label:'Defect DPPM',data:sorted.map(d=>d[1])}],'DPPM',i=>[i],['Defect','DPPM'],sorted,{category:true});
+   make('p',box,'공정별 Defect PPM은 (In Qty − Out Qty) / In Qty × 1,000,000입니다. Bump 및 공정별 세부 불량 모드는 원본에 제공된 경우만 표시합니다.');
+  }return;
  }
  if(tab==='ctq'){
   const box=panel('CTQ · 공정 Out time 기준');make('p',box,'원본 글자색 기준: 파란색 CPK · 초록색 AVG. 원본 값을 표시하며 Cpk를 재계산하지 않습니다.');
