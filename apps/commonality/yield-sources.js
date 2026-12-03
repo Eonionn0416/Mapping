@@ -1,5 +1,5 @@
 import {rows} from '../../shared/qa-cloud.js';
-import {history} from '../../shared/report-history.js';
+import {history} from '../../shared/report-history.js?v=20261203-prefix';
 import {nbmYieldRecords} from '../customer-reports/nbm-core.js?v=20261203-lot-commonality';
 import {norm,day,baseLot,customer} from '../../shared/equipment-core.js?v=118';
 import '../../apps/austin-wip-ft-status/core.js';
@@ -43,7 +43,7 @@ function austinAssyRuns(snapshots){
  return links;
 }
 
-jobs.push(['Sandisk NBM',async()=>all.push(...nbmYieldRecords(await history('qaSanInventory')))]);
+jobs.push(['Sandisk NBM',async()=>all.push(...nbmYieldRecords(await history('qaSanInventory','nbm-')))]);
 await Promise.all(jobs.map(async([name,fn])=>{try{await fn();}catch(e){errors.push(name+': '+e.message);}}));
 const dedup=new Map();for(const r of all)if(r.yield!==null&&r.yield>=0&&r.yield<=100){const key=JSON.stringify([r.customer,r.metric,norm(r.device),norm(r.lot)]);if(!dedup.has(key)||(r.time||r.date)>(dedup.get(key).time||dedup.get(key).date))dedup.set(key,r);}return {records:[...dedup.values()],errors};}
 
