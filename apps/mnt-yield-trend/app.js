@@ -16,27 +16,54 @@ async function cacheWeekly(){
 const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'),today=new Date(),start=new Date(today);start.setMonth(start.getMonth()-2);$('from').value=iso(start);$('to').value=iso(today);
 function table(head,rs){return '<div class="wrap"><table><thead><tr>'+head.map(v=>'<th>'+esc(v)+'</th>').join('')+'</tr></thead><tbody>'+rs.map(r=>'<tr>'+r.map(v=>'<td>'+esc(fmt(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';}
 const vmUI=mountVM({esc,table,fmt,onChange:lot});
-function render(){if(!$('minScale').checkValidity()){$('minScale').reportValidity();return;}charts.forEach(c=>c.destroy());charts=[];$('charts').innerHTML='';const resets=[],reset=document.createElement('button');reset.className='sheet-reset';reset.textContent='전체 보기';reset.onclick=()=>resets.forEach(f=>f());$('charts').append(reset);const q=C.norm($('device').value),selected=data.filter(r=>r.date>=$('from').value&&r.date<=$('to').value&&C.norm([r.device,r.pk,r.lead].join(' ')).includes(q)),groups=new Map();for(const w of C.weekly(selected,$('trendGroup').value)){const key=w.groupKey;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(w);}for(const ww of groups.values()){const r=ww[0],box=document.createElement('article');box.className='card per-trend-pair';box.innerHTML='<div class="trend-left">'+'<h2>'+esc($('trendGroup').value==='ld'?'LD '+r.lead:r.device+' · PK '+r.pk+' · LEAD '+r.lead)+'</h2><div class="chart"><canvas></canvas></div>'+table(['Week (목~수)',...C.stages.map(s=>s[1])],[...ww].reverse().map(w=>[w.start+' ~ '+w.end,...C.stages.map(([k])=>w.rates[k])]));const left=box.querySelector('.trend-left');const detail=document.createElement('div');detail.className='trend-detail';box.append(detail);$('charts').append(box);const allWeek={...ww[0],end:ww.at(-1).end,rows:ww.flatMap(w=>w.rows),flows:Object.fromEntries(C.stages.map(([k])=>[k,{count:ww.reduce((n,w)=>n+w.flows[k].count,0)}]))};const colors=['#1498e4','#13b8ca','#891ec5','#e02aae','#df982e'];const chart=new Chart(box.querySelector('canvas'),{type:'line',data:{labels:ww.map(w=>w.start+' ~ '+w.end),datasets:C.stages.map(([k,label],i)=>({label,data:ww.map(w=>w.rates[k]),borderColor:colors[i],backgroundColor:colors[i],tension:0,spanGaps:false,pointRadius:3,pointHoverRadius:5,borderWidth:2,fill:false})).concat(yieldReferences(ww.length))},plugins:[referenceLines],options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom'},tooltip:{callbacks:{afterLabel:ctx=>{if(ctx.dataset.referenceValue!==undefined)return '';const f=ww[ctx.dataIndex].flows[C.stages[ctx.datasetIndex][0]];return ['In: '+fmt(f.input),'Out: '+fmt(f.output),f.count+' Lot'+(f.missing?' · 수량 미기재 '+f.missing+' Lot 제외':'')];}}}},scales:{y:yieldAxis(ww.flatMap(w=>C.stages.map(([k])=>w.rates[k])),$('minScale').value),x:{ticks:{maxRotation:30}}}}});
- charts.push(chart);
- function draw(week,stage){
+function render(){
+ if(!$('minScale').checkValidity()){$('minScale').reportValidity();return;}
+ charts.forEach(c=>c.destroy());charts=[];$('charts').replaceChildren();
+ const resets=[],reset=document.createElement('button');reset.className='sheet-reset';reset.textContent='전체 보기';
+ reset.onclick=()=>resets.forEach(f=>f());$('charts').append(reset);
+ const q=C.norm($('device').value),selected=data.filter(r=>r.date>=$('from').value&&r.date<=$('to').value&&C.norm([r.device,r.pk,r.lead].join(' ')).includes(q)),groups=new Map();
+ for(const w of C.weekly(selected,$('trendGroup').value)){if(!groups.has(w.groupKey))groups.set(w.groupKey,[]);groups.get(w.groupKey).push(w);}
+ for(const ww of groups.values()){
+  const r=ww[0],box=document.createElement('article');box.className='card per-trend-pair';
+  box.innerHTML='<div class="trend-left"><h2>'+esc($('trendGroup').value==='ld'?'LD '+r.lead:r.device+' · PK '+r.pk+' · LEAD '+r.lead)+'</h2><h3>공정 수율 · 2nd / 3rd / EVI</h3><div class="chart"><canvas></canvas></div><h3>Assy %</h3><div class="chart"><canvas></canvas></div>'+table(['Week (목~수)',...C.stages.map(s=>s[1])],[...ww].reverse().map(w=>[w.start+' ~ '+w.end,...C.stages.map(([k])=>w.rates[k])]))+'</div>';
+  const detail=document.createElement('div');detail.className='trend-detail';box.append(detail);$('charts').append(box);
+  const allWeek={...ww[0],end:ww.at(-1).end,rows:ww.flatMap(w=>w.rows),flows:Object.fromEntries(C.stages.map(([k])=>[k,{count:ww.reduce((n,w)=>n+w.flows[k].count,0)}]))};
+  const panels=[{stages:C.stages.slice(0,3),colors:['#1498e4','#13b8ca','#891ec5']},{stages:C.stages.filter(([k])=>k==='assy'),colors:['#e02aae']}];
+  const controls=[];
+  function draw(week,stage){
    const rows=showWeeklyLots(week,stage,detail);
    pickTable(detail.querySelector('table'),{onSelect:indices=>{
-     const lots=new Set(indices.map(i=>rows[i]));
-     controls.selectWhere((i,j)=>j<C.stages.length&&ww[i].rows.some(row=>lots.has(row)));
-     if(!indices.length){draw(allWeek,'evi');detail.querySelector('table')?.focus({preventScroll:true});}
+    const lots=new Set(indices.map(i=>rows[i]));
+    controls.forEach((control,p)=>control.selectWhere((i,j)=>j<panels[p].stages.length&&ww[i].rows.some(row=>lots.has(row))));
+    if(!indices.length){draw(allWeek,'evi');detail.querySelector('table')?.focus({preventScroll:true});}
    }});
+  }
+  panels.forEach((panel,p)=>{
+   const chart=new Chart(box.querySelectorAll('canvas')[p],{
+    type:'line',
+    data:{labels:ww.map(w=>w.start+' ~ '+w.end),datasets:panel.stages.map(([k,label],i)=>({label,data:ww.map(w=>w.rates[k]),borderColor:panel.colors[i],backgroundColor:panel.colors[i],tension:0,spanGaps:true,pointRadius:4,pointHoverRadius:6,borderWidth:2,fill:false})).concat(yieldReferences(ww.length))},
+    plugins:[referenceLines],
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom'},tooltip:{callbacks:{afterLabel:ctx=>{
+     if(ctx.dataset.referenceValue!==undefined)return '';
+     const f=ww[ctx.dataIndex].flows[panel.stages[ctx.datasetIndex][0]];
+     return ['In: '+fmt(f.input),'Out: '+fmt(f.output),f.count+' Lot'+(f.missing?' · 수량 미기재 '+f.missing+' Lot 제외':'')];
+    }}}},scales:{y:yieldAxis(ww.flatMap(w=>panel.stages.map(([k])=>w.rates[k])),$('minScale').value),x:{ticks:{maxRotation:30}}}}
+   });
+   charts.push(chart);
+   controls.push(pickChart(chart,keys=>{
+    controls.forEach((control,i)=>{if(i!==p)control.selectWhere(()=>false);});
+    if(!keys.length){draw(allWeek,'evi');return;}
+    const selectedWeeks=[...new Set(keys.map(([i])=>ww[i]))].sort((a,b)=>a.start.localeCompare(b.start));
+    const stage=panel.stages[keys[0][1]][0],rows=[...new Set(selectedWeeks.flatMap(w=>w.rows))];
+    draw({...selectedWeeks[0],end:selectedWeeks.at(-1).end,rows,flows:{[stage]:{count:selectedWeeks.reduce((n,w)=>n+w.flows[stage].count,0)}}},stage);
+   },{dragSelection:true,isSelectable:(_,j)=>j<panel.stages.length}));
+  });
+  detail.resetLots=()=>{controls.forEach(control=>control.selectWhere(()=>false));draw(allWeek,'evi');};
+  resets.push(detail.resetLots);draw(allWeek,'evi');
  }
- const controls=pickChart(chart,keys=>{
-   if(!keys.length){draw(allWeek,'evi');return;}
-   const selectedWeeks=[...new Set(keys.map(([i])=>ww[i]))].sort((a,b)=>a.start.localeCompare(b.start));
-   const stage=C.stages[keys[0][1]][0];
-   const rows=[...new Set(selectedWeeks.flatMap(w=>w.rows))];
-   draw({...selectedWeeks[0],end:selectedWeeks.at(-1).end,rows,
-     flows:{[stage]:{count:selectedWeeks.reduce((n,w)=>n+w.flows[stage].count,0)}}},stage);
- },{dragSelection:true,isSelectable:(_,j)=>j<C.stages.length});
- detail.resetLots=()=>{controls.selectWhere(()=>false);draw(allWeek,'evi');};
- resets.push(detail.resetLots);draw(allWeek,'evi');
- }if(!groups.size)$('charts').textContent='조회 기간에 해당하는 데이터가 없습니다.';reportList();lot();}
+ if(!groups.size)$('charts').textContent='조회 기간에 해당하는 데이터가 없습니다.';
+ reportList();lot();
+}
 function lot(){const q=C.norm($('lot').value);if(!q){$('lotResult').textContent='Lot No를 입력하고 조회하세요.';return;}const rr=data.filter(r=>C.norm(r.lot)===q);$('lotResult').innerHTML=rr.length?table(['NOTE Date','PART No','PK','LEAD','Lot','INV.Q','ACT.Q','C/V.Q',...C.stages.flatMap(s=>[s[1],s[1].replace(' %',' Qty')])],rr.map(r=>[r.date,r.device,r.pk,r.lead,r.lot,r.invQty,r.actQty,r.cvQty,...C.stages.flatMap(([k])=>[r.rates[k],r.qty[k]])])):'해당 Lot 기록이 없습니다.';$('lotResult').innerHTML='<h3>Weekly Yield</h3>'+$('lotResult').innerHTML+vmUI.result(q);const eq=document.createElement('section');eq.className='card';$('lotResult').append(eq);showEquipment(eq,'MNT',[q]);}
 async function save(incoming){const db=await connection();for(let i=0;i<incoming.length;i+=300){const b=writeBatch(db);for(const r of incoming.slice(i,i+300))b.set(doc(db,'mntYieldRecords',await hash(r.id)),r);await b.commit();}}
 async function importReport(file){const bytes=await file.arrayBuffer();const stable=new File([bytes],file.name,{type:file.type});await ingest(stable);try{await Archive.keep({name:file.name,type:file.type,buffer:bytes});await reportList();}catch(e){$('reportStatus').textContent='집계 저장 완료 · 원본 보관 실패: '+e.message;}}
