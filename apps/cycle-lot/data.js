@@ -1,4 +1,4 @@
-import {history,publish} from '../../shared/report-history.js';
+import {history,publish} from '../../shared/report-history.js?v=20261203-fast-progress';
 const collection='qaSanCycleSnapshots';
 const str=v=>String(v??'').trim();
 function day(v){
@@ -33,8 +33,8 @@ export async function ingest(file,item){
  const reportDay=stamp.length===8?stamp:String(year)+stamp;
  await publish(collection,(san?'SAN2':'CT')+reportDay,{san,reportDay,rows});
 }
-export async function load(san){
- const snapshots=(await history(collection)).filter(s=>s.san===san).sort((a,b)=>a.reportDay.localeCompare(b.reportDay));
+export async function load(san,onProgress=()=>{}){
+ const snapshots=(await history(collection,san?'SAN2':'CT',onProgress)).filter(s=>s.san===san).sort((a,b)=>a.reportDay.localeCompare(b.reportDay));
  const records=new Map();for(const s of snapshots)for(const r of s.rows)records.set(JSON.stringify([r.customer,r.lot,r.process,r.start]),r);
  return [...records.values()];
 }
