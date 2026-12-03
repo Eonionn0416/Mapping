@@ -1,1 +1,201 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>REL Schedule Alert</title>
+  <link rel="icon" href="data:," />
+
+  <script src="vendor/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+  <link rel="stylesheet" href="rel-schedule-alert.css?v=35" />
+  <link rel="stylesheet" href="../../shared/qa-theme.css?v=35" />
+  <link rel="stylesheet" href="rel-dashboard.css?v=37" />
+<link rel="stylesheet" href="../../shared/qa-controls.css?v=37"><style>#mtk-gantt-panel .panel-header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}#mtkReadoutGantt{max-height:480px;overflow:auto;margin-top:16px}.mtk-export-list{width:100%;border-collapse:collapse}.mtk-export-list th{position:sticky;top:0;background:#e9f0f7;z-index:1;text-align:left}.mtk-export-list th,.mtk-export-list td{padding:10px 14px;border-bottom:1px solid #dce5ef}.mtk-export-list td:first-child{overflow-wrap:anywhere}.mtk-export-list button{min-height:40px;padding:8px 16px;white-space:nowrap}</style><style>.gantt-search-fields{display:flex;align-items:flex-end;flex-wrap:wrap;gap:16px;margin:16px 0}.gantt-search-fields label{display:flex;flex:1 1 190px;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#59718d}.gantt-search-fields input,.gantt-search-fields select{width:100%;box-sizing:border-box;height:42px;border:1px solid #ccdbee;border-radius:7px;padding:8px 12px;background:#fff;color:#173753;font:inherit}.gantt-search-fields button{height:42px}.mtk-export-list td:last-child,.mtk-export-list th:last-child{text-align:right;width:180px}</style><script src="dhl-search.js?v=85"></script><style>.dhl-card{padding:28px;margin:24px 0;background:#fff;border:1px solid #d6e2ee;border-radius:16px}.dhl-card h2{margin:0 0 20px}.dhl-filters{display:flex;gap:16px;align-items:end}.dhl-filters label{display:flex;flex-direction:column;gap:7px;flex:0 1 420px;font-size:13px;color:#56718e}.dhl-filters input{height:42px;width:100%;padding:10px 12px;border:1px solid #c8d9ec;border-radius:7px;font:inherit}.dhl-filters button{min-height:42px}.dhl-card table{width:100%;border-collapse:collapse}.dhl-card th{background:#eaf1f7;text-align:left}.dhl-card td,.dhl-card th{padding:13px;border-bottom:1px solid #e4edf6}</style><style>
+.rel-tabs{display:flex;flex-wrap:wrap;gap:4px;margin:18px 0;border-bottom:1px solid #c9d9ea}
+.rel-tabs button{border:0;border-radius:0;background:transparent;color:#244766;min-height:44px;padding:8px 14px}
+.rel-tabs button[aria-pressed=true]{background:#1268ad;color:#fff;font-weight:700}
+.rel-panel-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.rel-panel-grid>.panel{min-width:0;margin:0}.rel-panel-grid .table-wrap{overflow:auto;max-width:100%}
+.rel-panel-grid .dhl-filters{flex-wrap:wrap}.rel-panel-grid .dhl-filters label{min-width:0}
+#relCustomerView[hidden],#relDuration[hidden],#relMaker[hidden]{display:none}
+@media(max-width:1000px){.rel-panel-grid{grid-template-columns:1fr}}
+</style><style>
+#dropZone{margin-top:12px}
+.rel-panel-grid>#reports,.rel-panel-grid>#pcn,.rel-panel-grid>#uploadedReports{grid-column:1/-1}
+.rel-delay-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start;min-width:0}
+.rel-delay-pair>.panel{min-width:0;margin:0;padding:16px}
+.rel-delay-pair .dhl-filters{display:grid;gap:8px}.rel-delay-pair .dhl-filters input{box-sizing:border-box}
+.uploaded-actions{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:750px){.rel-delay-pair{grid-template-columns:1fr}}
+</style><style>
+.maker-fields{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}.maker-fields label{display:grid;gap:5px;align-content:start;min-width:95px;font-size:13px}
+#makerForm input:not([type=checkbox]),#makerForm select{width:100%;min-height:34px;border:1px solid #bdcfe0;border-radius:5px;padding:5px 7px;box-sizing:border-box;font:inherit}
+.maker-scroll{overflow:auto}.maker-scroll table{min-width:880px;width:100%}.maker-scroll th,.maker-scroll td{padding:5px}
+.maker-workspace{display:grid;grid-template-columns:minmax(130px,185px) minmax(0,1fr);gap:16px;margin:18px 0}
+#makerPalette button{display:block;width:100%;margin:6px 0}#makerStack{min-height:150px;border:1px dashed #9ab8d0;border-radius:8px;padding:10px;background:#f5f9fd}
+#makerStack.dragging{border-color:#1268ad;background:#eaf4ff}
+.maker-block{background:white;border:1px solid #c3d5e6;border-radius:7px;padding:10px;margin:0;animation:maker-stack-in .22s ease-out}
+.maker-block header,.maker-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.maker-block h3{margin:0 auto 0 0}.maker-actions{margin:8px 0}
+@keyframes maker-stack-in{from{transform:translateY(-12px);opacity:.4}to{transform:translateY(0);opacity:1}}
+@media(prefers-reduced-motion:reduce){.maker-block{animation:none}}
+@media(max-width:780px){.maker-workspace{grid-template-columns:1fr}}
+</style></head>
+<body>
+  <a class="qa-back-link" href="../../index.html">← QA Page</a>
+
+  <!-- 우측 상단 알림 배너 -->
+  <div id="toastStack" class="toast-stack"></div>
+
+  <!-- Delay / D-2 팝업 -->
+  <div id="alertBackdrop" class="alert-backdrop" role="dialog" aria-modal="true" aria-labelledby="alertTitle">
+    <div class="alert-modal">
+      <header>
+        <span class="bell">🔔</span>
+        <div>
+          <h2 id="alertTitle">오늘 확인할 일정</h2>
+          <p id="alertSubtitle">Date out 기준 D-2 예고 및 지연 항목입니다.</p>
+        </div>
+      </header>
+      <div class="modal-body" id="alertBody"></div>
+      <div class="modal-foot">
+        <span class="spacer" id="alertFootNote"></span>
+        <button type="button" class="secondary" id="snooze30">30분 뒤 다시</button>
+        <button type="button" class="secondary" id="snooze240">4시간 뒤 다시</button>
+        <button type="button" class="secondary" id="snoozeToday">오늘은 그만 보기</button>
+        <button type="button" class="primary" id="alertClose">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="page">
+    <section class="hero">
+      <div><p class="eyebrow">QUALITY ASSURANCE / RELIABILITY</p><h1>REL Schedule</h1>
+        <p class="subtitle">고객 Report와 주요 readout 일정을 한곳에서 관리합니다.</p>
+        <button id="dropZone" type="button" class="primary">Excel 업로드</button><input id="excelFiles" type="file" accept=".xlsx,.xlsm" multiple hidden><ul id="selectedFileList" hidden></ul>
+      </div>
+      <div class="hero-card"><span id="firebaseStatus" class="status warning">연결 중…</span><p>오늘</p><strong id="todayLabel">—</strong><small id="authStatus">Auth 대기 중</small></div>
+    </section>
+    <p id="actionNotice" class="action-notice" role="status" hidden></p>
+    <nav id="relTabs" class="rel-tabs" aria-label="Reliability 화면"></nav>
+    <section class="panel" id="relDuration" hidden>
+      <h2>Duration Trend</h2>
+      <div class="maker-fields">
+        <label>Customer<select id="durationCustomer"></select></label>
+        <label>Criteria<select id="durationCriteria"></select></label>
+        <label>Qty<select id="durationQty"></select></label>
+      </div>
+      <p>점선은 평균, 음영은 평균 ±1 표준편차입니다.</p>
+      <style>.duration-item{margin:20px 0;padding-top:16px;border-top:1px solid #d6e3ed}.duration-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:20px;align-items:start}.duration-pair>section{min-width:0}.duration-table{max-height:420px;overflow:auto}.duration-table table{width:100%;white-space:nowrap}.duration-table th{position:sticky;top:0;background:#eaf1f7}.duration-pair canvas{height:auto}@media(max-width:1000px){.duration-pair{grid-template-columns:1fr}}</style>
+      <div id="durationCharts"></div>
+    </section>
+    <section class="panel" id="relMaker" hidden>
+<h2>Schedule report maker</h2>
+<form id="makerForm">
+ <div class="maker-fields"><label>Lot Qty<input name="lotCount" type="number" min="1" max="100" value="1" required></label></div>
+ <div class="maker-workspace">
+  <aside id="makerPalette"><h3>Criteria 추가</h3><p>오른쪽으로 끌어 놓거나 클릭하세요.</p></aside>
+  <div id="makerStack" aria-label="Criteria 일정"></div>
+ </div>
+ <button type="submit" class="primary">REL 초안 Excel 다운로드</button>
+ <p id="makerStatus" role="status"></p>
+</form>
+</section>
+    <div id="relCustomerView">
+    <section id="alarmBar" class="alarm-bar quiet">
+      <b id="alarmBarText">알림 대상 항목이 없습니다.</b>
+      <span class="push">
+        <button type="button" class="secondary" id="showAlertBtn">알림 다시 보기</button>
+        <button type="button" class="secondary" id="recheckBtn">지금 다시 검사</button>
+      </span>
+    </section>
+
+    <div class="rel-panel-grid">
+<section class="panel" id="summary">
+      <div class="panel-header">
+        <div>
+          <p class="section-kicker">02 / READOUT CHECKPOINTS</p><h2>Summary 일정 <span id="summaryCount" class="count-label"></span></h2>
+          <p>미완료 지연 일정만 표시합니다. 완료된 항목과 PCN 상세 이력은 아래 별도 목록에서 확인합니다. 지연 항목의 ‘오늘로 변경’을 누르면 Delay와 후속 일정이 함께 갱신됩니다.</p>
+        </div>
+        <button id="exportBtn" type="button" class="secondary">Export Alert Report</button>
+      </div>
+
+      <div class="filters rel">
+        <label>
+          Plan (Sheet)
+          <select id="planSelect"></select>
+        </label>
+        <label>
+          Criteria
+          <select id="criteriaSelect"></select>
+        </label>
+        <label>
+          Alert Status
+          <select id="statusSelect"></select>
+        </label>
+        <label>
+          Search (Rel item / Condition / Lot)
+          <input id="searchInput" class="search-input" type="search" placeholder="예: uHAST, ET1, PFFY78" />
+        </label>
+      </div>
+
+      <label class="prealert-toggle" hidden><input type="checkbox" id="showPrealerts" /> Pre-alert 보기 (D-2 ~ D-1) · D-Day/지연은 항상 표시</label>
+      <div class="table-wrap large">
+        <table>
+          <thead>
+            <tr><th>Done</th><th>Plan</th><th>Criteria</th><th>Rel item</th><th>Due date</th><th>Status</th><th>Delay</th><th>일정 변경</th></tr>
+          </thead>
+          <tbody id="scheduleBody">
+            <tr><td colspan="10" class="empty">Reliability test plan Excel을 Upload 해주세요.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+<section class="panel dhl-card" id="dhl"><h2>DHL 조회</h2><div class="dhl-filters"><label>DHL# <input id="dhlSearch" type="search" placeholder="예: 7145005921"></label><button type="button" onclick="document.getElementById('dhlSearch').value='';document.getElementById('dhlSearch').dispatchEvent(new Event('input'))">검색 초기화</button></div><div id="dhlResults" style="overflow:auto;margin-top:16px"></div></section>
+<section class="panel" id="reports">
+      <div class="panel-header"><div><p class="section-kicker">01 / CUSTOMER REPORTS</p><h2>Report 발송 관리 <span id="reportCount" class="count-label"></span></h2><p>발송일과 승인을 저장하면 다운로드 Excel에도 반영됩니다. Interim 발송은 주황색, Full 발송은 초록색 탭으로 표시합니다.</p></div></div>
+      <div class="table-wrap report-wrap"><table><thead><tr><th>Plan</th><th>Report</th><th>Due date</th><th>Delay</th><th>Send to Cust</th><th>Approval</th><th></th></tr></thead><tbody id="reportBody"></tbody></table></div>
+    </section>
+<section class="panel" id="pcn"><div class="panel-header"><div><p class="section-kicker">PCN HISTORY</p><h2>PCN List <span id="pcnCount" class="count-label"></span></h2><p>완료 여부와 관계없이 PCN 이력을 조회합니다. AI/BI 번호를 누르면 Para와 이전 Revision 변경점을 확인합니다.</p></div></div><div class="filters"><label>Customer<select id="pcnCustomer"><option value="">전체</option><option>MNT</option><option>MTK</option><option>AUSTIN</option></select></label><label>PCN / Lot / Device / AI No / From / To<input id="pcnSearch" type="search" placeholder="PCN 이력 검색"></label></div><div class="table-wrap"><table><thead><tr><th>Customer</th><th>PCN / Plan</th><th>Change From</th><th>Change To</th><th>AI/BI Para / Rev</th><th>상태 / 최근 Due</th><th>Device / Lot</th></tr></thead><tbody id="pcnBody"></tbody></table></div></section>
+<section class="panel" id="uploadedReports">
+      <div class="panel-header">
+        <div>
+          <h2>Uploaded Rel Report</h2>
+          <p>Download Excel을 누르면 모든 일정 시트에 Report·Summary를 보완하고, 저장한 일정·발송 정보까지 반영합니다. 이전 파일에서 권한 오류가 나면 원본을 한 번 다시 업로드해 주세요.</p>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button id="reloadBtn" type="button" class="secondary">Firestore 새로고침</button>
+          <button id="clearAllBtn" type="button" class="danger">전체 고객 이력 삭제 (Local+Firestore)</button>
+        </div>
+      </div>
+      <div class="table-wrap compact">
+        <table>
+          <thead>
+            <tr>
+              <th>Source File</th>
+              <th>Plan (Sheet)</th>
+              <th>Title</th>
+              <th>Rel.#</th>
+              <th>Items</th>
+              <th>Delayed</th>
+              <th>Last Date out</th>
+              <th>Excel / Gantt</th>
+            </tr>
+          </thead>
+          <tbody id="uploadedBody">
+            <tr><td colspan="8" class="empty">아직 Upload된 Plan이 없습니다.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+</div>
+</div>
+  </main>
+
+  <script src="../../shared/auto-mail-client.js?v=85"></script><script type="module" src="rel-schedule-alert.js?v=20261203-duration-groups"></script>
+<script defer src="../../shared/qa-context.js?v=35"></script></body>
+</html>
+
 
