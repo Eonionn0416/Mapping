@@ -62,6 +62,28 @@ export function latestLots(reports){
   for(const lot of report.lots)lots.set(lot.wo,{...lot,reportDate:report.date,source:report.name});
  return [...lots.values()];
 }
+export function lotAliases(value){
+ const lot=String(value??'').trim().toUpperCase();
+ return [...new Set([lot,.../^U\d+$/.test(lot)?[lot.slice(1)]:/^\d+$/.test(lot)?['U'+lot]:[]])].filter(Boolean);
+}
+export function nbmYieldRecords(reports){
+ const records=[];
+ for(const lot of latestLots(reports)){
+  const test=lot.processes.find(p=>p.process==='F/T');
+  const modes={};for(const d of lot.defects)modes[d.name]=(modes[d.name]||0)+d.dppm*(lot.input||0)/1e6;
+  for(const customer of ['SAN','SAN2'])for(const metric of ['Assy','FT']){
+   const isTest=metric==='FT',input=isTest?test?.input:lot.input,yieldValue=isTest?test?.yield:lot.totalYield;
+   if(!Number.isFinite(yieldValue)||!(input>0))continue;
+   const reject=isTest?Math.max(0,input-test.output):input*(1-yieldValue/100);
+   records.push({customer,metric,lot:lot.wo,aliases:lotAliases(lot.wo),device:lot.device||'',date:lot.reportDate,time:lot.reportDate,
+    source:lot.source,dateBasis:'NBM 보고일',input,output:isTest?test.output:null,yield:yieldValue,reject,
+    defects:isTest?{'Test Reject (전체 · 모드 미제공)':reject}:modes,
+    defectNote:isTest?'Test In − Out 전체 Reject':'보고서 Top 3 비율 기반 · 전체 불량 모드 목록은 아님',
+    id:JSON.stringify(['Sandisk NBM',metric,lot.wo,lot.reportDate])});
+  }
+ }
+ return records;
+}
 export function dailyYield(lots){
  const days=new Map();
  for(const lot of lots){if(!lot.dbIn||!(lot.input>0)||lot.totalYield===null)continue;
