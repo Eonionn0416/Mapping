@@ -5,7 +5,7 @@ import {lotNeighbors} from './lot-neighbors.js?v=20261203';
 import {mergeSandiskRows,sandiskCustomer} from './sandisk-merge.js?v=20261203';
 import {load as loadSan,ingest as ingestSan} from '../cycle-lot/data.js?v=20261203-fast-progress';
 import * as C from '../../shared/equipment-core.js?v=120';
-import * as Store from '../../shared/equipment-store.js?v=20261203-fast-progress';
+import * as Store from '../../shared/equipment-store.js?v=20261203-customer-query';
 import {loadYields} from './yield-sources.js?v=20261203-fast-progress';
 const $=id=>document.getElementById(id),esc=Store.esc,fmt=v=>v==null?'—':typeof v==='number'?v.toLocaleString(undefined,{maximumFractionDigits:4}):String(v);let equipment=[],yieldRecords=[],busy=false;
 const table=(headers,rows)=>'<div class="wrap"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(fmt(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
@@ -187,7 +187,7 @@ function rankLots(rows,direction){
  }
  return results.sort((a,b)=>b.row.hours-a.row.hours);
 }
-let loaded=false,loadedScope=null,serial=0,population=[],neighborCount=5,neighborsEnabled=false,contextGroups=new Map();
+let loaded=false,loadedScope=null,loadedEquipmentScope=null,serial=0,population=[],neighborCount=5,neighborsEnabled=false,contextGroups=new Map();
 const stages=['Bump','Assy','FT'];
 const outputHeaders=[...headers,'전체 고객 p','동일 고객 p','판정'];
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -405,7 +405,7 @@ function details(){
   neighborsEnabled=checkbox.checked;
   if(neighborsEnabled&&loadedScope){
    busy=true;setLoading(0);
-   try{const result=await loadYields('',p=>setLoading(Math.floor(p*95)));yieldRecords=result.records;loadedScope='';if(result.errors.length)$('status').textContent=result.errors.join(' / ');buildResults();}
+   try{const [result,e]=await Promise.all([loadYields('',p=>setLoading(Math.floor(p*80))),Store.load().then(e=>{setLoading(85);return e;})]);yieldRecords=result.records;equipment=e.records;loadedScope='';loadedEquipmentScope='';if(result.errors.length||e.error)$('status').textContent=[...result.errors,e.error].filter(Boolean).join(' / ');buildResults();}
    catch(error){$('status').textContent=error.message;}
    finally{busy=false;const loading=$('commonalityLoading');if(loading)loading.hidden=true;}
   }
@@ -484,18 +484,20 @@ async function search(){
  if(!$('from').value||!$('to').value||$('from').value>$('to').value){$('count').textContent='조회 기간을 확인하세요.';return;}
  const token=++serial;busy=true;
  const scope=neighborsEnabled?'':['MTK','MNT','BDR','SAN'].includes(sandiskCustomer(C.customer($('customer').value)))?sandiskCustomer(C.customer($('customer').value)):'';
- const progress={windows:0,equipment:loaded?1:0,yields:0,hold:loaded?1:0};
+ const equipmentScope=scope&&!$('machine').value.trim()?scope:'';
+ const equipmentReady=loaded&&loadedEquipmentScope===equipmentScope;
+ const progress={windows:0,equipment:equipmentReady?1:0,yields:0,hold:loaded?1:0};
  const update=(part,value)=>{progress[part]=value;setLoading(Math.floor(95*(progress.windows*.45+progress.equipment*.15+progress.yields*.3+progress.hold*.1)));};
  setLoading(0);$('lotSearch').disabled=true;
  try{
   const force=!loaded;
   const [,e,y,holdError]=await Promise.all([
    ensureCycle(p=>update('windows',p)),
-   loaded?Promise.resolve({records:equipment,error:''}):Store.load(true).then(result=>{update('equipment',1);return result;}),
+   equipmentReady?Promise.resolve({records:equipment,error:''}):(equipmentScope?Store.loadCustomer(equipmentScope,force):Store.load(force)).then(result=>{update('equipment',1);return result;}),
    loaded&&loadedScope===scope?Promise.resolve({records:yieldRecords,errors:[]}).then(result=>{update('yields',1);return result;}):loadYields(scope,p=>update('yields',p),force),
    loaded?Promise.resolve(''):loadHoldHistory().then(result=>{update('hold',1);return result;})
   ]);
-  equipment=e.records;yieldRecords=y.records;loaded=true;loadedScope=scope;
+  equipment=e.records;yieldRecords=y.records;loaded=true;loadedScope=scope;loadedEquipmentScope=equipmentScope;
   $('status').textContent=[e.error,...y.errors,holdError].filter(Boolean).join(' / ');
   if(token!==serial)return;
   setLoading(95);await new Promise(requestAnimationFrame);
