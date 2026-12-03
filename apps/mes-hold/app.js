@@ -35,15 +35,23 @@ function render(){
    ...[...new Set([...released,...[...matched].filter(row=>!active.includes(row)&&row.end&&dateOf(row.end)<=now)])]
     .map(row=>({row,status:dayLabel(row.end)+' Released',style:'released'}))
   ];
+  // Stable partition keeps the original order within both groups. Rebuilding
+  // entries without a chart selection restores the original row order.
+  if(matched.size)entries.sort((a,b)=>Number(matched.has(b.row))-Number(matched.has(a.row)));
   $('#detailTitle').textContent='Hold Lot List · '+dates.join(', ');
   const host=$('#detail');
   table(host,['Customer','Lot','Device','공정','Hold date','Release date','경과일','Unit Qty','Hold 사유','Status'],
    entries.map(({row:r,status})=>[r.customer,r.lot,r.device,r.operation,dateOf(r.start),r.end?dateOf(r.end):'',age(r,r.end&&dateOf(r.end)<=now?dateOf(r.end):now),r.qty,r.reason||r.code,status]),
    entries.map(({row,style})=>'hold-'+style+(matched.has(row)?' chart-selected':'')),{onSelect:indices=>{
     const picked=indices.map(index=>entries[index].row);
+    if(!indices.length){
+     selected=[];pickedCustomers.clear();paintCharts([]);show();
+     host.querySelector('table')?.focus({preventScroll:true});return;
+    }
     paintCharts(picked);
 
    }});
+  if(matched.size)host.scrollTop=0;
   for(const cell of host.querySelectorAll('tbody td:nth-last-child(2)')){
    const reason=document.createElement('span');reason.textContent=cell.textContent;reason.title=reason.textContent;cell.replaceChildren(reason);
   }
