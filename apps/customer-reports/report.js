@@ -3,7 +3,8 @@ import {publish,history} from '../../shared/report-history.js';
 import {parseNBM} from './nbm-core.js?v=20261203-lot-commonality';
 import {renderNBM} from './nbm-view.js?v=20261203-lot-commonality';
 const $=s=>document.querySelector(s);
-const qct=new URLSearchParams(location.search).get('report')==='qct';
+const linkedQuery=new URLSearchParams(location.search);
+const qct=linkedQuery.get('report')==='qct';
 const collection=qct?'qaQctLoss':'qaSanInventory';
 let tab=qct?'qct':'trend',records=[],charts=[];
 const names={lotcommon:'Lot Commonality',trend:'Trend · NBM',ctq:'CTQ',sip:'SIP Inventory',pcb:'PCB Inventory',qct:'Device Trend',lot:'Lot Pareto'};
@@ -165,5 +166,14 @@ $('form').onsubmit=e=>{e.preventDefault();render()};$('#refresh').onclick=reload
 if(!qct){
  $('#inventoryPeriod').hidden=false;
  for(const id of ['invFrom','invTo'])$('#'+id).addEventListener('change',render);
+}
+const linkedTab=linkedQuery.get('qaTab');
+const validTabs=qct?['lot','qct']:['lotcommon','sip','pcb'];
+if(validTabs.includes(linkedTab)){
+ tab=linkedTab;
+ [...$('#nav').children].forEach(button=>button.setAttribute('aria-current',String(button.textContent===names[tab])));
+ $('#query').value=linkedQuery.get(['lot','lotcommon'].includes(tab)?'qaLot':tab==='qct'?'qaDevice':'qaItem')||'';
+ const date=linkedQuery.get('qaDate');
+ if(!qct&&date&&['sip','pcb'].includes(tab))$('#invFrom').value=$('#invTo').value=date;
 }
 await reload();QAAutoMail.startMany((qct?['qct']:['sannbm','saninv','sanpcb']).map(group=>({group,label:group,ready:()=>true,importer:ingest})),{label:'보고서 자동 가져오기'});
