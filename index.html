@@ -14,7 +14,9 @@
 .search-root{position:relative;min-height:clamp(170px,30vw,370px)}
 .search-root:after{content:"";position:absolute;left:100%;top:50%;width:22px;border-top:1px solid var(--line)}
 .map-groups{position:relative;display:grid;gap:22px}
-.map-groups:before{content:"";position:absolute;left:-22px;top:25%;bottom:25%;border-left:1px solid var(--line)}
+.map-group:after{content:"";position:absolute;left:-24px;top:-1px;bottom:-23px;border-left:1px solid var(--line)}
+.map-group:first-child:after{top:50%}
+.map-group:last-child:after{top:-23px;bottom:50%}
 .map-group{position:relative;border:1px solid #d6e4ef;border-left:2px solid var(--line);border-radius:9px;padding:16px;background:#fff}
 .map-group:before{content:"";position:absolute;right:100%;top:50%;width:22px;border-top:1px solid var(--line)}
 .map-group h2{font-size:1rem;margin:0 0 14px;color:#173d5c}
@@ -35,7 +37,7 @@
 @media(max-width:1050px){
  .map-grid,.trend-flow{grid-template-columns:1fr 1fr;gap:14px}.map-grid{grid-template-columns:1fr}
  .search-root{min-height:70px}.commonality,.mnt-hold{margin-top:0}
- .search-root:after,.map-groups:before,.map-group:before,.trend-flow :is(a,div):before,.trend-flow :is(a,div):after{display:none}
+ .search-root:after,.map-group:after,.map-group:before,.trend-flow :is(a,div):before,.trend-flow :is(a,div):after{display:none}
 }
 @media(max-width:520px){.qa-map{padding:12px}.trend-flow,.management-grid{grid-template-columns:1fr}}
 </style>
