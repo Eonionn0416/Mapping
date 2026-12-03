@@ -253,7 +253,7 @@ export function renderDurationTrend(host, groups) {
     output.replaceChildren();
     for(const group of selectedGroups()){
       const points=customerPoints(group).filter(p=>!qty.value||String(p.qty)===qty.value).sort((a,b)=>a.date.localeCompare(b.date));
-      if(!points.length)continue;
+      if(!points.some(p=>rate(p)!==null))continue;
       const section=document.createElement('section');section.className='duration-item';
       const title=document.createElement('h3');
       title.textContent=[group.item,group.condition].filter(Boolean).join(' · ');
@@ -297,4 +297,3 @@ export function renderDurationTrend(host, groups) {
   qty.onchange=draw;
   filterCriteria();
 }
-
