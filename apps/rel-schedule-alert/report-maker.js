@@ -1,4 +1,4 @@
-import { exposure } from './duration-trend.js?v=20261203-maker-reports';
+import { exposure, durationBasis } from './duration-trend.js?v=20261203-duration-units';
 const types = ['Precon', 'TC', 'UHAST', 'BHAST', 'HTST'];
 const soakProfiles = {
   MSL3: "30°C / 60%RH / 192hrs",
@@ -64,9 +64,11 @@ export function buildPlan(blocks, lotCount, workbook, lookup = recommend, code =
         }
       }
       formula('H'+begin,'IF(ISNUMBER('+startRef+'),'+startRef+',"")',true);
-      if(Number.isFinite(indexValue)&&interval>0){
+      const basis=durationBasis(item,condition,criteria);
+      if(Number.isFinite(indexValue)&&(basis!=='exposure'||interval>0)){
         const multiplier=type==='Precon'&&!testSuffix?Math.max(1,preconTargets.length):1;
-        formula('J'+begin,'IF(SUM('+qtyRange+')>0,ROUND('+indexValue+'*SUM('+qtyRange+')*'+(interval*multiplier)+',0)-I'+begin+',"")');
+        const scale=basis==='actual'?'1':basis==='qty'?'SUM('+qtyRange+')':'SUM('+qtyRange+')*'+(interval*multiplier);
+        formula('J'+begin,basis==='actual'?'ROUND('+indexValue+',0)-I'+begin:'IF(SUM('+qtyRange+')>0,ROUND('+indexValue+'*'+scale+',0)-I'+begin+',"")');
       }
       formula('K'+begin,'IF(AND(ISNUMBER(H'+begin+'),ISNUMBER(I'+begin+')),H'+begin+'+I'+begin+'+N(J'+begin+'),"")',true);
       for(const col of ['D','H','I','J','K','M'])merge(col,begin,begin+count-1);
