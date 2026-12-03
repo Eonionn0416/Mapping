@@ -1,6 +1,7 @@
 import {history} from '../../shared/report-history.js';
 import {episodes,dateOf} from '../mes-hold/core.js';
 import {mtkLotFamily} from '../../shared/mtk-lot.js';
+import {lotNeighbors} from './lot-neighbors.js?v=20261203';
 import {load as loadSan,ingest as ingestSan} from '../cycle-lot/data.js';
 import * as C from '../../shared/equipment-core.js?v=120';
 import * as Store from '../../shared/equipment-store.js?v=132';
@@ -186,7 +187,7 @@ function rankLots(rows,direction){
  }
  return results.sort((a,b)=>b.row.hours-a.row.hours);
 }
-let loaded=false, serial=0, population=[];
+let loaded=false, serial=0, population=[],neighborCount=10,contextGroups=new Map();
 const stages=['Bump','Assy','FT'];
 const outputHeaders=[...headers,'전체 고객 p','동일 고객 p','판정'];
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -222,9 +223,10 @@ function buildResults(){
  const index=reportIndex(), groups=new Map();
  const term=id=>C.norm($(id).value);
  const machine=term('machine'),process=term('process'),customer=term('customer'),lot=term('query');
+ contextGroups=new Map();
  for(const w of windows.values()){
   const day=C.day(w.customer==='SAN2'?w.start:w.end);
-  if(!Number.isFinite(w.hours)||!day||day<$('from').value||day>$('to').value)continue;
+  if(!Number.isFinite(w.hours)||!day)continue;
   if(!C.norm(processLabel(w.process)).includes(process))continue;
   const machines=equipmentById.get(w.id)?.machines||[];
   const exposures=machine?machines.filter(m=>C.norm(m).includes(machine)):[''];
@@ -241,7 +243,9 @@ function buildResults(){
   const yields=Object.fromEntries(stages.map(stage=>[stage,stageYield(records.filter(r=>r.metric===stage))]));
   for(const unit of exposures){
    const row={...w,usedMachines:machines,machines:unit?[unit]:machines,reports:records,yields,sourceId:w.id,id:JSON.stringify([w.id,unit])};
-   add(groups,JSON.stringify([code(w.process),unit]),row);
+   const key=JSON.stringify([code(w.process),unit]);
+   add(contextGroups,key,row);
+   if(day>=$('from').value&&day<=$('to').value)add(groups,key,row);
   }
  }
  population=[];visible=[];
@@ -393,6 +397,10 @@ function details(){
  detailObserver?.disconnect();
  host.replaceChildren();if(!selected.length)return;
  host.innerHTML='<h3>선택 Lot 상세</h3>';
+ const control=document.createElement('label');control.textContent='전후 # Lot ';
+ const input=document.createElement('input');input.type='number';input.min='0';input.step='5';input.value=neighborCount;input.style.width='90px';
+ input.onchange=()=>{neighborCount=Math.max(0,Math.round((Number(input.value)||0)/5)*5);details();};
+ control.append(input);host.append(control);
  const pending=new Map();
  const fragment=document.createDocumentFragment();
  function addDetail(render){
@@ -406,8 +414,21 @@ function details(){
  for(const row of selected)add(groups,row.cohort,row);
  for(const [cohort,members] of [...groups].sort((a,b)=>Store.compareProcesses(a[1][0].process,b[1][0].process))){
   addDetail(block=>{
-   block.innerHTML=selectionPanel(cohort,members);
-   linkLotDetails(block.firstElementChild,members);
+   const first=members[0],key=JSON.stringify([code(first.process),$('machine').value?first.machines[0]:'']);
+   const source=(contextGroups.get(key)||cohort).map(row=>({...row}));
+   const customers=new Map();
+   for(const entry of rankLots(source,$('direction').value)){entry.row.all=entry;add(customers,entry.row.customer,entry.row);}
+   for(const rows of customers.values())for(const entry of rankLots(rows,$('direction').value))entry.row.own=entry;
+   const expanded=lotNeighbors(source,members,neighborCount,row=>eventTime(row.start));
+   block.innerHTML=selectionPanel(cohort,expanded,members);
+   const anchors=new Set(members.map(row=>row.id));
+   block.querySelectorAll('tbody tr').forEach((row,index)=>{
+    if(!expanded[index]||!anchors.has(expanded[index].id))return;
+    const marker=document.createElement('span');marker.textContent='■';marker.title='검색 결과에서 선택한 Lot';marker.setAttribute('aria-label','원래 선택한 Lot');
+    marker.style.cssText='display:inline-block;width:14px;height:14px;background:#ff0;border:1px solid #222;color:transparent;margin-left:8px;vertical-align:middle';
+    row.lastElementChild.append(marker);
+   });
+   linkLotDetails(block.firstElementChild,expanded);
   });
  }
  for(const r of new Map(selected.map(r=>[JSON.stringify([r.customer,r.lot]),r])).values()){
@@ -656,12 +677,12 @@ function linkLotDetails(panel,members,gradeFor=longClass,labels=longLabels){
  panel.addEventListener('keydown',activate);
 }
 
-function selectionPanel(cohort,members){
- const stats=selectionStats(cohort,members),first=members[0];
+function selectionPanel(cohort,members,anchors=members){
+ const stats=selectionStats(cohort,anchors),first=anchors[0];
  const process=processLabel(first.process),machine=$('machine').value?first.machines[0]:'';
  const ownLabel=stats.customers.length===1?'동일 고객':'선택 고객';
  const title=[process,machine,stats.customers.join(' · ')].filter(Boolean).join(' / ');
- const reports=[...new Map(members.flatMap(row=>row.reports).map(report=>[report.id,report])).values()];
+ const reports=[...new Map(anchors.flatMap(row=>row.reports).map(report=>[report.id,report])).values()];
  const records=members.map(r=>[r.customer,r.lot,r.usedMachines.join(' · ')||'—',r.start,r.hours,r.all.peerMean,r.own.peerMean,...stages.map(stage=>r.yields[stage])]);
  records.push([stats.customers.join(' · '),'선택 그룹 평균 ('+stats.selected.n+' 작업)','—','—',stats.selected.mean,stats.all.mean,stats.own.mean,
   ...stages.map(stage=>stageYield(reports.filter(report=>report.metric===stage)))]);
@@ -674,7 +695,7 @@ function selectionPanel(cohort,members){
 function windowPlot(members,stats,ownLabel,trend=false){
  const labels=trend?trendLabels:longLabels;
  const gradeFor=trend?trendGrade:longClass;
- const plotTitle=trend?'공정 In time별 Window time':'선택 Lot · In time별 Window time';
+ const plotTitle=trend?'공정 In time별 Window time':'선택 및 전후 Lot · In time별 Window time';
  const points=members.map((row,i)=>({row,i,t:eventTime(row.start)})).filter(p=>Number.isFinite(p.t));
  if(!points.length)return '<figure class="window-plot"><figcaption>'+plotTitle+'</figcaption><p>In time 기록이 없습니다.</p><output class="active-lot" aria-live="polite"></output></figure>';
  const bounds={left:65,right:845,top:25,bottom:207};
