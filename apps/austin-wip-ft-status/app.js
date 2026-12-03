@@ -65,8 +65,18 @@ function renderBank(){const data=C.bank(snapshots,type,$('to').value),lots=data.
  const bankRows=AustinFanout.bank(lots,events,$('to').value),bankHeaders=['Device','Customer Lot','Date','Receive date','Lead time (days)','Status','Wafer Qty','Die Qty'];
  const formatBank=rr=>rr.map(r=>[r.device,r.lot,r.date,r.received,r.lead,r.status,r.wafer,r.die]);columns=bankHeaders;shown=formatBank(bankRows);
  $('content').innerHTML=`<div class="split"><section class="panel"><h2>Wafer 입고 · 불출 · 현재 재고</h2>${panelSearch()}${chart(trend.map(g=>g.date),[{name:'입고',values:trend.map(g=>g.waferIn)},{name:'불출',values:trend.map(g=>g.waferOut)},{name:'현재',values:trend.map(g=>g.current)}],{fit:true,fitWidth:700,height:400,fan:true})}</section><section class="panel"><h2>Lot 입고 · 불출 · 현재 재고</h2><button id="bankAll">전체 보기</button><div id="bankDetail">${table(bankHeaders,shown)}</div></section></div>`;
- const updateBank=(date,kind)=>{let rr=bankRows;if(kind==='현재'){const snapshot=data.snapshots.filter(s=>s.date<=date).at(-1);rr=(snapshot?.rows||[]).filter(matchesPanel).filter(r=>r.wafer||r.die).map(l=>({device:l.device,lot:l.lot,date,received:l.received,lead:AustinFanout.days(l.received,date),status:'현재',wafer:l.wafer,die:l.die}));}else if(kind)rr=bankRows.filter(r=>r.date===date&&r.status===kind);$('bankDetail').innerHTML=table(bankHeaders,formatBank(rr));};
- $('bankAll').onclick=()=>updateBank();document.querySelectorAll('.fan-mark').forEach(b=>b.onclick=()=>updateBank(trend[Number(b.dataset.fanIndex)].date,['입고','불출','현재'][Number(b.dataset.fanSeries)]));
+ const bankKey=mark=>[trend[+mark.dataset.fanIndex].date,['입고','불출','현재'][+mark.dataset.fanSeries]];
+ const selection=AustinSelection.connect($('content'),$('bankDetail'),bankHeaders,()=>bankRows,formatBank,
+  (mark,row)=>{const [date,status]=bankKey(mark);return date===row.date&&status===row.status;},
+  mark=>{
+   const [date,status]=bankKey(mark);
+   if(status!=='현재'||date===$('to').value)return [];
+   const snapshot=data.snapshots.filter(item=>item.date<=date).at(-1);
+   return (snapshot?.rows||[]).filter(matchesPanel).filter(r=>r.wafer||r.die).map(l=>({
+    device:l.device,lot:l.lot,date,received:l.received,lead:AustinFanout.days(l.received,date),status,wafer:l.wafer,die:l.die
+   }));
+  });
+ $('bankAll').onclick=selection.clear;
 
 }
 function renderWip(){const data=C.wip(snapshots,type,$('to').value),lots=data.lots.filter(matchesPanel).filter(l=>l.active||l.lastSeen>=$('from').value||l.exitDate>=$('from').value);detailLots=lots;const input=lots.filter(l=>inRange(l.inDate)),ids=new Set(lots.map(l=>l.id)),out=data.events.filter(e=>ids.has(e.id)&&inRange(e.date));
@@ -79,25 +89,31 @@ function renderWip(){const data=C.wip(snapshots,type,$('to').value),lots=data.lo
  const daily=new Map(byDay([...input.map(l=>({date:l.inDate,input:l.input})),...out.map(e=>({date:e.date,out:e.qty}))],['input','out']).map(d=>[d.date,d]));
  const trend=periodDays().map(date=>({date,input:0,out:0,...daily.get(date),current:lots.reduce((n,l)=>n+(l.history.filter(h=>h.date<=date).at(-1)?.qty||0),0)}));
 
- $('content').innerHTML=`<div class="split wip-split"><section class="panel"><h2>WIP 투입 · 이탈 · 현재 재고</h2>${panelSearch(true)}${chart(trend.map(d=>d.date),[{name:'투입'+(type==='assy'?'':' (추정)'),values:trend.map(d=>d.input)},{name:'WIP 이탈',values:trend.map(d=>d.out)},{name:'현재 WIP',values:trend.map(d=>d.current)}],{fit:true,fitWidth:700,height:400,interactive:true})}</section><section class="panel wip-data-panel wip-unified-panel"><h2>Lot별 공정 / Qty · 투입·이탈 이력</h2><div class="wip-selection-tools"><select id="wipStatusFilter" aria-label="WIP Status"><option value="">전체 상태</option><option>투입</option><option>이탈</option><option>현재 WIP</option></select><button id="wipSelectionReset" type="button">선택 해제</button><span id="wipSelectionInfo">막대 클릭 · Ctrl+클릭으로 여러 항목 선택</span></div><div id="wipUnifiedRows" class="wip-unified-table">${unified.length?table(['Device','Status','Lot','Marking / Run','날짜','Receive date','Lead time (days)','현재 공정','공정별 Qty','Qty'],unified):'<p class="empty">현재 조건에 맞는 WIP 및 투입·이탈 이력이 없습니다.</p>'}</div></section></div><details id="wipRaw" class="panel"><summary>Lot 현재 상태와 공정 누적 상세 표</summary>${paged()}</details><section class="panel"><details id="lotHistory"><summary>Lot별 상세 이력 검색</summary><label>Lot 번호<input id="historyLotQuery" type="search" placeholder="정확한 Lot 번호 입력"></label><div id="historyLotResults" class="legend">Lot 번호를 입력하세요.</div></details></section>`;
+ $('content').innerHTML=`<div class="split wip-split"><section class="panel"><h2>WIP 투입 · 이탈 · 현재 재고</h2>${panelSearch(true)}${chart(trend.map(d=>d.date),[{name:'투입'+(type==='assy'?'':' (추정)'),values:trend.map(d=>d.input)},{name:'WIP 이탈',values:trend.map(d=>d.out)},{name:'현재 WIP',values:trend.map(d=>d.current)}],{fit:true,fitWidth:700,height:400,interactive:true})}</section><section class="panel wip-data-panel wip-unified-panel"><h2>Lot별 공정 / Qty · 투입·이탈 이력</h2><div class="wip-selection-tools"><select id="wipStatusFilter" aria-label="WIP Status"><option value="">전체 상태</option><option>투입</option><option>이탈</option><option>현재 WIP</option></select><button id="wipSelectionReset" type="button">선택 해제</button><span id="wipSelectionInfo">Ctrl+클릭 / 드래그로 다중 선택 · Esc로 해제</span></div><div id="wipUnifiedRows" class="wip-unified-table">${unified.length?table(['Device','Status','Lot','Marking / Run','날짜','Receive date','Lead time (days)','현재 공정','공정별 Qty','Qty'],unified):'<p class="empty">현재 조건에 맞는 WIP 및 투입·이탈 이력이 없습니다.</p>'}</div></section></div><details id="wipRaw" class="panel"><summary>Lot 현재 상태와 공정 누적 상세 표</summary>${paged()}</details><section class="panel"><details id="lotHistory"><summary>Lot별 상세 이력 검색</summary><label>Lot 번호<input id="historyLotQuery" type="search" placeholder="정확한 Lot 번호 입력"></label><div id="historyLotResults" class="legend">Lot 번호를 입력하세요.</div></details></section>`;
 
- const selection=new Map(),headers=['Device','Status','Lot','Marking / Run','날짜','Receive date','Lead time (days)','현재 공정','공정별 Qty','Qty'];
- function updateWipSelection(){
-  const all=AustinWipSummary.selectedRows(lots,input,out,[...selection.values()],$('to').value),status=$('wipStatusFilter').value,filtered=all.filter(r=>!status||r.status===status);
-  $('wipUnifiedRows').innerHTML=filtered.length?table(headers,formatWipRows(filtered)):'<p class="empty">해당 항목의 Lot이 없습니다.</p>';
-  $('wipSelectionInfo').textContent=(selection.size?selection.size+'개 차트 항목 선택 · ':'전체 · ')+filtered.length+'개 이력 · 투입 '+all.filter(r=>r.status==='투입').length+'개';
-  document.querySelectorAll('[data-wip-date]').forEach(b=>{const active=selection.has(b.dataset.wipDate+'|'+b.dataset.wipKind);b.classList.toggle('selected',active);b.setAttribute('aria-pressed',String(active));});
- }
- function pickWip(b,multi){const key=b.dataset.wipDate+'|'+b.dataset.wipKind;if(multi&&selection.has(key))selection.delete(key);else{if(!multi)selection.clear();selection.set(key,{date:b.dataset.wipDate,kind:b.dataset.wipKind});}$('wipStatusFilter').value='';updateWipSelection();}
- document.querySelectorAll('[data-wip-date]').forEach(b=>{b.onclick=e=>pickWip(b,e.ctrlKey||e.metaKey);b.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pickWip(b,e.ctrlKey||e.metaKey);}};});
- $('wipStatusFilter').onchange=updateWipSelection;
- $('wipSelectionReset').onclick=()=>{selection.clear();$('wipStatusFilter').value='';updateWipSelection();};
- updateWipSelection();
+ const headers=['Device','Status','Lot','Marking / Run','날짜','Receive date','Lead time (days)','현재 공정','공정별 Qty','Qty'];
+ const dates=()=>AustinWipSummary.rows(lots,input,out,$('to').value);
+ const kindFor={'투입':'input','이탈':'out','현재 WIP':'current'};
+ const filter=rows=>rows.filter(row=>!$('wipStatusFilter').value||row.status===$('wipStatusFilter').value);
+ const selection=AustinSelection.connect($('content'),$('wipUnifiedRows'),headers,()=>filter(dates()),formatWipRows,
+  (mark,row)=>mark.dataset.wipDate===row.date&&mark.dataset.wipKind===kindFor[row.status],
+  mark=>mark.dataset.wipKind==='current'&&mark.dataset.wipDate!==$('to').value
+   ?filter(AustinWipSummary.selectedRows(lots,input,out,[{date:mark.dataset.wipDate,kind:'current'}],$('to').value)):[]
+ );
+ $('wipStatusFilter').onchange=()=>{selection.clear();selection.refresh();};
+ $('wipSelectionReset').onclick=selection.clear;
 }
 function showDetail(i){const l=detailLots[i];$('detailTitle').textContent=l.device+' / '+l.lot+' / '+l.mark;const p=Object.keys(l.cumulative);$('detailBody').innerHTML=table(['공정','최대 관측 Qty','관측 증가 누적'],p.map(k=>[k,l.peaks[k],l.cumulative[k]]))+table(['보고일/시각','잔량',type==='test'?'Reject DPPM (추정)':'Reject Qty','Plan Out date',...p],l.history.map(h=>[h.stamp,h.qty,type==='test'?(l.input&&h.reject!=null?h.reject/l.input*1e6:null):h.reject,h.outDate,...p.map(k=>h.process[k]||0)]));$('detail').showModal();}
 function renderChip(){const s=C.latest(snapshots,'chip',$('to').value),rows=(s?.rows||[]).filter(matches);metric([['Bad Chip Qty',rows.reduce((n,r)=>n+r.qty,0)],['Bin 900 Qty',rows.filter(r=>r.bin==='900').reduce((n,r)=>n+r.qty,0)],['Device',new Set(rows.map(r=>r.device)).size],['기준 보고일',s?.date||'—']]);$('note').textContent='최신 Chip Bank 재고 기준입니다. 일별 잔량을 합산하지 않습니다. Bin 900은 Device별 별도 차트에 표시합니다.';
- let html='';for(const dev of [...new Set(rows.map(r=>r.device))].sort()){const rr=rows.filter(r=>r.device===dev),m=new Map();for(const r of rr)m.set(r.bin,(m.get(r.bin)||0)+r.qty);const b=[...m].filter(([k])=>k!=='900').sort((a,b)=>b[1]-a[1]);let run=0,total=b.reduce((s,x)=>s+x[1],0);const cum=b.map(x=>(run+=x[1])/total*100);html+=`<section class="device-panel"><h2>${esc(dev)}</h2><div class="chip-chart-pair"><div><h3>Bad Chip Bin Pareto</h3>${chart(b.map(x=>'Bin '+x[0]),[{name:'Bad Chip Qty',values:b.map(x=>x[1])}],{line:cum,lineLabel:'누적',percent:true,fit:true,fitWidth:700})}</div><div><h3>Bin 900</h3>${chart(['Bin 900'],[{name:dev+' · Qty',values:[m.get('900')||0]}],{fit:true,fitWidth:700})}</div></div></section>`;}
- columns=['Device','Wafer Lot','Marking','Bin No','Qty'];shown=rows.map(r=>[r.device,r.lot,r.mark,r.bin,r.qty]);$('content').innerHTML=(html||'<div class="panel empty">Chip Bank 데이터가 없습니다.</div>')+`<details id="chipRaw" class="panel"><summary>Chip Bank 상세 표 보기</summary>${paged()}</details>`;
+ const chipJobs=[];let html='';for(const dev of [...new Set(rows.map(r=>r.device))].sort()){const rr=rows.filter(r=>r.device===dev),m=new Map();for(const r of rr)m.set(r.bin,(m.get(r.bin)||0)+r.qty);const b=[...m].filter(([k])=>k!=='900').sort((a,b)=>b[1]-a[1]);let run=0,total=b.reduce((s,x)=>s+x[1],0);const cum=b.map(x=>(run+=x[1])/total*100);const id=chipJobs.push({rows:rr,bins:b.map(x=>x[0])})-1;html+=`<section class="device-panel" data-chip-panel="${id}"><h2>${esc(dev)}</h2><div class="chip-chart-pair"><div><h3>Bad Chip Bin Pareto</h3>${chart(b.map(x=>'Bin '+x[0]),[{name:'Bad Chip Qty',values:b.map(x=>x[1])}],{line:cum,lineLabel:'누적',percent:true,fit:true,fitWidth:700,fan:true})}</div><div data-bin-900><h3>Bin 900</h3>${chart(['Bin 900'],[{name:dev+' · Qty',values:[m.get('900')||0]}],{fit:true,fitWidth:700,fan:true})}</div></div><div class="chip-linked-rows"></div></section>`;}
+ columns=['Device','Wafer Lot','Marking','Bin No','Qty'];shown=rows.map(r=>[r.device,r.lot,r.mark,r.bin,r.qty]);
+ $('content').innerHTML=html||'<div class="panel empty">Chip Bank 데이터가 없습니다.</div>';
+ $('content').querySelectorAll('[data-chip-panel]').forEach(panel=>{
+  const job=chipJobs[+panel.dataset.chipPanel];
+  AustinSelection.connect(panel,panel.querySelector('.chip-linked-rows'),columns,()=>job.rows,
+   records=>records.map(r=>[r.device,r.lot,r.mark,r.bin,r.qty]),
+   (mark,row)=>row.bin===(mark.closest('[data-bin-900]')?'900':job.bins[+mark.dataset.fanIndex]));
+ });
 }
 function renderYield(){const rows=C.yieldRows(snapshots,type,'9999-12-31').filter(matches).filter(r=>inRange(r.date)),all=C.aggregate(rows,type,'daily'),total=all.reduce((a,r)=>({input:a.input+r.input,output:a.output+r.output,reject:a.reject+r.reject,y:a.y+r.weightedYield}),{input:0,output:0,reject:0,y:0});metric([['투입 Qty',total.input],['Out Qty'+(type==='bumpYield'?' (Gross − Bump defects)':''),total.output],['Yield',total.input?fmt(total.y/total.input*100)+'%':'—'],['DPPM',total.input?total.reject/total.input*1e6:null],['Lot/Wafer 기록',rows.length]]);
  const isFT=type==='ftYield',mode=$('mode').value;$('mode').options[0].textContent='WW';$('top').disabled=mode==='weekly';$('note').textContent=isFT?'Test in date 기준 ISO WW · Test In / Out Qty 및 가중 Yield · 같은 Lot/Test program 재첨부는 최신 값으로 갱신합니다.':'목요일~수요일 Close Date 집계 · 다음 화요일 발표 · WW는 집계 종료 수요일의 ISO 주차 · 일간 Top 5 / Top 10 / All, 주간은 Top 5 · Bump Yield는 Gross Die 가중 평균, DPPM은 Bump defects 기준입니다.';
@@ -131,11 +147,30 @@ function renderYield(){const rows=C.yieldRows(snapshots,type,'9999-12-31').filte
  }
  exportYield=C.yieldExport(rows,type,mode);columns=exportYield.headers;shown=exportYield.summary;
  $('content').innerHTML=html||'<div class="panel empty">선택한 기간의 수율 기록이 없습니다. 데이터가 있는 보고서를 첨부하세요.</div>';
- document.querySelectorAll('[data-yield-fan]').forEach(panel=>{const job=fanJobs[Number(panel.dataset.yieldFan)],draw=(selected,defect)=>{const rr=AustinFanout.yieldLots(selected,type);panel.querySelector('.yield-lots').innerHTML=table(['Device','Lot','Marking','Date',...(type==='bumpYield'?['Wafer 장수']:[]),'In Qty','Out Qty','Defect mode / Qty','Yield %','PPM'],rr.map(r=>{const q=defect?(r.defects[defect]||0):r.reject;return [r.device,r.lot,r.mark,r.date,...(type==='bumpYield'?[r.waferCount]:[]),r.input,r.output,defect?defect+': '+fmt(q):Object.entries(r.defects).filter(([,q])=>q>0).map(([d,q])=>d+': '+fmt(q)).join(' / ')||'—',r.yield,r.input?q/r.input*1e6:null];}));};draw(job.rows);resets.push(()=>draw(job.rows));panel.querySelectorAll('.chart').forEach((graph)=>graph.querySelectorAll('.fan-mark').forEach(b=>{b.onclick=()=>{const g=job.groups[Number(b.dataset.fanIndex)],j=Number(b.dataset.fanSeries),defect=graph.closest('[data-chart-kind]')?.dataset.chartKind==='defect'&&j>=0?job.def[j]?.[0]:null;draw(job.rows.filter(r=>(mode==='weekly'?C.week(r.date,type!=='ftYield').label:r.date)===g.label&&(!defect||(r.defects[defect]||0)>0)),defect);};b.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();b.click();}};}));});
+ document.querySelectorAll('[data-yield-fan]').forEach(panel=>{
+  const job=fanJobs[+panel.dataset.yieldFan];
+  const periodOf=r=>mode==='weekly'?C.week(r.date,!isFT).label:r.date;
+  const byPeriod=new Map();
+  for(const row of job.rows){
+   const period=periodOf(row);
+   if(!byPeriod.has(period))byPeriod.set(period,[]);
+   byPeriod.get(period).push(row);
+  }
+  const records=job.groups.flatMap(group=>AustinFanout.yieldLots(byPeriod.get(group.label)||[],type)
+   .map(row=>({...row,period:group.label})));
+  const headers=['Device','Lot','Marking','Date',...(type==='bumpYield'?['Wafer 장수']:[]),'In Qty','Out Qty','Defect mode / Qty','Yield %','PPM'];
+  const format=rr=>rr.map(r=>[r.device,r.lot,r.mark,r.date,...(type==='bumpYield'?[r.waferCount]:[]),r.input,r.output,
+   Object.entries(r.defects).filter(([,qty])=>qty>0).map(([defect,qty])=>defect+': '+fmt(qty)).join(' / ')||'—',r.yield,r.ppm]);
+  const selection=AustinSelection.connect(panel,panel.querySelector('.yield-lots'),headers,()=>records,format,(mark,row)=>{
+   const defect=mark.closest('[data-chart-kind]').dataset.chartKind==='defect'?job.def[+mark.dataset.fanSeries]?.[0]:null;
+   return job.groups[+mark.dataset.fanIndex].label===row.period&&(!defect||row.defects[defect]>0);
+  });
+  resets.push(selection.clear);
+ });
  $('yieldSheetReset').onclick=()=>resets.forEach(f=>f());
 
 }
-function render(){exportYield=null;fixedPeriod();if(!$('from').value||!$('to').value)return;if($('from').value>$('to').value){$('status').textContent='From은 To보다 늦을 수 없습니다.';return;}const prior=$('device').value,devices=[...new Set(snapshots.filter(s=>(type==='lotOverview'||s.type===type)).flatMap(s=>s.rows.map(r=>r.device)))].sort();$('device').innerHTML='<option value="">All devices</option>'+devices.map(d=>`<option value="${esc(d)}">${esc(d)}</option>`).join('');$('device').value=devices.includes(prior)?prior:'';
+function render(){AustinSelection.reset();exportYield=null;fixedPeriod();if(!$('from').value||!$('to').value)return;if($('from').value>$('to').value){$('status').textContent='From은 To보다 늦을 수 없습니다.';return;}const prior=$('device').value,devices=[...new Set(snapshots.filter(s=>(type==='lotOverview'||s.type===type)).flatMap(s=>s.rows.map(r=>r.device)))].sort();$('device').innerHTML='<option value="">All devices</option>'+devices.map(d=>`<option value="${esc(d)}">${esc(d)}</option>`).join('');$('device').value=devices.includes(prior)?prior:'';
  $('lookupLot').hidden=type!=='lotOverview';$('overviewDeviceLabel').hidden=type!=='lotOverview';const y=type.endsWith('Yield');$('modeLabel').hidden=!y;$('topLabel').hidden=!y||type==='ftYield';if(type==='lotOverview')renderLotOverview();else if(type==='bank'||type==='bumpBank')renderBank();else if(['test','assy','bump'].includes(type))renderWip();else if(type==='chip')renderChip();else if(type==='top7')renderTop7();else renderYield();$('historyCount').textContent=`${snapshots.length}개 시트 스냅샷 · ${snapshots.reduce((s,x)=>s+x.rows.length,0).toLocaleString()}개 원본 기록`;$('uploads').innerHTML=table(['파일','시트','보고 시각','행'],snapshots.map(s=>[s.file,s.sheet,s.stamp,s.rows.length]));wire();}
 async function openDB(){return new Promise((resolve,reject)=>{const r=indexedDB.open('AustinWipFtStatus',1);r.onupgradeneeded=()=>r.result.createObjectStore('snapshots',{keyPath:'id'});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
 async function load(){return new Promise((resolve,reject)=>{const t=db.transaction('snapshots'),r=t.objectStore('snapshots').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
