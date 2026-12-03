@@ -8,10 +8,10 @@ export async function load(force=false){if(pending&&!force)return pending;pendin
 export async function ingest(file){const incoming=C.parse(await file.text(),file.name),all=C.merge(await local(),incoming);await local(all);cache=all;pending=null;const db=await connection();for(let i=0;i<incoming.length;i+=300){const b=writeBatch(db);for(const r of incoming.slice(i,i+300)){const saved=all.find(x=>x.id===r.id&&x.date===r.date);b.set(doc(db,'equipmentRecords',await hash(JSON.stringify([r.id,r.date]))),saved);}await b.commit();}window.dispatchEvent(new Event('qa-equipment-updated'));return incoming.length;}
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Commonality owns this database and its migrations.
-export async function readCycleWindows(){
- const {history}=await import('./report-history.js');
+export async function readCycleWindows(onProgress=()=>{}){
+ const {history}=await import('./report-history.js?v=20261203-fast-progress');
  const merged=new Map((await localCycleWindows()).map(r=>[r.id,r]));
- for(const group of await history('qaCycleReports'))for(const r of group){
+ for(const group of await history('qaCycleReports','',onProgress))for(const r of group){
   if((merged.get(r.id)?.rev||'')<=r.rev)merged.set(r.id,r);
  }
  return [...merged.values()];
