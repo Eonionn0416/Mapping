@@ -1,10 +1,11 @@
 .neighbor-switch{display:inline-block;vertical-align:middle;margin:6px 20px 16px 0;cursor:pointer}
 .neighbor-switch input{position:absolute;opacity:0;width:1px;height:1px}
-.neighbor-track{position:relative;display:block;width:210px;height:70px;border:1px solid #3e779f;border-radius:20px;background:#5d9ed4;box-shadow:inset 0 1px 2px #0002}
-.neighbor-thumb{position:absolute;left:8px;top:8px;display:grid;place-items:center;width:98px;height:52px;border:1px solid #3e779f;border-radius:14px;color:white;background:#5d9ed4;font-size:19px;transition:transform .18s}
-.neighbor-state{position:absolute;right:27px;top:21px;color:#102b3c;font-size:20px}
-.neighbor-switch input:checked+.neighbor-track .neighbor-thumb{transform:translateX(94px)}
-.neighbor-switch input:checked+.neighbor-track .neighbor-state{left:27px;right:auto}
+.neighbor-track{position:relative;display:block;width:168px;height:40px;border:1px solid #cbd9e7;border-radius:10px;background:#edf2f7;box-shadow:inset 0 1px 2px #173b5c08;font-family:inherit;transition:background .18s,border-color .18s}
+.neighbor-thumb{position:absolute;left:3px;top:3px;display:grid;place-items:center;box-sizing:border-box;width:90px;height:34px;border:1px solid #d4dfeb;border-radius:7px;color:#37546e;background:#fff;box-shadow:0 1px 3px #173b5c18;font-family:inherit;font-size:13px;font-weight:600;line-height:1.2;transition:transform .18s,color .18s,background .18s}
+.neighbor-state{position:absolute;right:24px;top:0;line-height:40px;color:#73859a;font-size:12px;font-weight:600}
+.neighbor-switch input:checked+.neighbor-track{background:#e8f2fc;border-color:#a9c9e8}
+.neighbor-switch input:checked+.neighbor-track .neighbor-thumb{transform:translateX(72px);background:#176eb6;border-color:#176eb6;color:#fff}
+.neighbor-switch input:checked+.neighbor-track .neighbor-state{left:24px;right:auto;color:#176eb6}
 .neighbor-switch input:focus-visible+.neighbor-track{outline:3px solid #194b76;outline-offset:3px}
 .commonality-loading{margin:12px 0;padding:14px 18px;border:1px solid #b6d3ec;border-radius:10px;background:#edf6ff;color:#173d5c}
 .commonality-loading>div{display:flex;justify-content:space-between;margin-bottom:8px}
