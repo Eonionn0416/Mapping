@@ -36,7 +36,7 @@ let cycleReady,lookupData;
 function ensureCycle(onProgress=()=>{}){if(cycleReady)return cycleReady.then(()=>onProgress(1));return cycleReady=initCycle(onProgress).catch(error=>{cycleReady=null;throw error;});}
 async function lookup(prefix){
  try{
-  const records=[...mergedWindows(),...C.latest(equipment),...['MTK','BDR','MNT','SAN'].map(customer=>({customer,process:'',machines:[]}))];
+  const records=[...mergedWindows(),...C.latest(equipment),...['MTK','BDR','MNT','SAN','SSO','MVL'].map(customer=>({customer,process:'',machines:[]}))];
   const term=id=>id==='customer'?sandiskCustomer($(prefix+id).value.trim().toUpperCase()):$(prefix+id).value.trim().toUpperCase();
   const customers=records.filter(r=>r.customer.includes(term('customer')));
   const processes=customers.filter(r=>processLabel(r.process).toUpperCase().includes(term('process')));
@@ -796,9 +796,9 @@ function renderProcessCard(card,rows){
 }
 
 let activeSheet='Commonality',trendRequest=0,trendObserver=null;
-let sheetCustomers=['MTK','BDR','MNT'];
+let sheetCustomers=['MTK','BDR','MNT','SAN','SSO','MVL'];
 function refreshTrendTabs(){
- const standard=['MTK','BDR','MNT'];
+ const standard=['MTK','BDR','MNT','SAN','SSO','MVL'];
  const found=new Set(mergedWindows().map(r=>r.customer).filter(Boolean));
  sheetCustomers=standard.concat([...found].filter(c=>!standard.includes(c)).sort());
  sheetCustomers=sheetCustomers.filter(c=>c!=='SAN2');if(!sheetCustomers.includes('SAN'))sheetCustomers.push('SAN');
