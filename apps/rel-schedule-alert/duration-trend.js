@@ -18,6 +18,10 @@ function identify(item,condition,criteria='') {
   return [String(item).trim(),detail];
 }
 export const durationKey=(item,condition,criteria)=>JSON.stringify(identify(item,condition,criteria));
+export function durationBasis(item,condition,criteria){
+  const [kind]=identify(item,condition,criteria);
+  return ['SAT','Shipment'].includes(kind)?'actual':kind==='FT / ET / Function Test'||normalized(item)==='FT/ET/FUNCTIONTEST'?'qty':'exposure';
+}
 function criteriaLabel(value) {
   const key=normalized(value);
   if(key.startsWith('HTST'))return 'HTST';
@@ -143,7 +147,7 @@ export function durationGroups(rows, customerOf, isComplete) {
       continue;
     }
     const bareReadout=/^\d+(?:HRS?|HOURS?)$/.test(normalized(row.relItem));
-    const point = {customer, sheetName:row.sheetName||row.relNo||'—', date: row.dateIn, duration, delay: Number.isFinite(delay) ? delay : null, done,
+    const point = {customer, basis:durationBasis(row.relItem,row.condition,criteria), sheetName:row.sheetName||row.relNo||'—', date: row.dateIn, duration, delay: Number.isFinite(delay) ? delay : null, done,
       label:bareReadout&&['UHAST','BHAST','HTST'].includes(name)?name+' '+row.relItem:row.relItem,
       qty:row.sampleQty,interval:row.interval,unit:row.unit};
     seen.set(identity, point);
@@ -163,7 +167,15 @@ export function recommendedDays(points) {
   return {days: Math.round(values.length % 2 ? values[middle] : (values[middle-1]+values[middle])/2), count: values.length};
 }
 
-const rate=p=>p.done&&p.qty>0&&p.interval>0&&p.duration+(p.delay??0)>=0?(p.duration+(p.delay??0))/p.qty/p.interval:null;
+export const durationRate=p=>{
+  const actual=p.duration+(p.delay??0);
+  if(!p.done||!Number.isFinite(actual)||actual<0)return null;
+  if(p.basis==='actual')return actual;
+  if(!(p.qty>0))return null;
+  if(p.basis==='qty')return actual/p.qty;
+  return p.interval>0?actual/p.qty/p.interval:null;
+};
+const rate=durationRate;
 const median=values=>{
   const sorted=values.filter(Number.isFinite).sort((a,b)=>a-b);
   return sorted.length?(sorted[(sorted.length-1)>>1]+sorted[sorted.length>>1])/2:null;
@@ -252,37 +264,43 @@ export function renderDurationTrend(host, groups) {
   const draw = () => {
     output.replaceChildren();
     for(const group of selectedGroups()){
-      const points=customerPoints(group).filter(p=>!qty.value||String(p.qty)===qty.value).sort((a,b)=>a.date.localeCompare(b.date));
+      const basis=durationBasis(group.item,group.condition,group.criteria),actual=basis==='actual',perQty=basis==='qty';
+      const points=customerPoints(group).filter(p=>actual||!qty.value||String(p.qty)===qty.value).sort((a,b)=>a.date.localeCompare(b.date));
       if(!points.some(p=>rate(p)!==null))continue;
       const section=document.createElement('section');section.className='duration-item';
       const title=document.createElement('h3');
       title.textContent=[group.item,group.condition].filter(Boolean).join(' · ');
       const recommendation=document.createElement('p');
-      const value=median(points.map(rate)),unit=points.find(p=>p.unit)?.unit;
+      const value=median(points.map(rate)),unit=!actual&&!perQty?points.find(p=>p.unit)?.unit:'';
+      const divisor=actual?'':' / Qty'+(unit?' / '+unit:'');
       recommendation.textContent=value!==null
-        ? `적용 지수 ${value.toPrecision(5)} 일 / Qty${unit?' / '+unit:''} · 완료 이력 중앙값`
+        ? `적용 지수 ${value.toPrecision(5)} 일${divisor} · 완료 이력 중앙값`
         : '추천에 사용할 완료 이력이 없습니다.';
       const pair=document.createElement('div');pair.className='duration-pair';
-      pair.append(chart('(Duration + Delay) / Qty'+(unit?' / '+unit:''),points,p=>rate(p)===null?null:rate(p)*24,'시간'));
+      pair.append(chart('Actual Duration + Delay'+divisor,points,p=>rate(p)===null?null:rate(p)*24,'시간'));
       const detail=document.createElement('section'),scroll=document.createElement('div');
       scroll.className='duration-table';
       const table=document.createElement('table'),head=table.createTHead().insertRow(),body=table.createTBody();
-      for(const label of ['Date in','Customer','Rel Sheet','Rel item','Qty','시험 구간','시간 / Qty / 구간 단위']){
+      const headers=['Date in','Customer','Rel Sheet','Rel item',...actual?[]:['Qty'],...actual||perQty?[]:['시험 구간'],'Actual Duration + Delay (시간)',...actual?[]:[perQty?'Test 시간 / Qty':'시간 / Qty / 구간 단위']];
+      for(const label of headers){
         const cell=document.createElement('th');cell.scope='col';cell.textContent=label;head.append(cell);
       }
       for(const p of points.filter(p=>rate(p)!==null).slice().reverse()){
         const row=body.insertRow();
-        for(const text of [p.date,p.customer,p.sheetName,p.label,p.qty,p.unit?`${p.interval} ${p.unit}`:'—',(rate(p)*24).toPrecision(4)]){
+        for(const text of [p.date,p.customer,p.sheetName,p.label,...actual?[]:[p.qty],...actual||perQty?[]:[p.unit?`${p.interval} ${p.unit}`:'—'],format((p.duration+(p.delay??0))*24),...actual?[]:[(rate(p)*24).toPrecision(4)]]){
           row.insertCell().textContent=text;
         }
       }
-      if(!body.rows.length){const cell=body.insertRow().insertCell();cell.colSpan=7;cell.textContent='완료 이력이 없습니다.';}
+      if(!body.rows.length){const cell=body.insertRow().insertCell();cell.colSpan=headers.length;cell.textContent='완료 이력이 없습니다.';}
       scroll.append(table);detail.append(scroll);pair.append(detail);
       section.append(title,recommendation,pair);output.append(section);
     }
     if(!output.children.length)output.textContent='조회 결과가 없습니다.';
   };
   const filterQty = () => {
+    const actual=selectedGroups().length>0&&selectedGroups().every(g=>durationBasis(g.item,g.condition,g.criteria)==='actual');
+    qty.closest('label').hidden=actual;
+    if(actual)qty.value='';
     const quantities=[...new Set(selectedGroups().flatMap(customerPoints).filter(p=>p.qty>0).map(p=>p.qty))].sort((a,b)=>a-b);
     fill(qty,[['','전체 수량'],...quantities.map(q=>[String(q),String(q)])]);
     draw();
