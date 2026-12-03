@@ -23,6 +23,11 @@ $('file').onchange=async e=>{for(const f of e.target.files)try{await ingest(f);}
 const names=Object.fromEntries(operationPairs), codes=Object.fromEntries(operationPairs.map(([a,b])=>[b,a]));
 const code=v=>String(v).replace(/^0+(?=\d)/,'');
 const processLabel=v=>[v,names[code(v)]].filter(Boolean).join(' · ');
+function matchesProcess(process, value){
+ const [selectedCode, name]=value.split(' · ');
+ if(name&&C.norm(names[code(selectedCode)])===C.norm(name))return code(process)===code(selectedCode);
+ return C.norm(processLabel(process)).includes(C.norm(value));
+}
 const mergedWindows=()=>mergeSandiskRows([...windows.values()],Object.fromEntries(operationPairs.map(([id,label])=>[label.replaceAll('/',''),id])));
 const identity=(c,l,p)=>JSON.stringify([C.customer(c),String(l).toUpperCase().trim().replace(/\s+/g,' '),code(p)]);
 let db,windows=new Map(),visible=[],savedRows=[],selection=new Set();
@@ -32,17 +37,19 @@ function requestResult(req){return new Promise((resolve,reject)=>{req.onsuccess=
 async function writeRecords(store,rows){
  const tx=db.transaction(store,'readwrite');const done=new Promise((ok,no)=>{tx.oncomplete=ok;tx.onabort=()=>no(tx.error);});for(const row of rows)tx.objectStore(store).put(row);await done;
 }
-let cycleReady,lookupData;
+let cycleReady,lookupData,lookupEquipment=[];
 function ensureCycle(onProgress=()=>{}){if(cycleReady)return cycleReady.then(()=>onProgress(1));return cycleReady=initCycle(onProgress).catch(error=>{cycleReady=null;throw error;});}
 async function lookup(prefix){
  try{
-  const records=[...mergedWindows(),...C.latest(equipment),...sheetCustomers.map(customer=>({customer,process:'',machines:[]}))];
-  const term=id=>id==='customer'?sandiskCustomer($(prefix+id).value.trim().toUpperCase()):$(prefix+id).value.trim().toUpperCase();
-  const customers=records.filter(r=>r.customer.includes(term('customer')));
-  const processes=customers.filter(r=>processLabel(r.process).toUpperCase().includes(term('process')));
-  presentList(prefix+'customer',customers.map(r=>r.customer));
-  presentList(prefix+'process',processes.map(r=>String(r.process)));
-  presentList(prefix+'machine',processes.flatMap(r=>r.machines||[]).filter(m=>m.includes(term('machine'))));
+  const records=[...mergedWindows(),...C.latest(lookupEquipment.length?lookupEquipment:equipment)]
+   .map(row=>({...row,customer:sandiskCustomer(C.customer(row.customer))}));
+  const term=id=>id==='customer'?sandiskCustomer(C.customer($(prefix+id).value)):$(prefix+id).value.trim();
+  const selectedCustomer=term('customer');
+  const customers=records.filter(r=>!selectedCustomer||r.customer===selectedCustomer);
+  const processes=customers.filter(r=>r.process&&matchesProcess(r.process,term('process')));
+  presentList(prefix+'customer',sheetCustomers.filter(customer=>customer.includes(selectedCustomer)));
+  presentList(prefix+'process',processes.map(r=>processLabel(r.process)));
+  presentList(prefix+'machine',processes.flatMap(r=>r.machines||[]).filter(m=>C.norm(m).includes(C.norm(term('machine')))));
  }catch(err){$('status').textContent=err.message;}
 }
 async function refreshSan(onProgress=()=>{}){
@@ -223,12 +230,12 @@ function buildResults(){
  const equipmentById=new Map(C.latest(equipment).map(r=>[identity(r.customer,r.lot,r.process),r]));
  const index=reportIndex(), groups=new Map();
  const term=id=>C.norm($(id).value);
- const machine=term('machine'),process=term('process'),customer=sandiskCustomer(term('customer')),lot=term('query');
+ const machine=term('machine'),process=$('process').value.trim(),customer=sandiskCustomer(C.customer($('customer').value)),lot=term('query');
  contextGroups=new Map();
  for(const w of mergedWindows()){
   const day=C.day(w.sourceCustomer==='SAN2'?w.start:w.end);
   if(!Number.isFinite(w.hours)||!day)continue;
-  if(!C.norm(processLabel(w.process)).includes(process))continue;
+  if(!matchesProcess(w.process,process))continue;
   const machines=equipmentById.get(w.id)?.machines||[];
   const exposures=machine?machines.filter(m=>C.norm(m).includes(machine)):[''];
   const exact=index.get(JSON.stringify([w.customer,C.norm(w.lot)]))||[];
@@ -898,11 +905,24 @@ $('trendTabs').onclick=event=>{
 };
 $('trendFrom').value=$('from').value;$('trendTo').value=today;
 for(const id of ['trendFrom','trendTo'])$(id).addEventListener('change',renderTrendSheet);
+$('customer').addEventListener('change',()=>{
+ const customer=sandiskCustomer(C.customer($('customer').value));
+ if($('customer').dataset.lookupCustomer!==customer){
+  $('process').value='';
+  $('machine').value='';
+  $('customer').dataset.lookupCustomer=customer;
+ }
+ lookup('');
+});
 refreshTrendTabs();
 // Discover customers on page open without calculating trend charts.
-ensureCycle().then(()=>refreshTrendTabs()).catch(error=>{$('status').textContent=error.message;});
+ensureCycle().then(()=>{refreshTrendTabs();lookup('');}).catch(error=>{$('status').textContent=error.message;});
 function discoverEquipmentCustomers(){
- return Store.load().then(result=>refreshTrendTabs(result.records)).catch(console.warn);
+ return Store.load().then(result=>{
+  lookupEquipment=result.records;
+  refreshTrendTabs(result.records);
+  lookup('');
+ }).catch(console.warn);
 }
 discoverEquipmentCustomers();
 window.addEventListener('qa-equipment-updated',discoverEquipmentCustomers);
