@@ -1,11 +1,12 @@
-import {history} from '../../shared/report-history.js';
+import {history} from '../../shared/report-history.js?v=20261203-fast-progress';
 import {episodes,dateOf} from '../mes-hold/core.js';
 import {mtkLotFamily} from '../../shared/mtk-lot.js';
 import {lotNeighbors} from './lot-neighbors.js?v=20261203';
-import {load as loadSan,ingest as ingestSan} from '../cycle-lot/data.js';
+import {mergeSandiskRows,sandiskCustomer} from './sandisk-merge.js?v=20261203';
+import {load as loadSan,ingest as ingestSan} from '../cycle-lot/data.js?v=20261203-fast-progress';
 import * as C from '../../shared/equipment-core.js?v=120';
-import * as Store from '../../shared/equipment-store.js?v=132';
-import {loadYields} from './yield-sources.js?v=20261203-sandisk-lots';
+import * as Store from '../../shared/equipment-store.js?v=20261203-fast-progress';
+import {loadYields} from './yield-sources.js?v=20261203-fast-progress';
 const $=id=>document.getElementById(id),esc=Store.esc,fmt=v=>v==null?'—':typeof v==='number'?v.toLocaleString(undefined,{maximumFractionDigits:4}):String(v);let equipment=[],yieldRecords=[],busy=false;
 const table=(headers,rows)=>'<div class="wrap"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(fmt(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
 async function ingest(file){
@@ -22,6 +23,7 @@ $('file').onchange=async e=>{for(const f of e.target.files)try{await ingest(f);}
 const names=Object.fromEntries(operationPairs), codes=Object.fromEntries(operationPairs.map(([a,b])=>[b,a]));
 const code=v=>String(v).replace(/^0+(?=\d)/,'');
 const processLabel=v=>[v,names[code(v)]].filter(Boolean).join(' · ');
+const mergedWindows=()=>mergeSandiskRows([...windows.values()],Object.fromEntries(operationPairs.map(([id,label])=>[label.replaceAll('/',''),id])));
 const identity=(c,l,p)=>JSON.stringify([C.customer(c),String(l).toUpperCase().trim().replace(/\s+/g,' '),code(p)]);
 let db,windows=new Map(),visible=[],savedRows=[],selection=new Set();
 const headers=['Customer','Process','Machine','Lot','Device','Bump Yield %','Assy Yield %','FT Yield %','In','Out','Window (h)'];
@@ -31,13 +33,11 @@ async function writeRecords(store,rows){
  const tx=db.transaction(store,'readwrite');const done=new Promise((ok,no)=>{tx.oncomplete=ok;tx.onabort=()=>no(tx.error);});for(const row of rows)tx.objectStore(store).put(row);await done;
 }
 let cycleReady,lookupData;
-function ensureCycle(){return cycleReady||=initCycle().catch(error=>{cycleReady=null;throw error;});}
+function ensureCycle(onProgress=()=>{}){if(cycleReady)return cycleReady.then(()=>onProgress(1));return cycleReady=initCycle(onProgress).catch(error=>{cycleReady=null;throw error;});}
 async function lookup(prefix){
  try{
-  await ensureCycle();
-  lookupData||=Store.load().then(e=>[...new Map([...windows.values(),...C.latest(e.records)].map(r=>[JSON.stringify([r.customer,r.process,r.machines]),r])).values()]).catch(err=>{lookupData=null;throw err;});
-  const records=await lookupData;
-  const term=id=>$(prefix+id).value.trim().toUpperCase();
+  const records=[...mergedWindows(),...C.latest(equipment),...['MTK','BDR','MNT','SAN'].map(customer=>({customer,process:'',machines:[]}))];
+  const term=id=>id==='customer'?sandiskCustomer($(prefix+id).value.trim().toUpperCase()):$(prefix+id).value.trim().toUpperCase();
   const customers=records.filter(r=>r.customer.includes(term('customer')));
   const processes=customers.filter(r=>processLabel(r.process).toUpperCase().includes(term('process')));
   presentList(prefix+'customer',customers.map(r=>r.customer));
@@ -45,15 +45,15 @@ async function lookup(prefix){
   presentList(prefix+'machine',processes.flatMap(r=>r.machines||[]).filter(m=>m.includes(term('machine'))));
  }catch(err){$('status').textContent=err.message;}
 }
-async function refreshSan(){
- const rows=await loadSan(true);
+async function refreshSan(onProgress=()=>{}){
+ const rows=await loadSan(true,onProgress);
  for(const row of rows){
   const process=row.process.replaceAll('/','')+'2';
   const id=JSON.stringify(['SAN2',row.lot,process,row.start]);
   windows.set(id,{...row,id,process,machines:[],end:'',hours:row.ct*24});
  }
 }
-async function initCycle(){
+async function initCycle(onProgress=()=>{}){
  const open=indexedDB.open('QACommonalityCycle',1);open.onupgradeneeded=()=>{for(const name of ['windows','searches'])open.result.createObjectStore(name,{keyPath:'id'});};
  db=await requestResult(open);
  for(const r of await requestResult(db.transaction('windows').objectStore('windows').getAll()))windows.set(r.id,r);
@@ -61,10 +61,10 @@ async function initCycle(){
   const {publish}=await import('../../shared/report-history.js');
   const legacy=new Map();
   for(const r of windows.values())if(r.rev)add(legacy,r.rev,r);
-  for(const [rev,group] of legacy)await publish('qaCycleReports',rev,group,true);
-  for(const r of await Store.readCycleWindows())windows.set(r.id,r);
+  for(const r of await Store.readCycleWindows(p=>onProgress(p*.8)))windows.set(r.id,r);
+  if(legacy.size)setTimeout(()=>{(async()=>{for(const [rev,group] of legacy)await publish('qaCycleReports',rev,group,true);})().catch(console.warn);},0);
  }catch(error){$('status').textContent='Window time Firestore 동기화 실패 · '+error.message;}
- try{await refreshSan()}catch(e){$('status').textContent='SAN2 조회 실패 · '+e.message}
+ try{await refreshSan(p=>onProgress(.8+p*.2))}catch(e){$('status').textContent='SAN2 조회 실패 · '+e.message}
  savedRows=await requestResult(db.transaction('searches').objectStore('searches').getAll());listSaved();
 }
 async function importCycle(file){
@@ -187,7 +187,7 @@ function rankLots(rows,direction){
  }
  return results.sort((a,b)=>b.row.hours-a.row.hours);
 }
-let loaded=false, serial=0, population=[],neighborCount=10,contextGroups=new Map();
+let loaded=false,loadedScope=null,serial=0,population=[],neighborCount=5,neighborsEnabled=false,contextGroups=new Map();
 const stages=['Bump','Assy','FT'];
 const outputHeaders=[...headers,'전체 고객 p','동일 고객 p','판정'];
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -222,10 +222,10 @@ function buildResults(){
  const equipmentById=new Map(C.latest(equipment).map(r=>[identity(r.customer,r.lot,r.process),r]));
  const index=reportIndex(), groups=new Map();
  const term=id=>C.norm($(id).value);
- const machine=term('machine'),process=term('process'),customer=term('customer'),lot=term('query');
+ const machine=term('machine'),process=term('process'),customer=sandiskCustomer(term('customer')),lot=term('query');
  contextGroups=new Map();
- for(const w of windows.values()){
-  const day=C.day(w.customer==='SAN2'?w.start:w.end);
+ for(const w of mergedWindows()){
+  const day=C.day(w.sourceCustomer==='SAN2'?w.start:w.end);
   if(!Number.isFinite(w.hours)||!day)continue;
   if(!C.norm(processLabel(w.process)).includes(process))continue;
   const machines=equipmentById.get(w.id)?.machines||[];
@@ -325,14 +325,14 @@ function paretoChart(pairs,total,scale,unit){
  const step=(right-left)/pairs.length, max=pairs[0][1]*scale*1.08;
  const grid=[0,.25,.5,.75,1].map(f=>{
   const y=bottom-f*(bottom-top);
-  return '<path d="M'+left+' '+y+'H'+right+'" stroke="#dbe5ee"/><text x="'+(left-6)+'" y="'+(y+4)+'" text-anchor="end">'+esc(fmt(max*f))+'</text><text x="'+(right+6)+'" y="'+(y+4)+'">'+f*100+'%</text>';
+  return '<path d="M'+left+' '+y+'H'+right+'" stroke="#dbe5ee"/><text x="'+(left-6)+'" y="'+(y+4)+'" text-anchor="end">'+esc(fmt(Number((max*f).toPrecision(3))))+'</text><text x="'+(right+6)+'" y="'+(y+4)+'">'+f*100+'%</text>';
  }).join('');
  let running=0;
  const points=[],bars=pairs.map(([label,qty],i)=>{
   const x=left+step*(i+.5),height=qty*scale/max*(bottom-top),pct=100*(running+=qty)/total, y=bottom-pct/100*(bottom-top);
   points.push([x,y,pct]);
   const detail=label+' · '+fmt(qty*scale)+' '+unit+' · 누적 '+pct.toFixed(1)+'%';
-  return '<g><title>'+esc(detail)+'</title><rect x="'+(x-13)+'" y="'+(bottom-height)+'" width="26" height="'+height+'" fill="#1697d5"/><text transform="translate('+x+' '+(bottom+14)+') rotate(-30)" text-anchor="end">'+esc(label)+'</text></g>';
+  return '<g><title>'+esc(detail)+'</title><rect x="'+(x-13)+'" y="'+(bottom-height)+'" width="26" height="'+height+'" fill="#1697d5"/>'+(unit==='DPPM'?'<text x="'+x+'" y="'+(bottom-height+14)+'" text-anchor="middle" font-size="10" fill="#163b5b">'+esc(fmt(Number((qty*scale).toPrecision(4))))+' ppm</text>':'')+'<text transform="translate('+x+' '+(bottom+14)+') rotate(-30)" text-anchor="end">'+esc(label)+'</text></g>';
  }).join('');
  const labels=points.map(([x,y,p])=>'<circle cx="'+x+'" cy="'+y+'" r="3" fill="#0b9fae"/><text class="pareto-value" x="'+x+'" y="'+(y-6)+'" text-anchor="middle">'+p.toFixed(1)+'%</text>').join('');
  return '<div class="pareto-scroll"><svg role="img" aria-label="Defect Pareto" width="'+width+'" height="245" viewBox="0 0 '+width+' 245">'+grid+bars+'<polyline points="'+points.map(([x,y])=>x+','+y).join(' ')+'" fill="none" stroke="#0b9fae" stroke-width="2"/>'+labels+'</svg></div>';
@@ -341,7 +341,7 @@ const holdIndex=new Map();
 let holdAvailable=false;
 const assyOperations=new Set('N11 2 14 3 8 10 20 438 80 25 441 451 67 94 95 96 60 66 87 100 105 202 140 141 203 495 503 500 510 512 290 S31 MUF'.split(' '));
 function holdLotKey(customer,lot){
- const c=C.customer(customer);
+ const c=sandiskCustomer(C.customer(customer));
  return JSON.stringify([c,c==='MTK'?mtkLotFamily(lot):C.baseLot(lot)]);
 }
 async function loadHoldHistory(){
@@ -397,10 +397,23 @@ function details(){
  const host=$('comparison'),selected=visible.filter(r=>selection.has(r.id));
  detailObserver?.disconnect();
  host.replaceChildren();if(!selected.length)return;
- host.innerHTML='<h3>선택 Lot 상세</h3>';
+ host.innerHTML='<h3>Timeline 별 전후 Lot 포함</h3>';
+ const toggle=document.createElement('label');toggle.className='neighbor-switch';
+ const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=neighborsEnabled;checkbox.setAttribute('aria-label','전후 Lot 포함');
+ const track=document.createElement('span');track.className='neighbor-track';track.innerHTML='<span class="neighbor-state">'+(neighborsEnabled?'On':'Off')+'</span><span class="neighbor-thumb">전후 Lot</span>';
+ checkbox.onchange=async()=>{
+  neighborsEnabled=checkbox.checked;
+  if(neighborsEnabled&&loadedScope){
+   busy=true;setLoading(0);
+   try{const result=await loadYields('',p=>setLoading(Math.floor(p*95)));yieldRecords=result.records;loadedScope='';if(result.errors.length)$('status').textContent=result.errors.join(' / ');buildResults();}
+   catch(error){$('status').textContent=error.message;}
+   finally{busy=false;const loading=$('commonalityLoading');if(loading)loading.hidden=true;}
+  }
+  details();
+ };toggle.append(checkbox,track);host.append(toggle);
  const control=document.createElement('label');control.textContent='전후 # Lot ';
- const input=document.createElement('input');input.type='number';input.min='0';input.step='5';input.value=neighborCount;input.style.width='90px';
- input.onchange=()=>{neighborCount=Math.max(0,Math.round((Number(input.value)||0)/5)*5);details();};
+ const input=document.createElement('input');input.type='number';input.min='5';input.step='5';input.value=neighborCount;input.disabled=!neighborsEnabled;input.style.width='90px';
+ input.onchange=()=>{neighborCount=Math.max(5,Math.round((Number(input.value)||5)/5)*5);details();};
  control.append(input);host.append(control);
  const pending=new Map();
  const fragment=document.createDocumentFragment();
@@ -416,11 +429,11 @@ function details(){
  for(const [cohort,members] of [...groups].sort((a,b)=>Store.compareProcesses(a[1][0].process,b[1][0].process))){
   addDetail(block=>{
    const first=members[0],key=JSON.stringify([code(first.process),$('machine').value?first.machines[0]:'']);
-   const source=(contextGroups.get(key)||cohort).map(row=>({...row}));
+   const source=(neighborsEnabled?(contextGroups.get(key)||cohort):members).map(row=>({...row}));
    const customers=new Map();
-   for(const entry of rankLots(source,$('direction').value)){entry.row.all=entry;add(customers,entry.row.customer,entry.row);}
-   for(const rows of customers.values())for(const entry of rankLots(rows,$('direction').value))entry.row.own=entry;
-   const expanded=lotNeighbors(source,members,neighborCount,row=>eventTime(row.start));
+   if(neighborsEnabled){for(const entry of rankLots(source,$('direction').value)){entry.row.all=entry;add(customers,entry.row.customer,entry.row);}
+   for(const rows of customers.values())for(const entry of rankLots(rows,$('direction').value))entry.row.own=entry;}
+   const expanded=neighborsEnabled?lotNeighbors(source,members,neighborCount,row=>eventTime(row.start)):members;
    block.innerHTML=selectionPanel(cohort,expanded,members);
    const anchors=new Set(members.map(row=>row.id));
    block.querySelectorAll('tbody tr').forEach((row,index)=>{
@@ -470,16 +483,31 @@ async function search(){
  if(busy){$('status').textContent='데이터 처리 중입니다. 완료 후 검색하세요.';return;}
  if(!$('from').value||!$('to').value||$('from').value>$('to').value){$('count').textContent='조회 기간을 확인하세요.';return;}
  const token=++serial;busy=true;
+ const scope=neighborsEnabled?'':['MTK','MNT','BDR','SAN'].includes(sandiskCustomer(C.customer($('customer').value)))?sandiskCustomer(C.customer($('customer').value)):'';
+ const progress={windows:0,equipment:loaded?1:0,yields:0,hold:loaded?1:0};
+ const update=(part,value)=>{progress[part]=value;setLoading(Math.floor(95*(progress.windows*.45+progress.equipment*.15+progress.yields*.3+progress.hold*.1)));};
+ setLoading(0);$('lotSearch').disabled=true;
  try{
-  await ensureCycle();
-  if(!loaded){
-   const [e,y,holdError]=await Promise.all([Store.load(true),loadYields(),loadHoldHistory()]);
-   equipment=e.records;yieldRecords=y.records;loaded=true;
-   $('status').textContent=[e.error,...y.errors,holdError].filter(Boolean).join(' / ');
-  }
+  const force=!loaded;
+  const [,e,y,holdError]=await Promise.all([
+   ensureCycle(p=>update('windows',p)),
+   loaded?Promise.resolve({records:equipment,error:''}):Store.load(true).then(result=>{update('equipment',1);return result;}),
+   loaded&&loadedScope===scope?Promise.resolve({records:yieldRecords,errors:[]}).then(result=>{update('yields',1);return result;}):loadYields(scope,p=>update('yields',p),force),
+   loaded?Promise.resolve(''):loadHoldHistory().then(result=>{update('hold',1);return result;})
+  ]);
+  equipment=e.records;yieldRecords=y.records;loaded=true;loadedScope=scope;
+  $('status').textContent=[e.error,...y.errors,holdError].filter(Boolean).join(' / ');
   if(token!==serial)return;
+  setLoading(95);await new Promise(requestAnimationFrame);
   selection.clear();anchors.delete(selection);buildResults();draw();details();
- }catch(e){$('status').textContent='조회 실패 · '+e.message;}finally{busy=false;}
+  setLoading(100);
+ }catch(e){$('status').textContent='조회 실패 · '+e.message;}finally{busy=false;$('lotSearch').disabled=false;const box=$('commonalityLoading');if(box)box.hidden=true;}
+}
+function setLoading(value){
+ let box=$('commonalityLoading');
+ if(!box){box=document.createElement('div');box.id='commonalityLoading';box.className='commonality-loading';box.setAttribute('role','status');box.innerHTML='<div><strong>Loading</strong><span class="loading-percent"></span></div><progress max="100" value="0" aria-label="조회 진행률"></progress>';$('searchSheet').prepend(box);}
+ box.hidden=false;const percent=Math.max(Number(box.querySelector('progress').value)||0,value===0?0:value);
+ box.querySelector('progress').value=value===0?0:percent;box.querySelector('.loading-percent').textContent=(value===0?0:percent)+'%';
 }
 function clear(){
  detailObserver?.disconnect();
@@ -768,9 +796,9 @@ let activeSheet='Commonality',trendRequest=0,trendObserver=null;
 let sheetCustomers=['MTK','BDR','MNT'];
 function refreshTrendTabs(){
  const standard=['MTK','BDR','MNT'];
- const found=new Set([...windows.values()].map(r=>r.customer).filter(Boolean));
+ const found=new Set(mergedWindows().map(r=>r.customer).filter(Boolean));
  sheetCustomers=standard.concat([...found].filter(c=>!standard.includes(c)).sort());
- sheetCustomers=sheetCustomers.filter(c=>c!=='SAN2');if(!sheetCustomers.includes('SAN'))sheetCustomers.push('SAN');sheetCustomers.splice(sheetCustomers.indexOf('SAN')+1,0,'SAN2');
+ sheetCustomers=sheetCustomers.filter(c=>c!=='SAN2');if(!sheetCustomers.includes('SAN'))sheetCustomers.push('SAN');
  const buttons=['Commonality','All',...sheetCustomers].map(name=>{
   const btn=document.createElement('button');
   btn.type='button';btn.textContent=name;btn.dataset.sheet=name;
@@ -791,7 +819,7 @@ async function renderTrendSheet(){
   const [,eq]=await Promise.all([ensureCycle(),Store.load().catch(e=>({records:[],error:'장비 조회 실패 · '+e.message}))]);
   if(seq!==trendRequest)return;
   refreshTrendTabs();
-  const groups=processPopulations(windows.values(),eq.records,from,to);
+  const groups=processPopulations(mergedWindows(),eq.records,from,to);
   const cards=new Map(),pending=new Map();
   let autoOpened=0;
   const observer='IntersectionObserver' in window?new IntersectionObserver(entries=>{
@@ -865,5 +893,4 @@ $('trendFrom').value=$('from').value;$('trendTo').value=today;
 for(const id of ['trendFrom','trendTo'])$(id).addEventListener('change',renderTrendSheet);
 refreshTrendTabs();
 // Discover customer tabs without calculating any charts until a trend sheet is opened.
-const discover=()=>ensureCycle().then(refreshTrendTabs).catch(()=>{});
-if('requestIdleCallback' in window)window.requestIdleCallback(discover);else setTimeout(discover,0);
+// Load remote history only when the user searches or opens a trend sheet.
