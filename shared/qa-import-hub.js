@@ -19,9 +19,6 @@
  box.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 16px;margin:14px 0;background:white;border:1px solid #c9daeb;border-radius:10px';
  const heading = document.createElement('strong');
  heading.textContent = 'QA 보고서 자동 가져오기';
- const button = document.createElement('button');
- button.type = 'button';
- button.textContent = '지금 확인';
  const status = document.createElement('span');
  status.setAttribute('role','status');
  status.textContent = '로컬 연결 대기';
@@ -29,7 +26,7 @@
  details.style.flexBasis = '100%';
  details.open = true;
  details.innerHTML = '<summary>시스템별 가져오기 상태</summary><ul class="qa-import-status-list"></ul>';
- box.append(heading,button,status,details);
+ box.append(heading,status,details);
  const main = document.querySelector('main');
  const header = main.querySelector('header');
  if(header)header.after(box);else main.prepend(box);
@@ -57,12 +54,15 @@
   const bar = document.createElement('progress');
   bar.max = 100;
   bar.setAttribute('aria-label',system.name+' 가져오기 진행률');
-  const percent = document.createElement('span');
   const description = document.createElement('span');
   description.className = 'qa-import-description';
-  item.append(label,bar,percent,description);
+  const segment = document.createElement('div');
+  segment.className = 'qa-import-segment';
+  segment.tabIndex = 0;
+  segment.append(bar,description);
+  item.append(label,segment);
   list.append(item);
-  Object.assign(system,{bar,percent,description});
+  Object.assign(system,{bar,description});
  }
  function paint(system){
   const parts = [...system.parts.values()];
@@ -72,10 +72,12 @@
   const updated = parts.some(part=>part.updated);
   const resultText = failed?'확인 실패':updated?'보고서 반영 완료':'신규 보고서 없음';
   system.bar.value = progress;
-  system.percent.textContent = progress+'%';
   system.description.textContent = complete
    ?parts.map(part=>part.message).filter(Boolean).join(' / ')
    :parts.find(part=>part.percent>0&&part.percent<100)?.message||'확인 대기';
+  system.bar.parentElement.title = system.name+' '+progress+'% · '+system.description.textContent;
+  system.bar.parentElement.setAttribute('aria-label',system.bar.parentElement.title);
+  system.bar.parentElement.dataset.failed = String(failed);
   for(const {card,result,href} of system.cards){
    if(complete){
     card.setAttribute('href',href);
@@ -135,7 +137,7 @@
  }
  async function run() {
   if(running)return;
-  running = button.disabled = true;
+  running = true;
   status.textContent = '로컬 파일 확인 중…';
   for(const system of systems){
    for(const path of system.paths)system.parts.set(path,{percent:0});
@@ -166,10 +168,9 @@
     if(part.percent<100)setRoute(path,100,error.message,{failed:true});
    }
   } finally {
-   running = button.disabled = false;
+   running = false;
   }
  }
- button.onclick = run;
  run();
  setInterval(run,60000);
 })();
