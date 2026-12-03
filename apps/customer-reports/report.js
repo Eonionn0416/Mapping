@@ -1,7 +1,7 @@
 import {pickChart,pickTable} from '../../shared/trend-selection.js?v=20261202-inventory';
 import {publish,history} from '../../shared/report-history.js';
 import {parseNBM} from './nbm-core.js?v=20261203-nbm';
-import {renderNBM} from './nbm-view.js?v=20261203-nbm';
+import {renderNBM} from './nbm-view.js?v=20261203-nbm-combined';
 const $=s=>document.querySelector(s);
 const qct=new URLSearchParams(location.search).get('report')==='qct';
 const collection=qct?'qaQctLoss':'qaSanInventory';
