@@ -1,4 +1,4 @@
-import { exposure } from './duration-trend.js?v=20261202-index';
+import { exposure } from './duration-trend.js?v=20261203-maker-reports';
 const types = ['Precon', 'TC', 'UHAST', 'BHAST', 'HTST'];
 const soakProfiles = {
   MSL3: "30°C / 60%RH / 192hrs",
@@ -16,7 +16,9 @@ export function setDurationRecommendation(lookup, selectedCustomer) {
   customer = selectedCustomer || 'MTK';
 }
 
-export function buildPlan(blocks, lotCount, workbook, lookup = recommend, code = customer) {
+export function buildPlan(blocks, lotCount, workbook, lookup = recommend, code = customer, options = {}) {
+  const fullQual=options.mode!=='pre-mp', interim=options.interim!==false;
+  const checkpoints=[];
   const values = [[], ['Title'], ['Receive date'], ['Package Type'], ['PKG Size'], ['Lead Size'], ['Rel.#'], [],
     ['Change From'], ['Change To'], [], ['T0 Test result'],
     ['No','Device','Lot','Substrate','EMC','T0 Good','T0 Rel','Backup','Remark','AI No#','DHL#']];
@@ -102,16 +104,32 @@ export function buildPlan(blocks, lotCount, workbook, lookup = recommend, code =
         sat();
         shipping('FT');
         const label=type==='TC'?point+'X':type==='UHAST'?'uHAST'+point:point+'hrs';
-        tests(label,{TC:'_TC',UHAST:'_UH',HTST:'_HT'}[type],'FT',point-previous);
+        tests(label,{TC:'_TC',UHAST:'_UH',HTST:'_HT'}[type],block.test||'FT',point-previous);
         shipping('Rel');
+        checkpoints.push({type,withPrecon,first:previous===0,final:point===block.points.at(-1),ref:startRef});
         previous=point;
       }
     }
     merge('B',first,values.length);
   }
+  const reportRefs=[
+    interim?checkpoints.filter(p=>p.withPrecon&&p.first).map(p=>p.ref):null,
+    fullQual?checkpoints.filter(p=>p.withPrecon&&p.final).map(p=>p.ref):null,
+    fullQual?checkpoints.filter(p=>p.withPrecon&&p.first).map(p=>p.ref):null,
+    !fullQual?checkpoints.filter(p=>p.final).map(p=>p.ref):null,
+    !fullQual?checkpoints.filter(p=>p.final).map(p=>p.ref):null
+  ];
+  reportRefs.forEach((refs,index)=>{
+    const row=reportHeader+index+1;
+    if(refs===null){values[row-1][1]='N/A';formulas.delete('D'+row);return;}
+    if(refs.length){
+      const list=refs.join(',');
+      formula('C'+row,`IF(COUNT(${list})=${refs.length},IF(MIN(${list})>0,MAX(${list}),""),"")`,true);
+    }
+  });
   const sheet=workbook.utils.aoa_to_sheet(values.map(row=>[null,...row]));
   for(const [address,cell] of formulas)sheet[address]=cell;
-  for(const address of ['C3',...Array.from({length:5},(_,i)=>'C'+(reportHeader+i+1)),...Array.from({length:5},(_,i)=>'E'+(reportHeader+i+1))]){
+  for(const address of ['C3',...Array.from({length:5},(_,i)=>'E'+(reportHeader+i+1))]){
     sheet[address]={t:'s',v:'',z:'m/d'};
   }
   sheet['!merges']=merges;
@@ -243,6 +261,7 @@ function mount(){
       const profile=type==='TC'?field(fields,'TC 조건','TCB',Object.keys(temperatures)):
         field(fields,'시험 조건',type==='UHAST'?'130°C/85%RH/230kPa':'150°C');
       const count=field(fields,'Readout 횟수',defaults[type].length);count.max='30';
+      const test=field(fields,'전기 검사','FT',['FT','ET1','ET1 + ET2']);
       const readouts=document.createElement('div');readouts.className='maker-fields';card.append(readouts);
       let inputs=[];
       const update=()=>{
@@ -257,7 +276,7 @@ function mount(){
         });
       };
       count.oninput=update;update();
-      block.read=()=>({type,withPrecon:precon.value==='With Precon',profile:profile.value,condition:profile.value,points:inputs.map(i=>+i.value)});
+      block.read=()=>({type,withPrecon:precon.value==='With Precon',profile:profile.value,condition:profile.value,test:test.value,points:inputs.map(i=>+i.value)});
     }
   }
   for(const type of types){
@@ -279,7 +298,7 @@ function mount(){
     }
     try {
       const lotCount=+form.elements.lotCount.value;
-      const report=buildPlan(plan,lotCount,XLSX);
+      const report=buildPlan(plan,lotCount,XLSX,recommend,customer,{mode:form.elements.reportMode.value,interim:form.elements.interim.checked});
       const book=XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(book,report.sheet,'REL_오명욱');
       const blob=await styleReport(XLSX.write(book,{type:'array',bookType:'xlsx'}),report,lotCount);
