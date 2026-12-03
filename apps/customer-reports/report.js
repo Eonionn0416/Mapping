@@ -1,12 +1,12 @@
 import {pickChart,pickTable} from '../../shared/trend-selection.js?v=20261202-inventory';
 import {publish,history} from '../../shared/report-history.js';
-import {parseNBM} from './nbm-core.js?v=20261203-nbm';
-import {renderNBM} from './nbm-view.js?v=20261203-nbm-combined';
+import {parseNBM} from './nbm-core.js?v=20261203-lot-commonality';
+import {renderNBM} from './nbm-view.js?v=20261203-lot-commonality';
 const $=s=>document.querySelector(s);
 const qct=new URLSearchParams(location.search).get('report')==='qct';
 const collection=qct?'qaQctLoss':'qaSanInventory';
 let tab=qct?'qct':'trend',records=[],charts=[];
-const names={trend:'Trend · NBM',ctq:'CTQ',sip:'SIP Inventory',pcb:'PCB Inventory',qct:'Device Trend',lot:'Lot Pareto'};
+const names={lotcommon:'Lot Commonality',trend:'Trend · NBM',ctq:'CTQ',sip:'SIP Inventory',pcb:'PCB Inventory',qct:'Device Trend',lot:'Lot Pareto'};
 const elem=(tag,parent,value)=>{const el=document.createElement(tag);parent.append(el);if(value!=null)el.textContent=value;return el};
 function table(parent,headers,rows,selection){
  const wrap=elem('div',parent);wrap.className='scroll';const t=elem('table',wrap),head=elem('tr',elem('thead',t));
@@ -149,7 +149,8 @@ function quality(reports,query){
 function render(){
  charts.forEach(c=>c.destroy());charts=[];$('#results').replaceChildren();
  const query=$('#query').value.trim().toUpperCase();
- if(!qct&&['trend','ctq'].includes(tab)){
+ if(!qct)$('#inventoryPeriod').hidden=tab==='lotcommon';
+ if(!qct&&['lotcommon','trend','ctq'].includes(tab)){
   $('#searchLabel').textContent='WO#';
   renderNBM($('#results'),records,{tab,query,from:$('#invFrom').value,to:$('#invTo').value,charts,pickChart,pickTable});
   return;
@@ -159,7 +160,7 @@ function render(){
 }
 $('h1').textContent=qct?'QCT Yield Loss':'Sandisk Trend Chart';
 if(!qct){const subtitle=elem('p',$('h1').parentNode,'NBM · SIP · PCB Inventory');$('h1').after(subtitle);}
-for(const k of qct?['lot','qct']:['trend','ctq','sip','pcb']){const b=elem('button',$('nav'),names[k]);b.setAttribute('aria-current',k===tab);b.onclick=()=>{tab=k;[...$('nav').children].forEach(x=>x.setAttribute('aria-current',x===b));$('#query').value='';render()}}
+for(const k of qct?['lot','qct']:['lotcommon','trend','ctq','sip','pcb']){const b=elem('button',$('nav'),names[k]);b.setAttribute('aria-current',k===tab);b.onclick=()=>{tab=k;[...$('nav').children].forEach(x=>x.setAttribute('aria-current',x===b));$('#query').value='';render()}}
 $('form').onsubmit=e=>{e.preventDefault();render()};$('#refresh').onclick=reload;$('#file').onchange=async e=>{try{for(const f of e.target.files)await ingest(f);$('#status').textContent='Firestore 저장 완료'}catch(err){$('#status').textContent=err.message}e.target.value=''};
 if(!qct){
  $('#inventoryPeriod').hidden=false;
