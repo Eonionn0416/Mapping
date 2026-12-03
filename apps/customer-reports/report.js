@@ -3,7 +3,7 @@ import {publish,history} from '../../shared/report-history.js';
 const $=s=>document.querySelector(s);
 const qct=new URLSearchParams(location.search).get('report')==='qct';
 const collection=qct?'qaQctLoss':'qaSanInventory';
-let tab=qct?'lot':'sip',records=[],charts=[];
+let tab=qct?'qct':'sip',records=[],charts=[];
 const names={sip:'SIP Inventory',pcb:'PCB Inventory',qct:'Device Trend',lot:'Lot Pareto'};
 const elem=(tag,parent,value)=>{const el=document.createElement(tag);parent.append(el);if(value!=null)el.textContent=value;return el};
 function table(parent,headers,rows,selection){
