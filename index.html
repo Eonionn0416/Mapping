@@ -46,11 +46,19 @@ main a[aria-disabled="true"]{background:#edf0f3!important;border-color:#d5dbe2!i
 main a[aria-disabled="true"] small{color:inherit}
 .qa-import-card-result{display:block;font-size:.78rem;font-weight:500;color:#506c85;margin-top:4px}
 a[aria-disabled="true"] .qa-import-card-result{color:inherit}
-.qa-import-status-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px;list-style:none;padding:0;margin:10px 0 0}
-.qa-import-status-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 10px;padding:9px 11px;border:1px solid #d6e2ee;border-radius:8px;background:#f6f9fc;font-size:.82rem}
-.qa-import-status-list progress{grid-row:2;width:100%;accent-color:#146bbb}
-.qa-import-status-list li>span:nth-child(3){grid-row:2}
-.qa-import-description{grid-column:1/-1;color:#506c85;overflow-wrap:anywhere}
+.qa-import-status-list{display:flex;list-style:none;padding:0;margin:12px 0 3px;overflow:auto}
+.qa-import-status-list>li{flex:1 0 78px;min-width:0;text-align:center}
+.qa-import-status-list strong{display:block;font-size:.72rem;margin-bottom:7px;white-space:nowrap}
+.qa-import-segment{padding-bottom:5px;border-right:1px solid white}
+.qa-import-segment progress{display:block;width:100%;height:11px;appearance:none;border:0;background:#e2eaf3}
+.qa-import-segment progress::-webkit-progress-bar{background:#e2eaf3}
+.qa-import-segment progress::-webkit-progress-value{background:#146bbb}
+.qa-import-segment progress::-moz-progress-bar{background:#146bbb}
+.qa-import-segment[data-failed="true"] progress::-webkit-progress-value{background:#b85827}
+.qa-import-segment[data-failed="true"] progress::-moz-progress-bar{background:#b85827}
+.qa-import-status-list li:first-child progress,.qa-import-status-list li:first-child progress::-webkit-progress-bar{border-radius:6px 0 0 6px;overflow:hidden}
+.qa-import-status-list li:last-child progress,.qa-import-status-list li:last-child progress::-webkit-progress-bar{border-radius:0 6px 6px 0;overflow:hidden}
+.qa-import-description{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 </style></head>
 <body>
 <main class="qa-map">
@@ -74,7 +82,7 @@ a[aria-disabled="true"] .qa-import-card-result{color:inherit}
 </nav>
 </main>
 <script src="./shared/auto-mail-client.js?v=20261204-hub-only"></script>
-<script src="./shared/qa-import-hub.js?v=20261204-progress"></script>
+<script src="./shared/qa-import-hub.js?v=20261204-segments"></script>
 <script>
 {
  const grid=document.querySelector('.map-grid'),root=document.querySelector('.search-root'),groups=document.querySelector('.map-groups');
