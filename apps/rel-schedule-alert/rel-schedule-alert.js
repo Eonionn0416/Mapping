@@ -2,7 +2,7 @@ import { buildGanttPlans, exportMtkGantt } from "./mtk-readout-gantt.js?v=69";
 import * as PCNCore from "./pcn-core.js?v=35";
 import { readPlanWorkbook, upgradeWorkbook, serialDate, dateSerial, seoulToday } from "./rel-workbook.js?v=46";
 import { fileCache } from "./rel-file-cache.js";
-import { durationGroups, durationRecommendations, renderDurationTrend } from "./duration-trend.js?v=20261202-index";
+import { durationGroups, durationRecommendations, renderDurationTrend } from "./duration-trend.js?v=20261203-duration-groups";
 import { setDurationRecommendation } from "./report-maker.js?v=20261202-index";
 /**
  * REL Schedule Alert
