@@ -4,3 +4,6 @@ a.qa-home-button:hover{background:#5200cc;color:#fff;text-decoration:none;box-sh
 a.qa-home-button:focus-visible{outline:3px solid #b893ff;outline-offset:4px}
 a.qa-home-button:active{transform:translateY(0);box-shadow:0 1px 3px #0004}
 .qa-home-button .qa-home-icon{font-size:24px;font-weight:400;line-height:1}
+
+a.qa-home-button.qa-home-button-slim{min-height:30px;padding:5px 14px;font-size:14px;gap:8px;box-shadow:0 2px 4px #0003}
+a.qa-home-button-slim .qa-home-icon{font-size:18px}
