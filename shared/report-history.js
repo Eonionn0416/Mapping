@@ -14,15 +14,24 @@ export async function publish(kind,key,value,missingOnly=false){
   if(!missingOnly||!current.exists())tx.set(ref,{key,digest,parts});
  });
 }
-export async function history(kind,keyPrefix=''){
- const db=await connection(), heads=await getDocs(collection(db,kind)), records=[];
- for(const head of heads.docs){
-  if(keyPrefix&&!String(head.data().key||'').startsWith(keyPrefix))continue;
-  const {digest,parts}=head.data();
-  const slices=await Promise.all(Array.from({length:parts},(_,i)=>getDoc(doc(head.ref,'parts',digest+'-'+i))));
-  const text=slices.map(s=>s.data().text).join('');
-  if(await hash(text)!==digest)throw Error('보고서 무결성 확인 실패');
-  records.push(JSON.parse(text));
- }
- return records;
+const payloadCache=new Map();let cachedBytes=0;
+async function parallel(items,limit,task){
+ const result=new Array(items.length);let next=0;
+ await Promise.all(Array.from({length:Math.min(limit,items.length)},async()=>{while(next<items.length){const i=next++;result[i]=await task(items[i],i);}}));
+ return result;
+}
+export async function history(kind,keyPrefix='',onProgress=()=>{}){
+ const db=await connection(), snapshot=await getDocs(collection(db,kind));
+ const heads=snapshot.docs.filter(head=>!keyPrefix||String(head.data().key||'').startsWith(keyPrefix));
+ const total=heads.reduce((n,h)=>n+h.data().parts,0);let completed=0;onProgress(0);
+ const records=await parallel(heads,4,async head=>{
+  const {digest,parts}=head.data(),key=kind+':'+head.id+':'+digest;
+  if(payloadCache.has(key)){completed+=parts;onProgress(total?completed/total:1);return JSON.parse(payloadCache.get(key));}
+  const slices=await parallel(Array.from({length:parts},(_,i)=>i),6,async i=>{
+   const part=await getDoc(doc(head.ref,'parts',digest+'-'+i));completed++;onProgress(total?completed/total:1);return part.data().text;
+  });
+  const text=slices.join('');if(await hash(text)!==digest)throw Error('보고서 무결성 확인 실패');
+  if(text.length<=10000000){while(cachedBytes+text.length>10000000&&payloadCache.size){const oldest=payloadCache.keys().next().value;cachedBytes-=payloadCache.get(oldest).length;payloadCache.delete(oldest);}payloadCache.set(key,text);cachedBytes+=text.length;}
+  return JSON.parse(text);
+ });onProgress(1);return records;
 }
