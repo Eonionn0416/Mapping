@@ -14,9 +14,10 @@ export async function publish(kind,key,value,missingOnly=false){
   if(!missingOnly||!current.exists())tx.set(ref,{key,digest,parts});
  });
 }
-export async function history(kind){
+export async function history(kind,keyPrefix=''){
  const db=await connection(), heads=await getDocs(collection(db,kind)), records=[];
  for(const head of heads.docs){
+  if(keyPrefix&&!String(head.data().key||'').startsWith(keyPrefix))continue;
   const {digest,parts}=head.data();
   const slices=await Promise.all(Array.from({length:parts},(_,i)=>getDoc(doc(head.ref,'parts',digest+'-'+i))));
   const text=slices.map(s=>s.data().text).join('');
