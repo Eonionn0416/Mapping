@@ -11,7 +11,7 @@
 .map-grid{display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,7fr);gap:44px;align-items:center}
 .map-card{display:grid;align-content:center;gap:5px;min-width:0;min-height:72px;padding:12px;border:1px solid #bfd6e9;border-radius:8px;background:#edf5fc;color:#153b5b;text-decoration:none;box-sizing:border-box;overflow-wrap:anywhere}
 .map-card small{color:#486782}.map-card:hover,.map-card:focus-visible{background:#dbeefa;border-color:#4284b5}
-.search-root{position:relative;min-height:clamp(170px,30vw,370px)}
+.search-root{position:relative;align-self:start;top:var(--search-top,0px);min-height:clamp(170px,30vw,370px)}
 .search-root:after{content:"";position:absolute;left:100%;top:50%;width:22px;border-top:1px solid var(--line)}
 .map-groups{position:relative;display:grid;gap:22px}
 .map-group:after{content:"";position:absolute;left:-24px;top:-1px;bottom:-23px;border-left:1px solid var(--line)}
@@ -63,5 +63,21 @@
 </div>
 </nav>
 </main>
+<script>
+{
+ const grid=document.querySelector('.map-grid'),root=document.querySelector('.search-root'),groups=document.querySelector('.map-groups');
+ function alignSearch(){
+  if(window.innerWidth<=1050){root.style.setProperty('--search-top','0px');return;}
+  const first=groups.firstElementChild.getBoundingClientRect(),last=groups.lastElementChild.getBoundingClientRect();
+  const center=(first.top+first.height/2+last.top+last.height/2)/2;
+  root.style.setProperty('--search-top',(center-grid.getBoundingClientRect().top-root.offsetHeight/2)+'px');
+ }
+ const observer=new ResizeObserver(alignSearch);
+ [groups,root,...groups.children].forEach(node=>observer.observe(node));
+ window.addEventListener('resize',alignSearch);
+ document.fonts?.ready.then(alignSearch);
+ alignSearch();
+}
+</script>
 </body>
 </html>
