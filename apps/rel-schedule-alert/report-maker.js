@@ -1,4 +1,4 @@
-import { exposure, durationBasis } from './duration-trend.js?v=20261203-duration-units';
+import { exposure, durationBasis } from './duration-trend.js?v=20261203-duration-selection';
 const types = ['Precon', 'TC', 'UHAST', 'BHAST', 'HTST'];
 const soakProfiles = {
   MSL3: "30°C / 60%RH / 192hrs",
