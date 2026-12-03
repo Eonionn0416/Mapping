@@ -41,7 +41,17 @@
 }
 @media(max-width:520px){.qa-map{padding:12px}.trend-flow,.management-grid{grid-template-columns:1fr}}
 </style>
-</head>
+<style>
+main a[aria-disabled="true"]{background:#edf0f3!important;border-color:#d5dbe2!important;color:#647181!important;cursor:wait}
+main a[aria-disabled="true"] small{color:inherit}
+.qa-import-card-result{display:block;font-size:.78rem;font-weight:500;color:#506c85;margin-top:4px}
+a[aria-disabled="true"] .qa-import-card-result{color:inherit}
+.qa-import-status-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px;list-style:none;padding:0;margin:10px 0 0}
+.qa-import-status-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 10px;padding:9px 11px;border:1px solid #d6e2ee;border-radius:8px;background:#f6f9fc;font-size:.82rem}
+.qa-import-status-list progress{grid-row:2;width:100%;accent-color:#146bbb}
+.qa-import-status-list li>span:nth-child(3){grid-row:2}
+.qa-import-description{grid-column:1/-1;color:#506c85;overflow-wrap:anywhere}
+</style></head>
 <body>
 <main class="qa-map">
 <h1>QA Page</h1>
@@ -64,7 +74,7 @@
 </nav>
 </main>
 <script src="./shared/auto-mail-client.js?v=20261204-hub-only"></script>
-<script src="./shared/qa-import-hub.js?v=20261204"></script>
+<script src="./shared/qa-import-hub.js?v=20261204-progress"></script>
 <script>
 {
  const grid=document.querySelector('.map-grid'),root=document.querySelector('.search-root'),groups=document.querySelector('.map-groups');
