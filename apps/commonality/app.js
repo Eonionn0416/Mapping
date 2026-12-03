@@ -5,7 +5,7 @@ import {lotNeighbors} from './lot-neighbors.js?v=20261203';
 import {load as loadSan,ingest as ingestSan} from '../cycle-lot/data.js';
 import * as C from '../../shared/equipment-core.js?v=120';
 import * as Store from '../../shared/equipment-store.js?v=132';
-import {loadYields} from './yield-sources.js?v=20261203-sandisk';
+import {loadYields} from './yield-sources.js?v=20261203-sandisk-lots';
 const $=id=>document.getElementById(id),esc=Store.esc,fmt=v=>v==null?'—':typeof v==='number'?v.toLocaleString(undefined,{maximumFractionDigits:4}):String(v);let equipment=[],yieldRecords=[],busy=false;
 const table=(headers,rows)=>'<div class="wrap"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(fmt(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
 async function ingest(file){
