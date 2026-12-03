@@ -403,11 +403,12 @@ function details(){
  const track=document.createElement('span');track.className='neighbor-track';track.innerHTML='<span class="neighbor-state">'+(neighborsEnabled?'On':'Off')+'</span><span class="neighbor-thumb">전후 Lot</span>';
  checkbox.onchange=async()=>{
   neighborsEnabled=checkbox.checked;
+  track.querySelector('.neighbor-state').textContent=neighborsEnabled?'On':'Off';input.disabled=!neighborsEnabled;
   if(neighborsEnabled&&loadedScope){
-   busy=true;setLoading(0);
+   busy=true;checkbox.disabled=true;setLoading(0);
    try{const [result,e]=await Promise.all([loadYields('',p=>setLoading(Math.floor(p*80))),Store.load().then(e=>{setLoading(85);return e;})]);yieldRecords=result.records;equipment=e.records;loadedScope='';loadedEquipmentScope='';if(result.errors.length||e.error)$('status').textContent=[...result.errors,e.error].filter(Boolean).join(' / ');buildResults();}
    catch(error){$('status').textContent=error.message;}
-   finally{busy=false;const loading=$('commonalityLoading');if(loading)loading.hidden=true;}
+   finally{busy=false;checkbox.disabled=false;const loading=$('commonalityLoading');if(loading)loading.hidden=true;}
   }
   details();
  };toggle.append(checkbox,track);host.append(toggle);
