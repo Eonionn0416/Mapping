@@ -94,7 +94,10 @@
     <section class="panel" id="relMaker" hidden>
 <h2>Schedule report maker</h2>
 <form id="makerForm">
- <div class="maker-fields"><label>Lot Qty<input name="lotCount" type="number" min="1" max="100" value="1" required></label></div>
+ <div class="maker-fields"><label>Lot Qty<input name="lotCount" type="number" min="1" max="100" value="1" required></label>
+ <label>보고서 조합<select name="reportMode"><option value="full">Full Qual + T1 sanity</option><option value="pre-mp">Pre-MP SIT + T2 sanity</option></select></label>
+ <label><span>Interim 실시</span><input name="interim" type="checkbox" checked></label></div>
+ <p>Full Qual 선택 시 T1 sanity 포함 · Pre-MP SIT/T2 sanity 제외. Pre-MP SIT + T2 sanity 선택 시 Full Qual/T1 sanity 제외. T1 sanity는 Precon 이후 첫 Readout의 최종 Shipment를 기준으로 합니다.</p>
  <div class="maker-workspace">
   <aside id="makerPalette"><h3>Criteria 추가</h3><p>오른쪽으로 끌어 놓거나 클릭하세요.</p></aside>
   <div id="makerStack" aria-label="Criteria 일정"></div>
@@ -194,8 +197,7 @@
 </div>
   </main>
 
-  <script src="../../shared/auto-mail-client.js?v=85"></script><script type="module" src="rel-schedule-alert.js?v=20261203-duration-groups"></script>
+  <script src="../../shared/auto-mail-client.js?v=85"></script><script type="module" src="rel-schedule-alert.js?v=20261203-maker-reports"></script>
 <script defer src="../../shared/qa-context.js?v=35"></script></body>
 </html>
-
 
