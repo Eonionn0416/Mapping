@@ -15,55 +15,13 @@
       <strong>2DID Mapper</strong>
       <span>Wafer · Strip · Fail History</span>
     </div>
-    <nav>
-      <button class="nav-btn active" data-page="homePage">Home</button>
-      <button class="nav-btn" data-page="mappingPage">Mapping</button>
+    <nav>      <button class="nav-btn active" data-page="mappingPage">Mapping</button>
       <button class="nav-btn" data-page="requestPage">Result History</button>
     </nav>
   </header>
 
   <main>
-    <section id="homePage" class="page active">
-      <section class="hero-shell">
-        <div class="hero-window">
-          <div class="hero-topbar">
-            <div class="hero-dots"><i></i><i></i><i></i></div>
-            <div class="hero-nav-mini"><span>Product</span><span>Solutions</span><span>Resource</span><span>Pricing</span></div>
-            <button class="mini-cta" data-open-page="mappingPage">Get Started</button>
-          </div>
-          <div class="hero-content">
-            <div class="hero-copy">
-              <p class="eyebrow">2DID Mapping System</p>
-              <h1>Create wafer & strip mapping without limits</h1>
-              <p class="hero-desc">전체 2DID Excel을 기준으로 원본 map shape을 유지하고, Filter / Merge / Fail Highlight / Firestore History를 한 번에 관리합니다.</p>
-              <div class="hero-actions">
-                <button class="primary-btn big" data-open-page="mappingPage">Start Mapping</button>
-                <button class="ghost-btn big" data-open-page="requestPage">View History</button>
-              </div>
-            </div>
-            <div class="floating-card card-wafer">
-              <span>Wafer</span>
-              <div class="mini-wafer-grid"></div>
-            </div>
-            <div class="floating-card card-strip">
-              <span>Strip</span>
-              <div class="mini-strip-grid"></div>
-            </div>
-            <div class="floating-card card-result">
-              <span>Fail Result</span>
-              <strong>Bin6 · 0.148%</strong>
-            </div>
-          </div>
-        </div>
-      </section>
-      <section class="home-feature-grid">
-        <article class="feature-card"><strong>Merge Mapping</strong><span>Wafer ID 또는 Strip ID를 모두 겹쳐서 좌표 기준으로 확인</span></article>
-        <article class="feature-card"><strong>Live Filter</strong><span>Lot / Strip / Unit / Wafer / Fail 조건을 중복 필터링</span></article>
-        <article class="feature-card"><strong>Firestore History</strong><span>저장된 Result를 누르면 당시 Mapping 상태 그대로 복원</span></article>
-      </section>
-    </section>
-
-    <section id="mappingPage" class="page">
+    <section id="mappingPage" class="page active">
       <section class="card upload-card">
         <div>
           <h2>1. 2DID Data Upload</h2>
