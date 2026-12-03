@@ -63,13 +63,13 @@ $('#reportFiles').onchange=e=>{
  source.value='';
 };
 async function collect(){
- if(busy)return;busy=true;$('#check').disabled=true;const results=[];
+ if(busy)return;busy=true;const results=[];
  try{for(const key of ['mntyield','mntvm','mnt','mntpo','mclist']){
  const task=mntWorkers.get(key);if(!task?.ready()){results.push(key+' 준비 중');continue}
  $('#status').textContent=key+' 확인 중';await task.worker.tick();results.push(key+' '+task.worker.getStatus())
- }}finally{$('#status').textContent=results.join(' · ');busy=false;$('#check').disabled=false}
+ }}finally{$('#status').textContent=results.join(' · ');busy=false;}
 }
-$('#check').onclick=collect;setTimeout(collect,4000);setInterval(collect,60000);
+setTimeout(collect,4000);setInterval(collect,60000);
 $('form').onsubmit=e=>{e.preventDefault();const q=$('form input').value.trim().toUpperCase();if(!q)return;
  const d=frames.yield.contentDocument;if(d.getElementById('lot')){d.getElementById('lot').value=q;d.getElementById('find').click()}
  const box=$('#extra');box.replaceChildren();for(const [key,title,headers] of [['po','PO',['Date','Device','Lot','Wafer Lot','WO','Qty']],['cpk','CPK',['Device','Item','CPK','PPK']]]){
