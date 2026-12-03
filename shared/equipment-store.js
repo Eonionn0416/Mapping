@@ -1,10 +1,20 @@
 import * as C from './equipment-core.js?v=118';
 import {connection,rows,hash} from './qa-cloud.js';
-import {doc,writeBatch} from 'https://www.gstatic.com/firebasejs/10.12.4/firebase-firestore.js';
+import {doc,writeBatch,collection,getDocs,query,where} from 'https://www.gstatic.com/firebasejs/10.12.4/firebase-firestore.js';
 let pending=null,cache=[];
 function db(){return new Promise((ok,no)=>{const r=indexedDB.open('QAEquipment',1);r.onupgradeneeded=()=>r.result.createObjectStore('records',{keyPath:'key'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});}
 async function local(incoming){const d=await db();try{return await new Promise((ok,no)=>{const t=d.transaction('records',incoming?'readwrite':'readonly'),s=t.objectStore('records');let out=[];if(incoming)for(const r of incoming)s.put({...r,key:JSON.stringify([r.id,r.date])});else {const q=s.getAll();q.onsuccess=()=>out=q.result;}t.oncomplete=()=>ok(out);t.onerror=()=>no(t.error);t.onabort=()=>no(t.error);});}finally{d.close();}}
 export async function load(force=false){if(pending&&!force)return pending;pending=(async()=>{cache=C.merge(await local());try{cache=C.merge(cache,await rows('equipmentRecords'));await local(cache);return {records:cache,error:''};}catch(e){return {records:cache,error:'Firestore 조회 실패: '+e.message};}})();return pending;}
+const customerLoads=new Map();
+export async function loadCustomer(value,force=false){
+ const customer=C.customer(value);if(force)customerLoads.clear();if(customerLoads.has(customer))return customerLoads.get(customer);
+ const request=(async()=>{
+  const stored=(await local()).filter(r=>r.customer===customer);
+  try{const db=await connection(),snapshot=await getDocs(query(collection(db,'equipmentRecords'),where('customer','==',customer)));
+   const remote=snapshot.docs.map(d=>({id:d.id,...d.data()})),records=C.merge(stored,remote);await local(records);return {records,error:''};
+  }catch(error){return {records:stored,error:'Firestore 고객별 조회 실패: '+error.message};}
+ })();customerLoads.set(customer,request);return request;
+}
 export async function ingest(file){const incoming=C.parse(await file.text(),file.name),all=C.merge(await local(),incoming);await local(all);cache=all;pending=null;const db=await connection();for(let i=0;i<incoming.length;i+=300){const b=writeBatch(db);for(const r of incoming.slice(i,i+300)){const saved=all.find(x=>x.id===r.id&&x.date===r.date);b.set(doc(db,'equipmentRecords',await hash(JSON.stringify([r.id,r.date]))),saved);}await b.commit();}window.dispatchEvent(new Event('qa-equipment-updated'));return incoming.length;}
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Commonality owns this database and its migrations.
