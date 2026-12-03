@@ -47,3 +47,12 @@ table{font-size:13px!important;min-width:950px}thead th{background:#eaf0f6!impor
 #pcn .pcn-identifier-content{max-height:240px;overflow:auto;margin-top:10px;padding:10px;background:#f5f8fc;border:1px solid #e0e8f1;border-radius:7px;font-size:12px}
 #pcn .pcn-identifier-content ul{margin:5px 0 12px;padding-left:16px}
 #pcn .pcn-identifier-content li{margin:4px 0;overflow-wrap:anywhere}
+.page .rel-title{margin:0 0 20px;font-size:32px;font-weight:750;letter-spacing:-.4px;color:#17334d}
+.page .hero.rel-upload{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;padding:22px 24px;border:1px dashed #cbdced!important;border-radius:12px!important}
+.rel-upload h2{margin:0;color:#17334d;font-size:19px}
+.rel-upload #dropZone{margin-top:12px;background:#146bbb!important;border-color:#146bbb;border-radius:7px!important;font-weight:600}
+.rel-upload-meta{min-width:0;padding:0;text-align:right;background:transparent;border:0;border-radius:0}
+.rel-upload-meta p{margin-top:8px}
+@media(max-width:650px){.page .hero.rel-upload{grid-template-columns:1fr}.rel-upload-meta{text-align:left}}
+
+.rel-upload-meta small{display:block;margin-top:5px;color:#56718e}

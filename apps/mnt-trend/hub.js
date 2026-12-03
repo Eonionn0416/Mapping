@@ -1,7 +1,7 @@
 const $=s=>document.querySelector(s);
-window.mntWorkers=new Map();
+
 const frames={},fitFrames={},tabs=['Lot 통합 조회','Weekly Trend','VM Yield','CPK Trend','PO History'];
-let active=1,busy=false,uploadTarget;
+let active=1,uploadTarget;
 function selectTab(index){
  active=index;if(index>0)$("#reportType").value=index<3?"yield":index===3?"cpk":"po";[...$('nav').children].forEach((b,i)=>b.setAttribute('aria-current',i===index));
  $('form').hidden=index!==0;$('#extra').hidden=index!==0;
@@ -62,14 +62,6 @@ $('#reportFiles').onchange=e=>{
  target.dispatchEvent(new Event('change',{bubbles:true}));
  source.value='';
 };
-async function collect(){
- if(busy)return;busy=true;const results=[];
- try{for(const key of ['mntyield','mntvm','mnt','mntpo','mclist']){
- const task=mntWorkers.get(key);if(!task?.ready()){results.push(key+' 준비 중');continue}
- $('#status').textContent=key+' 확인 중';await task.worker.tick();results.push(key+' '+task.worker.getStatus())
- }}finally{$('#status').textContent=results.join(' · ');busy=false;}
-}
-setTimeout(collect,4000);setInterval(collect,60000);
 $('form').onsubmit=e=>{e.preventDefault();const q=$('form input').value.trim().toUpperCase();if(!q)return;
  const d=frames.yield.contentDocument;if(d.getElementById('lot')){d.getElementById('lot').value=q;d.getElementById('find').click()}
  const box=$('#extra');box.replaceChildren();for(const [key,title,headers] of [['po','PO',['Date','Device','Lot','Wafer Lot','WO','Qty']],['cpk','CPK',['Device','Item','CPK','PPK']]]){
