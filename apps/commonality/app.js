@@ -36,7 +36,7 @@ let cycleReady,lookupData;
 function ensureCycle(onProgress=()=>{}){if(cycleReady)return cycleReady.then(()=>onProgress(1));return cycleReady=initCycle(onProgress).catch(error=>{cycleReady=null;throw error;});}
 async function lookup(prefix){
  try{
-  const records=[...mergedWindows(),...C.latest(equipment),...['MTK','BDR','MNT','SAN','SSO','MVL'].map(customer=>({customer,process:'',machines:[]}))];
+  const records=[...mergedWindows(),...C.latest(equipment),...sheetCustomers.map(customer=>({customer,process:'',machines:[]}))];
   const term=id=>id==='customer'?sandiskCustomer($(prefix+id).value.trim().toUpperCase()):$(prefix+id).value.trim().toUpperCase();
   const customers=records.filter(r=>r.customer.includes(term('customer')));
   const processes=customers.filter(r=>processLabel(r.process).toUpperCase().includes(term('process')));
@@ -57,6 +57,7 @@ async function initCycle(onProgress=()=>{}){
  const open=indexedDB.open('QACommonalityCycle',1);open.onupgradeneeded=()=>{for(const name of ['windows','searches'])open.result.createObjectStore(name,{keyPath:'id'});};
  db=await requestResult(open);
  for(const r of await requestResult(db.transaction('windows').objectStore('windows').getAll()))windows.set(r.id,r);
+ refreshTrendTabs(windows.values());
  try{
   const {publish}=await import('../../shared/report-history.js');
   const legacy=new Map();
@@ -796,12 +797,15 @@ function renderProcessCard(card,rows){
 }
 
 let activeSheet='Commonality',trendRequest=0,trendObserver=null;
-let sheetCustomers=['MTK','BDR','MNT','SAN','SSO','MVL'];
-function refreshTrendTabs(){
- const standard=['MTK','BDR','MNT','SAN','SSO','MVL'];
- const found=new Set(mergedWindows().map(r=>r.customer).filter(Boolean));
- sheetCustomers=standard.concat([...found].filter(c=>!standard.includes(c)).sort());
- sheetCustomers=sheetCustomers.filter(c=>c!=='SAN2');if(!sheetCustomers.includes('SAN'))sheetCustomers.push('SAN');
+const standardCustomers=['MTK','BDR','MNT','SAN','SSO','MVL'];
+const discoveredCustomers=new Set();
+let sheetCustomers=standardCustomers;
+function refreshTrendTabs(source=windows.values()){
+ for(const row of source){
+  const customer=sandiskCustomer(C.customer(row.customer));
+  if(customer)discoveredCustomers.add(customer);
+ }
+ sheetCustomers=standardCustomers.concat([...discoveredCustomers].filter(c=>!standardCustomers.includes(c)).sort());
  const buttons=['Commonality','All',...sheetCustomers].map(name=>{
   const btn=document.createElement('button');
   btn.type='button';btn.textContent=name;btn.dataset.sheet=name;
@@ -821,7 +825,7 @@ async function renderTrendSheet(){
  try{
   const [,eq]=await Promise.all([ensureCycle(),Store.load().catch(e=>({records:[],error:'장비 조회 실패 · '+e.message}))]);
   if(seq!==trendRequest)return;
-  refreshTrendTabs();
+  refreshTrendTabs(eq.records);
   const groups=processPopulations(mergedWindows(),eq.records,from,to);
   const cards=new Map(),pending=new Map();
   let autoOpened=0;
@@ -895,5 +899,10 @@ $('trendTabs').onclick=event=>{
 $('trendFrom').value=$('from').value;$('trendTo').value=today;
 for(const id of ['trendFrom','trendTo'])$(id).addEventListener('change',renderTrendSheet);
 refreshTrendTabs();
-// Discover customer tabs without calculating any charts until a trend sheet is opened.
-// Load remote history only when the user searches or opens a trend sheet.
+// Discover customers on page open without calculating trend charts.
+ensureCycle().then(()=>refreshTrendTabs()).catch(error=>{$('status').textContent=error.message;});
+function discoverEquipmentCustomers(){
+ return Store.load().then(result=>refreshTrendTabs(result.records)).catch(console.warn);
+}
+discoverEquipmentCustomers();
+window.addEventListener('qa-equipment-updated',discoverEquipmentCustomers);
