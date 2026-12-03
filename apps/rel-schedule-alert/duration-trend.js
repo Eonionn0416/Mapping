@@ -1,3 +1,4 @@
+import {linkDurationSelection} from './duration-selection.js?v=20261203';
 const normalized = value => String(value ?? '').normalize('NFKC').trim().toUpperCase()
   .replace(/[°·'’]/g, '').replace(/[−–]/g, '-').replace(/\s+/g, '');
 
@@ -200,7 +201,7 @@ function chart(title, points, valueOf, unit='일') {
   heading.textContent = title;
   const stats = document.createElement('p');
   card.append(heading, stats);
-  const data = points.map(p => ({...p, value:valueOf(p)})).filter(p => Number.isFinite(p.value));
+  const data = points.map(p => ({...p, source:p, value:valueOf(p)})).filter(p => Number.isFinite(p.value));
   if (!data.length) {
     stats.textContent = '기록 없음';
     return card;
@@ -243,6 +244,7 @@ function chart(title, points, valueOf, unit='일') {
   if(first!==last)ctx.fillText(data.at(-1).date,680,288);
   ctx.fillText('Date in',394,312);
   card.append(canvas);
+  card.durationPlot={canvas,points:data.map(p=>p.source),positions:data.map((p,i)=>({x:x(times[i]),y:y(p.value)}))};
   return card;
 }
 
@@ -277,7 +279,8 @@ export function renderDurationTrend(host, groups) {
         ? `적용 지수 ${value.toPrecision(5)} 일${divisor} · 완료 이력 중앙값`
         : '추천에 사용할 완료 이력이 없습니다.';
       const pair=document.createElement('div');pair.className='duration-pair';
-      pair.append(chart('Actual Duration + Delay'+divisor,points,p=>rate(p)===null?null:rate(p)*24,'시간'));
+      const plot=chart('Actual Duration + Delay'+divisor,points,p=>rate(p)===null?null:rate(p)*24,'시간');
+      pair.append(plot);
       const detail=document.createElement('section'),scroll=document.createElement('div');
       scroll.className='duration-table';
       const table=document.createElement('table'),head=table.createTHead().insertRow(),body=table.createTBody();
@@ -285,7 +288,8 @@ export function renderDurationTrend(host, groups) {
       for(const label of headers){
         const cell=document.createElement('th');cell.scope='col';cell.textContent=label;head.append(cell);
       }
-      for(const p of points.filter(p=>rate(p)!==null).slice().reverse()){
+      const tablePoints=points.filter(p=>rate(p)!==null).slice().reverse();
+      for(const p of tablePoints){
         const row=body.insertRow();
         for(const text of [p.date,p.customer,p.sheetName,p.label,...actual?[]:[p.qty],...actual||perQty?[]:[p.unit?`${p.interval} ${p.unit}`:'—'],format((p.duration+(p.delay??0))*24),...actual?[]:[(rate(p)*24).toPrecision(4)]]){
           row.insertCell().textContent=text;
@@ -294,6 +298,7 @@ export function renderDurationTrend(host, groups) {
       if(!body.rows.length){const cell=body.insertRow().insertCell();cell.colSpan=headers.length;cell.textContent='완료 이력이 없습니다.';}
       scroll.append(table);detail.append(scroll);pair.append(detail);
       section.append(title,recommendation,pair);output.append(section);
+      if(plot.durationPlot)linkDurationSelection(section,plot.durationPlot,table,tablePoints);
     }
     if(!output.children.length)output.textContent='조회 결과가 없습니다.';
   };
