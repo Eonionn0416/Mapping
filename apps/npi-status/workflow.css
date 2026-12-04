@@ -28,3 +28,6 @@
 .npi-stage-buttons button{text-align:left;overflow-wrap:anywhere}
 .npi-excel-table td{white-space:pre-wrap;min-width:35px;border:1px solid #dce5ef;padding:5px 8px}
 .npi-excel-table table{width:max-content;min-width:100%}
+.npi-stage-button[data-rel-status=ongoing]{background:#fff3be;border-color:#dfba49;color:#694b00}
+.npi-stage-button[data-rel-status=done]{background:#dff4e6;border-color:#83bd94;color:#17542d}
+.npi-rel-label{display:inline-block;margin-left:8px;font-size:.74em;font-weight:700}

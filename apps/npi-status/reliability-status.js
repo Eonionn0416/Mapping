@@ -2,8 +2,64 @@
 const norm=v=>String(v??'').trim().toUpperCase().replace(/\s+/g,''),customer=v=>{const c=norm(v);return /^(AST|AUSTIN|BDR)$/.test(c)?'BDR':c==='MSL'?'MTK':c;};
 const lots=v=>(Array.isArray(v)?v:[v]).flatMap(x=>String(x??'').split(/[,;\r\n]+/)).map(norm).filter(Boolean);
 const isFinal=v=>/^(?:final|full)\s*(?:(?:qual(?:ification)?|rel(?:iability)?)\s*)*(?:report)?$/i.test(String(v||'').trim());
-function index(rows){const groups=new Map();for(const r of rows){const cust=customer(r.customer||(String(r.sourceFileName||'').match(/\b(MNT|MTK|AST|BDR|MSL)/i)||[])[1]);const key=JSON.stringify([cust,r.relNo||r.sheetName,r.sheetName]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push({...r,_customer:cust});}
- return [...groups.values()].map(rr=>{const files=[...new Set(rr.map(r=>r.sourceFileName||''))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));const file=files.at(-1);rr=rr.filter(r=>(r.sourceFileName||'')===file);const reports=new Map();for(const r of rr)for(const report of r.planReports||[])if(isFinal(report.label))reports.set(report.label.toLowerCase(),{status:report.approval});for(const r of rr)if(isFinal(r.relItem))reports.set(r.relItem.toLowerCase(),r);const final=[...reports.values()];return {customer:rr[0]._customer,relNo:rr[0].relNo||rr[0].sheetName,lots:new Set(rr.flatMap(r=>Array.isArray(r.planLots)?r.planLots:lots(r.planLots)).flatMap(lots)),complete:final.length>0&&final.every(r=>r.manualDone===true||(r.manualDone!==false&&/^(DONE|COMPLETE[D]?|APPROVED|완료)$/i.test(String(r.status||'').trim())))};});}
-function resolve(lot,cust,plans){const matched=plans.filter(p=>(!p.customer||p.customer===customer(cust))&&p.lots.has(norm(lot)));return {status:matched.length?(matched.every(p=>p.complete)?'to MP':'On going reliability'):'NPI',relNos:[...new Set(matched.map(p=>p.relNo))]};}
-g.NPIReliability={index,resolve,isFinal};if(typeof module!=='undefined')module.exports=g.NPIReliability;
+const ongoing=/on\s*going|in\s*progress|진행\s*중|running|\bwip\b/i;
+const done=/^(?:done|complete[d]?|finish(?:ed)?|closed|pass|approved|완료|종료)$/i;
+function stateOf(records){
+ const states=records.flatMap(record=>{
+  if(record.manualDone===true)return ['done'];
+  const status=String(record.status??'').trim();
+  if(ongoing.test(status))return ['ongoing'];
+  if(record.manualDone===false)return ['pending'];
+  if(!status||status==='-')return [];
+  return [done.test(status)?'done':'pending'];
+ });
+ if(states.includes('ongoing'))return 'ongoing';
+ return states.length&&states.every(state=>state==='done')?'done':'pending';
+}
+function index(rows){
+ const groups=new Map();
+ for(const row of rows){
+  const cust=customer(row.customer||(String(row.sourceFileName||'').match(/\b(MNT|MTK|AST|BDR|MSL|PRD|ION)\b/i)||[])[1]);
+  const key=JSON.stringify([cust,row.relNo||row.sheetName,row.sheetName]);
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push({...row,_customer:cust});
+ }
+ return [...groups.values()].map(group=>{
+  const file=group.map(row=>row.sourceFileName||'').sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).at(-1);
+  const current=group.filter(row=>(row.sourceFileName||'')===file);
+  const reports=new Map();
+  for(const row of current)for(const report of row.planReports||[]){
+   if(isFinal(report.label))reports.set(norm(report.label),{status:report.approval});
+  }
+  const items=[];
+  for(const row of current){
+   if(isFinal(row.relItem))reports.set(norm(row.relItem),row);
+   else items.push(row);
+  }
+  return {
+   customer:current[0]._customer,
+   relNo:current[0].relNo||current[0].sheetName,
+   lots:new Set(current.flatMap(row=>lots(row.planLots))),
+   state:stateOf([...items,...reports.values()])
+  };
+ });
+}
+function matching(ids,cust,plans){
+ const keys=new Set(ids.map(norm));
+ return plans.filter(plan=>(!plan.customer||plan.customer===customer(cust))&&[...keys].some(key=>plan.lots.has(key)));
+}
+function sheetStatus(rows,plans){
+ const linked=rows.flatMap(row=>matching(row.ids,row.customer,plans));
+ if(linked.some(plan=>plan.state==='ongoing'))return 'ongoing';
+ if(linked.length&&linked.every(plan=>plan.state==='done'))return 'done';
+ return '';
+}
+function resolve(lot,cust,plans){
+ const match=matching([lot],cust,plans);
+ const status=match.some(plan=>plan.state==='ongoing')?'On going':
+  match.length&&match.every(plan=>plan.state==='done')?'Done':'';
+ return {status,relNos:[...new Set(match.map(plan=>plan.relNo))]};
+}
+g.NPIReliability={index,resolve,isFinal,sheetStatus};
+if(typeof module!=='undefined')module.exports=g.NPIReliability;
 })(globalThis);

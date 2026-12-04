@@ -61,7 +61,7 @@ function relLinks(row){
   for(const rel of result.relNos)matched.set(rel,{id,status:result.status});
  }
  for(const [rel,{id,status}] of matched){
-  area.append(link(rel+' · '+status,'../rel-schedule-alert/',{qaLot:id,qaRecord:rel}),node('br'));
+  area.append(link(status?rel+' · '+status:rel,'../rel-schedule-alert/',{qaLot:id,qaRecord:rel}),node('br'));
  }
  return matched.size?area:'연결된 REL 없음';
 }
@@ -160,6 +160,13 @@ function stageCell(rows,stage){
   const button=node('button',sheet);
   button.type='button';button.className='npi-stage-button';
   button.setAttribute('aria-haspopup','dialog');
+  const status=NPIReliability.sheetStatus(sheetRows,plans);
+  if(status){
+   button.dataset.relStatus=status;
+   const badge=node('small',status==='done'?'Done':'On going');
+   badge.className='npi-rel-label';
+   button.append(badge);
+  }
   button.onclick=()=>showStage(sheetRows,stage);
   cell.append(button);
  }
