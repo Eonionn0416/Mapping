@@ -1,4 +1,4 @@
-import {norm,customer,stages,normalizeSheets,groupSheets,dedicatedRows} from './workflow.js?v=5';
+import {norm,customer,stages,normalizeSheets,groupSheets,deviceGroup,dedicatedRows} from './workflow.js?v=5';
 
 const $=id=>document.getElementById(id);
 const machineView=document.querySelector('main').dataset.view==='machines';
@@ -8,8 +8,8 @@ const cacheKey='npi-workflow-v2';
 const standard=['MTK','MNT','PRD','BDR','ION'];
 const api=()=>import('../../shared/qa-cloud.js?v=20261204-npi-reset');
 let sheets=[], records=[], active=customer(url.get('qaCustomer'))||'MTK', plans=[], equipment=[], busy=false, initialized=false;
-let equipmentRequest=0;
-$('query').value=url.get('qaLot')||url.get('qaDevice')||'';
+let equipmentRequest=0, activeDevice='';
+if($('query'))$('query').value=url.get('qaLot')||url.get('qaDevice')||'';
 
 function node(tag,text){
  const element=document.createElement(tag);
@@ -49,10 +49,6 @@ function detail(fields){
  return panel;
 }
 const fmt=value=>value==null?'—':Number(value).toLocaleString('ko-KR');
-function selectedRows(){
- const query=norm($('query').value);
- return records.filter(r=>r.customer===active&&(!query||norm(r.device).includes(query)||r.ids.some(id=>id.includes(query))));
-}
 function relLinks(row){
  if(!['Bump Qual/PCN','Assy Qual/PCN','Assy Pre-MP'].includes(row.stage))return '';
  const area=node('div'),matched=new Map();
@@ -173,9 +169,11 @@ function stageCell(rows,stage){
  return cell;
 }
 function renderNpi(host){
- const query=norm($('query').value);
+ const query=norm($('query').value),sheetQuery=norm($('sheetQuery').value);
  const groups=groupSheets(records.filter(row=>row.customer===active),active)
-  .filter(group=>!query||group.rows.some(row=>norm(row.device).includes(query)||norm(row.sheet).includes(query)||row.ids.some(id=>id.includes(query))));
+  .filter(group=>!query||group.rows.some(row=>norm(row.device).includes(query)||row.ids.some(id=>id.includes(query))))
+  .map(group=>({...group,rows:group.rows.filter(row=>!sheetQuery||norm(row.sheet).includes(sheetQuery))}))
+  .filter(group=>group.rows.length);
  if(!groups.length){host.append(node('p','표시할 NPI Lot이 없습니다.'));return;}
  table(host,['Device',...stages],groups.map(group=>[
   [...group.keys].sort().join(' / ')||'Device 미기재',
@@ -202,15 +200,8 @@ function expansionCell(fields){
  return [...tools].join(', ');
 }
 function renderMachines(host){
- const query=norm($('query').value);
- const originals=sheets.filter(sheet=>customer(sheet.customer)===active).flatMap(sheet=>sheet.dedicated||[])
-  .filter(r=>!query||norm(r.device).includes(query));
- host.append(node('h2','기존 지정 장비'));
- const columns=['Process','Stage','Machine/Model','Oper Code','Qual Tool'];
- if(originals.length)table(host,['Device',...columns,'Expansion Tool'],originals.map(r=>[
-  r.device,...columns.map(col=>r.fields[col]),expansionCell(r.fields)
- ]));
- else host.append(node('p','첨부된 지정 장비표가 없습니다.'));
+ const originals=sheets.filter(sheet=>customer(sheet.customer)===active).flatMap(sheet=>sheet.dedicated||[]);
+ const deviceKey=value=>deviceGroup(value,active);
  const byLot=new Map();
  for(const row of equipment){
   const id=norm(row.lot);
@@ -218,7 +209,7 @@ function renderMachines(host){
   byLot.get(id).push(row);
  }
  const candidates=new Map();
- for(const row of selectedRows()){
+ for(const row of records.filter(row=>row.customer===active)){
   if(!['Bump Qual/PCN','Assy Qual/PCN'].includes(row.stage)||!row.device)continue;
   for(const id of row.ids){
    for(const exposure of byLot.get(id)||[]){
@@ -230,9 +221,28 @@ function renderMachines(host){
    }
   }
  }
+ const evidence=[...candidates.values()];
+ const devices=[...new Set([...originals.map(row=>deviceKey(row.device)),...evidence.map(entry=>deviceKey(entry.row.device))])].filter(Boolean).sort();
+ if(!devices.includes(activeDevice))activeDevice=devices[0]||'';
+ $('devices').replaceChildren(...devices.map(device=>{
+  const button=node('button',device);
+  button.type='button';button.setAttribute('aria-pressed',String(device===activeDevice));
+  button.onclick=()=>{activeDevice=device;render();};
+  return button;
+ }));
+ $('devices').hidden=!devices.length;
+ if(!activeDevice){host.append(node('p','이 고객의 지정 장비 또는 연결된 장비 이력이 없습니다.'));return;}
+ const current=originals.filter(row=>deviceKey(row.device)===activeDevice);
+ const observed=evidence.filter(entry=>deviceKey(entry.row.device)===activeDevice);
+ host.append(node('h2','기존 지정 장비'));
+ const columns=['Process','Stage','Machine/Model','Oper Code','Qual Tool'];
+ if(current.length)table(host,['Device',...columns,'Expansion Tool'],current.map(r=>[
+  r.device,...columns.map(col=>r.fields[col]),expansionCell(r.fields)
+ ]));
+ else host.append(node('p','첨부된 지정 장비표에 이 Device가 없습니다.'));
  host.append(node('h2','Qual / PCN Lot에서 확인한 장비'));
- if(!candidates.size)host.append(node('p','같은 고객의 Lot·Wafer Run으로 연결된 장비 이력이 없습니다.'));
- else table(host,['Device','공정 코드','장비 #','근거 Lot','NPI Sheet'],Array.from(candidates.values(),entry=>[
+ if(!observed.length)host.append(node('p','이 Device의 Lot·Wafer Run으로 연결된 장비 이력이 없습니다.'));
+ else table(host,['Device','공정 코드','장비 #','근거 Lot','NPI Sheet'],observed.map(entry=>[
   entry.row.device,entry.process,entry.machine,[...entry.lots].join(', '),entry.row.sheet
  ]));
 }
@@ -242,7 +252,7 @@ function render(){
  $('customers').replaceChildren(...customers.map(code=>{
   const button=node('button',code);
   button.type='button';button.setAttribute('aria-pressed',String(code===active));
-  button.onclick=()=>{active=code;equipment=[];render();if(machineView)loadEquipment();};
+  button.onclick=()=>{active=code;activeDevice='';equipment=[];render();if(machineView)loadEquipment();};
   return button;
  }));
  const host=$('results');host.replaceChildren();
@@ -326,12 +336,7 @@ async function ingestFiles(files){
   $('status').textContent=files.length+'개 파일 반영 완료';
  }finally{busy=false;}
 }
-$('file').disabled=true;
-$('file').onchange=async event=>{
- try{await ingestFiles([...event.target.files]);}catch(error){$('status').textContent='가져오기 실패 · '+error.message;}
- finally{event.target.value='';}
-};
-$('query').oninput=render;
+for(const id of ['query','sheetQuery'])if($(id))$(id).oninput=render;
 QAAutoMail.start('npi',()=>initialized&&!busy,file=>ingestFiles([file]));
 try{
  const cached=await QAReportCache.read(cacheKey);
@@ -360,4 +365,4 @@ try{
   }
  }
 }catch(error){$('status').textContent='조회 실패 · '+error.message;}
-finally{initialized=true;$('file').disabled=false;if(machineView)loadEquipment();}
+finally{initialized=true;if(machineView)loadEquipment();}

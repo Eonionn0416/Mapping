@@ -31,3 +31,7 @@
 .npi-stage-button[data-rel-status=ongoing]{background:#fff3be;border-color:#dfba49;color:#694b00}
 .npi-stage-button[data-rel-status=done]{background:#dff4e6;border-color:#83bd94;color:#17542d}
 .npi-rel-label{display:inline-block;margin-left:8px;font-size:.74em;font-weight:700}
+.npi-device-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.npi-device-tabs[hidden]{display:none}
+.npi-device-tabs button{border:1px solid #bfd5e9;border-radius:6px;padding:7px 12px;background:#f3f8fd;color:#234e73;cursor:pointer}
+.npi-device-tabs button[aria-pressed=true]{background:#146bbb;border-color:#146bbb;color:white;font-weight:700}
