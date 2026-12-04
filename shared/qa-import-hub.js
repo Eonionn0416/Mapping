@@ -22,15 +22,14 @@
  const status = document.createElement('span');
  status.setAttribute('role','status');
  status.textContent = '로컬 연결 대기';
- const details = document.createElement('details');
- details.style.flexBasis = '100%';
- details.open = true;
- details.innerHTML = '<summary>시스템별 가져오기 상태</summary><ul class="qa-import-status-list"></ul>';
- box.append(heading,status,details);
+ const list = document.createElement('ul');
+ list.className = 'qa-import-status-list';
+ list.style.flexBasis = '100%';
+ list.setAttribute('aria-label','시스템별 가져오기 상태');
+ box.append(heading,status,list);
  const main = document.querySelector('main');
  const header = main.querySelector('header');
  if(header)header.after(box);else main.prepend(box);
- const list = details.querySelector('ul');
  const systems = routes.map(([name,path])=>({
   name, links:[path], paths:[path]
  })).filter(system=>!system.name.startsWith('MNT ')||system.name==='MNT Hold');
