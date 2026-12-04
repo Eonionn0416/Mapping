@@ -19,6 +19,9 @@ export function groupSheets(records,code) {
  const groups=[];
  for(const sheetRows of sheets.values()){
   const keys=new Set(sheetRows.map(row=>deviceGroup(row.device,code)).filter(Boolean));
+  // A bump workbook can show the wafer product in Device and the end device in the sheet name.
+  const sheetDevice=sheetRows[0].sheet.match(code==='MTK'?/^MT\d{4}(?=[_\s,]|$)/i:code==='BDR'?/^BT\d{2}[A-Z]\d(?=[_\s,]|$)/i:/^$/);
+  if(sheetDevice)keys.add(deviceGroup(sheetDevice[0],code));
   const overlapping=groups.filter(group=>[...keys].some(key=>group.keys.has(key)));
   const group={keys,rows:[...sheetRows]};
   for(const previous of overlapping){

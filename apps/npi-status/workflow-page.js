@@ -1,4 +1,4 @@
-import {norm,customer,stages,normalizeSheets,groupSheets,dedicatedRows} from './workflow.js?v=4';
+import {norm,customer,stages,normalizeSheets,groupSheets,dedicatedRows} from './workflow.js?v=5';
 
 const $=id=>document.getElementById(id);
 const machineView=document.querySelector('main').dataset.view==='machines';
