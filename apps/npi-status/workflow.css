@@ -39,3 +39,5 @@
 .npi-stage-button.npi-lot-hit{outline:2px solid #146bbb;outline-offset:1px}
 .npi-dialog-close{min-height:34px;padding:6px 14px;border:1px solid #b8cfe5;border-radius:7px;background:#edf5fc;color:#184a74;font:inherit;font-weight:650;cursor:pointer}
 .npi-dialog-close:hover{background:#dceeff}
+.npi-evaluation-button{display:flex;align-items:center;gap:6px}
+.npi-evaluation-customer{color:#146bbb;background:#e1effc;border-radius:4px;padding:2px 4px;font-size:.75em}

@@ -18,6 +18,7 @@ const matchesLotQuery=(row,query)=>Boolean(query)&&row.ids.some(id=>
  row.customer==='MTK'?mtkLotsMatch(id,query)||(!query.includes('-')&&id.includes(query)):id.includes(query)
 );
 const dailyKey=row=>JSON.stringify([row.customer,row.sheet]);
+const hasIdentifier=value=>Boolean(norm(value))&&!/^(?:-+|N\/?A|TBD|NONE|미부여|미정)$/.test(norm(value));
 
 function buildDailyLinks(){
  dailyBySheet=new Map();
@@ -67,10 +68,13 @@ async function loadDailyLinks(cloud){
    const ids=TrackerCore.identifiers(record);
    const code=customer(TrackerCore.cust(record.customer));
    const narrative=[record.title,record.body].join(' ').toUpperCase();
-   const explicit=ids.lots.map(norm).filter(Boolean);
-   const extracted=narrative.match(/\b[A-Z0-9]+\.\d+(?:-[1-9](?:[A-Z]\d)*[A-Z]?)?\b/g)||[];
+   const explicit=ids.lots.map(norm).filter(hasIdentifier);
+   const explicitDevices=ids.devices.filter(hasIdentifier);
+   const titleDevices=String(record.title||'').toUpperCase().match(/\b(?:MT\d{4}[A-Z0-9]*|BT\d{2}[A-Z]\d[A-Z0-9]*|M\d{2}[A-Z0-9]+|DP\d{3}[A-Z0-9]*)(?:-[A-Z0-9]+)?\b/g)||[];
+   const extracted=narrative.match(/\b[A-Z][A-Z0-9]*\d[A-Z0-9]*\.\d+(?:-[1-9](?:[A-Z]\d)*[A-Z]?)?\b/g)||[];
    const lots=[...new Set(explicit.some(lot=>lot.includes('-'))?explicit:[...explicit,...extracted])];
-   return {...record,customer:code,lots:lots.filter(lot=>!lots.some(other=>lot!==other&&other.startsWith(lot+'-'))),versionId:version.id};
+   return {...record,customer:code,devices:explicitDevices.length?explicitDevices:titleDevices,
+    lots:lots.filter(lot=>!lots.some(other=>lot!==other&&other.startsWith(lot+'-'))),versionId:version.id};
   });
  }));
  dailyRecords=loaded.flatMap(result=>result.status==='fulfilled'?result.value:[]);
@@ -255,18 +259,73 @@ function stageCell(rows,stage){
  }
  return cell;
 }
+function evaluationCell(entries){
+ const byTitle=new Map(),cell=node('div');
+ cell.className='npi-stage-buttons';
+ for(const entry of entries){
+  if(!byTitle.has(entry.title))byTitle.set(entry.title,[]);
+  byTitle.get(entry.title).push(entry);
+ }
+ for(const [title,items] of byTitle){
+  const button=node('button');
+  button.type='button';button.className='npi-stage-button npi-evaluation-button';
+  button.setAttribute('aria-haspopup','dialog');
+  const badge=node('span',active);
+  badge.className='npi-evaluation-customer';
+  button.append(badge,node('span',title));
+  button.onclick=()=>{
+   if(!stageDialog){
+    stageDialog=node('dialog');stageDialog.className='npi-stage-dialog';
+    stageDialog.setAttribute('aria-labelledby','npi-stage-dialog-title');
+    document.body.append(stageDialog);
+   }
+   const header=node('header'),heading=node('h2',title),close=node('button','닫기');
+   heading.id='npi-stage-dialog-title';
+   close.type='button';close.className='npi-dialog-close';close.onclick=()=>stageDialog.close();
+   header.append(heading,close);
+   stageDialog.replaceChildren(header,node('p','Evaluation · On going'));
+   table(stageDialog,['Device','Criteria','Current status','Progress'],items.map(entry=>[
+    entry.devices.join(' / '),entry.criteria,entry.body,entry.progress||'On going'
+   ]));
+   stageDialog.showModal();
+  };
+  cell.append(button);
+ }
+ return byTitle.size?cell:'';
+}
 function renderNpi(host){
  const query=norm($('query').value),sheetQuery=norm($('sheetQuery').value);
- const groups=groupSheets(records.filter(row=>row.customer===active),active)
-  .filter(group=>!query||group.rows.some(row=>norm(row.device).includes(query)||matchesLotQuery(row,query)))
-  .map(group=>({...group,rows:group.rows.filter(row=>!sheetQuery||norm(row.sheet).includes(sheetQuery))}))
-  .filter(group=>group.rows.length);
- if(!groups.length){host.append(node('p','표시할 NPI Lot이 없습니다.'));return;}
- table(host,['Device',...stages],groups.map(group=>[
+ const dhlQuery=norm($('dhlQuery').value).replace(/-/g,'');
+ const groups=groupSheets(records.filter(row=>row.customer===active),active);
+ const evaluations=new Map();
+ for(const entry of dailyRecords){
+  if(entry.customer!==active||entry.state!=='On going'||entry.lots.length||!entry.title)continue;
+  for(const rawDevice of entry.devices){
+   const device=deviceGroup(rawDevice,active);
+   if(!device)continue;
+   const group=groups.find(item=>item.keys.has(device))||{keys:new Set([device]),rows:[]};
+   if(!groups.includes(group))groups.push(group);
+   if(!evaluations.has(group))evaluations.set(group,new Set());
+   evaluations.get(group).add(entry);
+  }
+ }
+ const visible=groups
+  .filter(group=>!query||[...group.keys].some(key=>key.includes(query))||
+   group.rows.some(row=>norm(row.device).includes(query)||matchesLotQuery(row,query))||
+   [...(evaluations.get(group)||[])].some(entry=>entry.devices.some(device=>norm(device).includes(query))))
+  .map(group=>({...group,
+   rows:group.rows.filter(row=>(!sheetQuery||norm(row.sheet).includes(sheetQuery))&&
+    (!dhlQuery||row.tracking.some(number=>norm(number).replace(/-/g,'').includes(dhlQuery)))),
+   evaluations:dhlQuery?[]:[...(evaluations.get(group)||[])].filter(entry=>!sheetQuery||norm(entry.title).includes(sheetQuery))
+  }))
+  .filter(group=>group.rows.length||group.evaluations.length);
+ if(!visible.length){host.append(node('p','표시할 NPI 또는 Evaluation 항목이 없습니다.'));return;}
+ table(host,['Device','Evaluation',...stages],visible.map(group=>[
   [...group.keys].sort().join(' / ')||'Device 미기재',
+  evaluationCell(group.evaluations),
   ...stages.map(stage=>stageCell(group.rows.filter(row=>row.stage===stage),stage))
  ]));
- const unclassified=groups.flatMap(group=>group.rows.filter(row=>!row.stage));
+ const unclassified=visible.flatMap(group=>group.rows.filter(row=>!row.stage));
  if(unclassified.length){
   const other=node('details');
   other.append(node('summary','Stage 미분류'));
@@ -423,7 +482,7 @@ async function ingestFiles(files){
   $('status').textContent=files.length+'개 파일 반영 완료';
  }finally{busy=false;}
 }
-for(const id of ['query','sheetQuery'])if($(id))$(id).oninput=render;
+for(const id of ['query','sheetQuery','dhlQuery'])if($(id))$(id).oninput=render;
 QAAutoMail.start('npi',()=>initialized&&!busy,file=>ingestFiles([file]));
 try{
  const cached=await QAReportCache.read(cacheKey);
