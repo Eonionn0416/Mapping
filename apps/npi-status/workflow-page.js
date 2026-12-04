@@ -1,0 +1,246 @@
+import {norm,customer,stages,normalizeSheets,families,dedicatedRows} from './workflow.js?v=1';
+
+const $=id=>document.getElementById(id);
+const machineView=document.querySelector('main').dataset.view==='machines';
+const worker=new URLSearchParams(location.search).has('qaImportWorker');
+const url=new URLSearchParams(location.search);
+const cacheKey='npi-workflow-v2';
+const standard=['MTK','MNT','PRD','BDR','ION'];
+const api=()=>import('../../shared/qa-cloud.js?v=85');
+let sheets=[], records=[], active=customer(url.get('qaCustomer'))||'MTK', plans=[], equipment=[], busy=false, initialized=false;
+let equipmentRequest=0;
+$('query').value=url.get('qaLot')||url.get('qaDevice')||'';
+
+function node(tag,text){
+ const element=document.createElement(tag);
+ if(text!=null)element.textContent=text;
+ return element;
+}
+function link(text,path,params){
+ const a=node('a',text);
+ a.href=path+(params?'?'+new URLSearchParams(params):'');
+ return a;
+}
+function table(host,headers,rows){
+ const wrap=node('div');wrap.className='npi-table';
+ const grid=node('table');
+ const head=grid.createTHead().insertRow();
+ headers.forEach(value=>head.append(node('th',value)));
+ const body=grid.createTBody();
+ for(const values of rows){
+  const tr=body.insertRow();
+  for(const value of values){
+   const cell=tr.insertCell();
+   if(value instanceof Node)cell.append(value);
+   else cell.textContent=value==null||value===''?'—':String(value);
+  }
+ }
+ wrap.append(grid);host.append(wrap);
+}
+function detail(fields){
+ const panel=node('details');
+ panel.append(node('summary','원본 보기'));
+ const list=node('dl');
+ for(const [name,value] of Object.entries(fields||{})){
+  if(value===''||value==null)continue;
+  list.append(node('dt',name),node('dd',String(value)));
+ }
+ panel.append(list);
+ return panel;
+}
+const fmt=value=>value==null?'—':Number(value).toLocaleString('ko-KR');
+function selectedRows(){
+ const query=norm($('query').value);
+ return records.filter(r=>r.customer===active&&(!query||norm(r.device).includes(query)||r.ids.some(id=>id.includes(query))));
+}
+function relLinks(row){
+ if(!['Bump Qual/PCN','Assy Qual/PCN','Assy Pre-MP'].includes(row.stage))return '';
+ const area=node('div'),matched=new Map();
+ for(const id of row.ids){
+  const result=NPIReliability.resolve(id,row.customer,plans);
+  for(const rel of result.relNos)matched.set(rel,{id,status:result.status});
+ }
+ for(const [rel,{id,status}] of matched){
+  area.append(link(rel+' · '+status,'../rel-schedule-alert/',{qaLot:id,qaRecord:rel}),node('br'));
+ }
+ return matched.size?area:'연결된 REL 없음';
+}
+function shipment(row){
+ if(!row.tracking.length)return '';
+ const site=row.process==='Bump'?'Chip Probe Site':row.process==='Assy'?'FT Site':'목적지 미분류';
+ const container=node('div',site+' · ');
+ for(const tracking of row.tracking){
+  const a=node('a',tracking);
+  a.href='https://www.dhl.com/global-en/home/tracking.html?tracking-id='+encodeURIComponent(tracking);
+  a.target='_blank';a.rel='noopener';
+  container.append(a,document.createTextNode(' '));
+ }
+ return container;
+}
+function stageSummary(rows){
+ const unique=new Map();
+ for(const row of rows)unique.set(norm(row.lot)+'|'+row.unit,row);
+ const counts=new Map();
+ for(const row of unique.values())if(row.qty!=null)counts.set(row.unit,(counts.get(row.unit)||0)+row.qty);
+ return unique.size?unique.size+' Lot · In '+([...counts].map(([unit,qty])=>fmt(qty)+' '+unit).join(' / ')||'—'):'—';
+}
+function renderNpi(host){
+ const rows=selectedRows().sort((a,b)=>a.device.localeCompare(b.device)||a.sheet.localeCompare(b.sheet));
+ if(!rows.length){host.append(node('p','표시할 NPI Lot이 없습니다.'));return;}
+ host.append(node('h2','Device별 Stage'));
+ const grouped=new Map(), connected=families(rows);
+ for(const group of connected){
+  const id=norm(group.device);
+  if(!grouped.has(id))grouped.set(id,{device:group.device,rows:[],families:0});
+  const summary=grouped.get(id);
+  summary.rows.push(...group.rows);summary.families++;
+ }
+ table(host,['Device','연결 Lot 그룹',...stages],Array.from(grouped.values(),group=>[
+  group.device,group.families,...stages.map(stage=>stageSummary(group.rows.filter(r=>r.stage===stage)))
+ ]));
+ const byRecord=new Map(connected.flatMap(group=>group.rows.map(row=>[row,group])));
+ host.append(node('h2','Sheet 및 Lot 상세'));
+ table(host,['Sheet 이름','Device','Purpose','Process','Stage','Lot','연결 Lot / Wafer Run','In Qty','배송','REL','원본'],rows.map(r=>[
+  r.sheet,r.device,r.purpose,r.process,r.stage||r.stageText,r.lot,
+  [...byRecord.get(r).ids].filter(id=>id!==norm(r.lot)).join(', '),
+  r.qty==null?'':fmt(r.qty)+' '+r.unit,shipment(r),relLinks(r),detail(r.fields)
+ ]));
+}
+function renderMachines(host){
+ const query=norm($('query').value);
+ const originals=sheets.filter(sheet=>customer(sheet.customer)===active).flatMap(sheet=>sheet.dedicated||[])
+  .filter(r=>!query||norm(r.device).includes(query));
+ host.append(node('h2','기존 지정 장비'));
+ const columns=[...new Set(originals.flatMap(r=>Object.keys(r.fields)))];
+ if(originals.length)table(host,['Device',...columns],originals.map(r=>[r.device,...columns.map(col=>r.fields[col])]));
+ else host.append(node('p','첨부된 지정 장비표가 없습니다.'));
+ const byLot=new Map();
+ for(const row of equipment){
+  const id=norm(row.lot);
+  if(!byLot.has(id))byLot.set(id,[]);
+  byLot.get(id).push(row);
+ }
+ const candidates=new Map();
+ for(const row of selectedRows()){
+  if(!['Bump Qual/PCN','Assy Qual/PCN'].includes(row.stage)||!row.device)continue;
+  for(const id of row.ids){
+   for(const exposure of byLot.get(id)||[]){
+    for(const machine of exposure.machines||[]){
+     const key=JSON.stringify([norm(row.device),exposure.process,machine]);
+     if(!candidates.has(key))candidates.set(key,{row,process:exposure.process,machine,lots:new Set()});
+     candidates.get(key).lots.add(exposure.lot);
+    }
+   }
+  }
+ }
+ host.append(node('h2','Qual / PCN Lot에서 확인한 장비'));
+ if(!candidates.size)host.append(node('p','같은 고객의 Lot·Wafer Run으로 연결된 장비 이력이 없습니다.'));
+ else table(host,['Device','공정 코드','장비 #','근거 Lot','NPI Sheet'],Array.from(candidates.values(),entry=>[
+  entry.row.device,entry.process,entry.machine,[...entry.lots].join(', '),entry.row.sheet
+ ]));
+}
+function render(){
+ if(worker)return;
+ const customers=[...new Set([...standard,...sheets.map(s=>customer(s.customer)).filter(Boolean)])];
+ $('customers').replaceChildren(...customers.map(code=>{
+  const button=node('button',code);
+  button.type='button';button.setAttribute('aria-pressed',String(code===active));
+  button.onclick=()=>{active=code;equipment=[];render();if(machineView)loadEquipment();};
+  return button;
+ }));
+ const host=$('results');host.replaceChildren();
+ if(machineView)renderMachines(host);else renderNpi(host);
+}
+async function loadEquipment(){
+ const request=++equipmentRequest, code=active;
+ $('status').textContent=code+' 장비 이력 조회 중…';
+ try{
+  const store=await import('../../shared/equipment-store.js?v=20261203-customer-query');
+  const result=await store.loadCustomer(code,true);
+  if(request!==equipmentRequest)return;
+  equipment=result.records;
+  $('status').textContent=result.error||code+' 장비 이력 조회 완료';
+  render();
+ }catch(error){if(request===equipmentRequest)$('status').textContent=error.message;}
+}
+function merge(...sets){
+ const map=new Map();
+ for(const sheet of sets.flat()){
+  const id=JSON.stringify([customer(sheet.customer),sheet.purpose]);
+  map.set(id,sheet);
+ }
+ return [...map.values()];
+}
+function currentRecords(){
+ records=normalizeSheets(sheets.map(sheet=>!sheet.layoutVersion&&sheet.rows?.length
+  ? {...sheet,records:NpiCore.parse(sheet.rows,sheet.purpose,sheet.customer).records}
+  : sheet));
+}
+async function ingestFiles(files){
+ if(busy)throw Error('NPI 저장 중입니다.');
+ busy=true;
+ try{
+  const imported=[];
+  for(const file of files){
+   const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});
+   const dedicated=dedicatedRows(wb,XLSX);
+   if(dedicated.length){
+    const code=/^(MNT|MTK|PRD|AST|ION|BDR)\b/i.exec(file.name)?.[1]||'MTK';
+    imported.push({customer:customer(code),purpose:'Dedicated Machine List',records:[],dedicated,file:file.name});
+    continue;
+   }
+   if(machineView)throw Error('Process / Oper Code / Qual Tool 열이 있는 지정 장비표를 첨부하세요.');
+   const matrices=wb.SheetNames.map(name=>XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:null}));
+   const code=customer(/^(MNT|MTK|PRD|AST|ION|BDR)\s+NPI\b/i.exec(file.name)?.[1]||NpiCore.inferCustomer(matrices,file.name).code);
+   if(!code)throw Error(file.name+'의 고객을 판별할 수 없습니다.');
+   const parsed=wb.SheetNames.map((name,i)=>({...NpiCore.parse(matrices[i],name,code),file:file.name,layoutVersion:2}));
+   if(!parsed.some(sheet=>sheet.records.length))throw Error(file.name+'에 Lot 표가 없습니다.');
+   imported.push(...parsed);
+  }
+  const save=async()=>{
+   const cloud=await api();
+   const latest=await cloud.loadNPI();
+   const next=merge(sheets,latest,imported);
+   await cloud.saveNPI(next);
+   sheets=next;
+   await QAReportCache.write(cacheKey,next).catch(console.warn);
+  };
+  if(navigator.locks)await navigator.locks.request('npi-workflow-save',save);else await save();
+  if(!worker){active=customer(imported[0].customer);currentRecords();render();if(machineView)loadEquipment();}
+  $('status').textContent=files.length+'개 파일 반영 완료';
+ }finally{busy=false;}
+}
+$('file').disabled=true;
+$('file').onchange=async event=>{
+ try{await ingestFiles([...event.target.files]);}catch(error){$('status').textContent='가져오기 실패 · '+error.message;}
+ finally{event.target.value='';}
+};
+$('query').oninput=render;
+QAAutoMail.start('npi',()=>initialized&&!busy,file=>ingestFiles([file]));
+try{
+ const cached=await QAReportCache.read(cacheKey);
+ let legacy=[];
+ try{legacy=JSON.parse(localStorage.getItem('qa-npi-sheets-v1')||'[]');}catch{}
+ sheets=merge(legacy,cached||[]);
+ if(!worker){
+  currentRecords();render();
+  const cloud=await api();
+  sheets=merge(sheets,await cloud.loadNPI());
+  currentRecords();render();
+  $('status').textContent='NPI 이력 조회 완료';
+  if(!machineView){
+   const [rel,overrides]=await Promise.all([
+    cloud.rows('relScheduleRaw'),
+    cloud.rows('relScheduleStatus').catch(()=>[])
+   ]);
+   const items=new Map(overrides.filter(row=>row.kind==='item').map(row=>[row.dedupeKey||row.id,row.manualDone]));
+   const resolved=rel.map(row=>items.has(row.dedupeKey)?{...row,manualDone:items.get(row.dedupeKey)}:row);
+   for(const report of overrides.filter(row=>row.kind==='report'&&NPIReliability.isFinal(row.label))){
+    const base=rel.find(row=>row.sourceFileName===report.fileName&&row.sheetName===report.sheetName);
+    if(base)resolved.push({...base,relItem:report.label,status:report.approval,manualDone:undefined});
+   }
+   plans=NPIReliability.index(resolved);render();
+  }
+ }
+}catch(error){$('status').textContent='조회 실패 · '+error.message;}
+finally{initialized=true;$('file').disabled=false;if(machineView)loadEquipment();}

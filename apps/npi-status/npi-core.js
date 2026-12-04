@@ -1,11 +1,11 @@
 (function(root){
  const text=v=>v==null?'':String(v).replace(/\u00a0/g,' ').trim(),key=v=>text(v).toLowerCase().replace(/[^a-z0-9가-힣一-龥]/g,'');
- const priorities=['lotid','lotno','lot','montagelot','efinixlot','customerlotno','actuallassy lot'.replace(/ /g,''),'actualassylot','waferlotid','waferlot'];
- const qtyKeys=['qty','quantity','qty1','수량1','chipqty','totalicqty','進量'];
+ const priorities=['lotid','lotno','scklotno','lot','custlotnumber','customerlot','montagelot','efinixlot','customerlotno','actuallassy lot'.replace(/ /g,''),'actualassylot','waferlotid','waferlot'];
+ const qtyKeys=['qty','quantity','qty1','수량1','chipqty','totalicqty','進量','inputqty','inqty','dieqty','waferqty','wfrqty'];
  function parse(rows,purpose,customer){
   const headers=[];rows.forEach((r,i)=>{const k=r.map(key),cols=k.map((x,c)=>({x,c})).filter(v=>priorities.includes(v.x));if(cols.length){cols.sort((a,b)=>priorities.indexOf(a.x)-priorities.indexOf(b.x));headers.push({i,r,k,col:cols[0].c});}});
   const records=[],warnings=[];if(!headers.length)warnings.push(purpose+': No recognized lot table; source sheet is retained for review.');
-  for(let hi=0;hi<headers.length;hi++){const h=headers[hi],end=headers[hi+1]?.i??rows.length;let current=null;const find=aliases=>h.k.findIndex(v=>aliases.includes(v));let dc=find(['custdevice','device','deviceno','devicerev','product','productno','chipproductno','assyproductno','測試型號']);if(h.k.filter(x=>x==='device').length>1)dc=h.k.lastIndexOf('device');const qc=find(qtyKeys),sc=find(['status','lotstatus','reltest현황']),pc=find(['pkg','package','packagetype']),lc=find(['lead','leadcount']);
+  for(let hi=0;hi<headers.length;hi++){const h=headers[hi],end=headers[hi+1]?.i??rows.length;let current=null;const find=aliases=>h.k.findIndex(v=>aliases.includes(v));let dc=find(['custdevice','customerdevice','ctmdevicename','device','deviceno','devicerev','product','productno','chipproductno','assyproductno','測試型號']);if(h.k.filter(x=>x==='device').length>1)dc=h.k.lastIndexOf('device');const qc=find(qtyKeys),sc=find(['status','lotstatus','reltest현황']),pc=find(['pkg','package','packagetype']),lc=find(['lead','leadcount']);
    for(let i=h.i+1;i<end;i++){const r=rows[i],raw=text(r[h.col]),lot=raw.toUpperCase().replace(/\s+/g,' ');if(!raw){if(current&&r.filter(v=>text(v)).length===1)current.notes.push(r.map(text).filter(Boolean).join(' '));continue;}
     if(!/^[A-Z0-9][A-Z0-9._/\- ]*$/.test(lot)||lot.length>80||(!/[0-9]/.test(lot)&&!(dc>=0&&/[0-9]/.test(text(r[dc]))&&qc>=0&&text(r[qc])!==''&&Number.isFinite(Number(text(r[qc]).replace(/,/g,''))))))continue;
     const fields={},seen={};r.forEach((v,c)=>{if(!text(v))return;let label=text(h.r[c])||'Column '+(c+1);seen[label]=(seen[label]||0)+1;if(seen[label]>1)label+=' ('+seen[label]+')';fields[label]=v;});

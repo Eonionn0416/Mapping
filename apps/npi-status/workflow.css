@@ -1,0 +1,14 @@
+.npi-page{max-width:1680px;margin:auto;padding:22px;color:#17334d}
+.npi-toolbar{display:flex;align-items:end;flex-wrap:wrap;gap:16px;margin:16px 0}
+.npi-toolbar label{display:grid;gap:5px;font-size:.85rem}
+.npi-upload{padding:9px 12px;border:1px solid #c7daec;border-radius:7px;background:#fff}
+.npi-toolbar input[type=search]{padding:8px;border:1px solid #c7daec;border-radius:6px}
+#customers{display:flex;flex-wrap:wrap;border-bottom:1px solid #c7daec;gap:4px}
+#customers button{padding:11px 16px;border:0;background:transparent;color:#375b7c;cursor:pointer}
+#customers [aria-pressed=true]{background:#146bbb;color:#fff;font-weight:700}
+.npi-table{margin:12px 0 24px;overflow:auto;max-height:600px;border:1px solid #d0deec;border-radius:8px;background:white}
+.npi-table table{width:100%;border-collapse:collapse;font-size:.83rem}
+.npi-table th,.npi-table td{text-align:left;padding:9px 12px;vertical-align:top;border-bottom:1px solid #e1ebf4}
+.npi-table th{position:sticky;top:0;background:#eaf2f9;z-index:1}
+.npi-table td{min-width:60px}
+.npi-stage{white-space:nowrap}
