@@ -84,26 +84,41 @@ function stageSummary(rows){
  for(const row of unique.values())if(row.qty!=null)counts.set(row.unit,(counts.get(row.unit)||0)+row.qty);
  return unique.size?unique.size+' Lot · In '+([...counts].map(([unit,qty])=>fmt(qty)+' '+unit).join(' / ')||'—'):'—';
 }
-function stageCell(rows){
- if(!rows.length)return '';
- const cell=node('div');
- cell.className='npi-stage-cell';
- cell.append(node('strong',stageSummary(rows)));
- for(const row of rows){
-  const entry=node('div');
-  entry.className='npi-stage-entry';
-  entry.title=row.sheet;
-  entry.append(
-   node('strong',row.device||'Device 미기재'),
-   node('div',[row.lot,...row.ids.filter(id=>id!==norm(row.lot))].filter(Boolean).join(' / ')),
-   node('div','Qty '+(row.qty==null?'—':fmt(row.qty)+' '+row.unit))
-  );
-  const shipping=shipment(row),rel=relLinks(row);
-  if(shipping)entry.append(shipping);
-  if(rel)entry.append(rel instanceof Node?rel:node('small',rel));
-  cell.append(entry);
+function stageIdentifiers(row){
+ const markings=Object.entries(row.fields||{}).filter(([name])=>/marking/i.test(name)).map(([,value])=>String(value));
+ return [...new Set([...row.ids.filter(id=>id!==norm(row.lot)),...markings])].join(' / ');
+}
+let stageDialog;
+function showStage(rows,stage){
+ if(!stageDialog){
+  stageDialog=node('dialog');
+  stageDialog.className='npi-stage-dialog';
+  stageDialog.setAttribute('aria-labelledby','npi-stage-dialog-title');
+  document.body.append(stageDialog);
  }
- return cell;
+ const header=node('header');
+ const title=node('h2',stage);
+ title.id='npi-stage-dialog-title';
+ const close=node('button','닫기');
+ close.type='button';
+ close.onclick=()=>stageDialog.close();
+ header.append(title,close);
+ stageDialog.replaceChildren(header,node('p',stageSummary(rows)));
+ table(stageDialog,['Sheet name','Device','Lot','Wafer Run / Marking','Qty','DHL / 배송','REL','원본'],rows.map(row=>[
+  row.sheet,row.device,row.lot,stageIdentifiers(row),
+  row.qty==null?'':fmt(row.qty)+' '+row.unit,shipment(row),relLinks(row),detail(row.fields)
+ ]));
+ stageDialog.showModal();
+}
+function stageCell(rows,stage){
+ if(!rows.length)return '';
+ const button=node('button',stageSummary(rows));
+ button.type='button';
+ button.className='npi-stage-button';
+ button.setAttribute('aria-haspopup','dialog');
+ button.setAttribute('aria-label',stage+' 상세 · '+button.textContent);
+ button.onclick=()=>showStage(rows,stage);
+ return button;
 }
 function renderNpi(host){
  const query=norm($('query').value);
@@ -121,7 +136,7 @@ function renderNpi(host){
   const names=node('div');
   names.className='npi-sheet-names';
   for(const sheet of new Set(group.map(row=>row.sheet)))names.append(node('div',sheet));
-  return [names,...stages.map(stage=>stageCell(group.filter(row=>row.stage===stage)))];
+  return [names,...stages.map(stage=>stageCell(group.filter(row=>row.stage===stage),stage))];
  }));
  const unclassified=rows.flat().filter(row=>!row.stage);
  if(unclassified.length){

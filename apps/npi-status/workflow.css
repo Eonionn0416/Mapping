@@ -13,8 +13,13 @@
 .npi-table td{min-width:60px}
 .npi-stage{white-space:nowrap}
 
-.npi-stage-cell{min-width:135px}
-.npi-stage-entry{display:grid;gap:3px;margin-top:7px;padding-top:7px;border-top:1px solid #e1ebf4;overflow-wrap:anywhere}
+.npi-stage-button{padding:7px 10px;border:1px solid #bbd4ec;border-radius:6px;background:#edf5fc;color:#154b76;font:inherit;font-weight:600;cursor:pointer}
+.npi-stage-button:hover,.npi-stage-button:focus-visible{background:#dbeeff}
+.npi-stage-dialog{box-sizing:border-box;width:min(1200px,94vw);max-height:88vh;padding:18px 22px;border:1px solid #bed3e7;border-radius:12px;color:#17334d}
+.npi-stage-dialog::backdrop{background:#122b494f}
+.npi-stage-dialog header{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.npi-stage-dialog h2{margin:0}
+.npi-stage-dialog .npi-table{max-height:65vh;margin-bottom:0}
 .npi-sheet-names{min-width:145px}
 .npi-sheet-names>div+div{margin-top:5px}
 .npi-expansion-check{margin-left:12px;color:#506c85;font-size:.8em}
