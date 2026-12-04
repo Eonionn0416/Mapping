@@ -7,7 +7,6 @@ const url=new URLSearchParams(location.search);
 const cacheKey='npi-workflow-v2';
 const standard=['MTK','MNT','PRD','BDR','ION'];
 const api=()=>import('../../shared/qa-cloud.js?v=20261204-npi-reset');
-const pausedKey='qa-npi-import-paused';
 let sheets=[], records=[], active=customer(url.get('qaCustomer'))||'MTK', plans=[], equipment=[], busy=false, initialized=false;
 let equipmentRequest=0;
 $('query').value=url.get('qaLot')||url.get('qaDevice')||'';
@@ -255,7 +254,6 @@ async function ingestFiles(files){
    imported.push(...parsed);
   }
   const save=async()=>{
-   if(worker&&localStorage.getItem(pausedKey)==='1')throw Error('NPI 자동 가져오기가 일시 중지되었습니다.');
    const cloud=await api();
    const latest=await cloud.loadNPI();
    const next=merge(latest,imported);
@@ -265,7 +263,6 @@ async function ingestFiles(files){
   };
   if(navigator.locks)await navigator.locks.request('npi-workflow-save',save);else await save();
   if(!worker){
-   if(imported.some(sheet=>!sheet.dedicated))localStorage.removeItem(pausedKey);
    active=customer(imported[0].customer);currentRecords();render();if(machineView)loadEquipment();
   }
   $('status').textContent=files.length+'개 파일 반영 완료';
@@ -277,33 +274,7 @@ $('file').onchange=async event=>{
  finally{event.target.value='';}
 };
 $('query').oninput=render;
-if($('resetNpi'))$('resetNpi').onclick=async()=>{
- if(busy||!confirm('모든 고객의 NPI 이력을 이 브라우저와 Firestore에서 삭제할까요? 기존 지정 장비표는 유지됩니다. 삭제 후 새 NPI Excel을 첨부할 때까지 이 브라우저의 NPI 자동 가져오기가 일시 중지됩니다.'))return;
- busy=true;$('resetNpi').disabled=true;$('file').disabled=true;
- $('status').textContent='NPI 이력 초기화 중…';
- const reset=async()=>{
-  const cloud=await api();
-  const versions=await cloud.rows('npiVersions');
-  const latest=await cloud.loadNPI();
-  const dedicated=latest.filter(sheet=>sheet.dedicated?.length);
-  const keep=await cloud.saveNPI(dedicated);
-  localStorage.setItem(pausedKey,'1');
-  localStorage.removeItem('qa-npi-sheets-v1');
-  sheets=dedicated;currentRecords();render();
-  const outcomes=await Promise.allSettled([
-   QAReportCache.write(cacheKey,dedicated),
-   cloud.deleteNPI({keep,versions})
-  ]);
-  const failure=outcomes.find(result=>result.status==='rejected');
-  if(failure)throw failure.reason;
- };
- try{
-  if(navigator.locks)await navigator.locks.request('npi-workflow-save',reset);else await reset();
-  $('status').textContent='NPI 초기화 완료 · 새 Excel을 첨부하면 자동 가져오기가 재개됩니다.';
- }catch(error){$('status').textContent='NPI 초기화 일부 또는 전체 실패 · '+error.message;}
- finally{busy=false;$('resetNpi').disabled=false;$('file').disabled=false;}
-};
-QAAutoMail.start('npi',()=>initialized&&!busy&&localStorage.getItem(pausedKey)!=='1',file=>ingestFiles([file]));
+QAAutoMail.start('npi',()=>initialized&&!busy,file=>ingestFiles([file]));
 try{
  const cached=await QAReportCache.read(cacheKey);
  let legacy=[];
@@ -331,4 +302,4 @@ try{
   }
  }
 }catch(error){$('status').textContent='조회 실패 · '+error.message;}
-finally{initialized=true;$('file').disabled=false;if($('resetNpi'))$('resetNpi').disabled=false;if(machineView)loadEquipment();}
+finally{initialized=true;$('file').disabled=false;if(machineView)loadEquipment();}

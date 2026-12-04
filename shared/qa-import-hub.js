@@ -70,8 +70,7 @@
   const complete = parts.every(part=>part.percent===100);
   const failed = parts.some(part=>part.failed);
   const updated = parts.some(part=>part.updated);
-  const paused = parts.some(part=>part.message?.startsWith('자동 가져오기 일시 중지'));
-  const resultText = paused?'자동 가져오기 일시 중지':failed?'확인 실패':updated?'보고서 반영 완료':'신규 보고서 없음';
+  const resultText = failed?'확인 실패':updated?'보고서 반영 완료':'신규 보고서 없음';
   system.bar.value = progress;
   system.description.textContent = complete
    ?parts.map(part=>part.message).filter(Boolean).join(' / ')
@@ -147,10 +146,6 @@
   try {
    for(const [name,path,groups] of routes){
     status.textContent = name+' 확인 중…';
-    if(groups.includes('npi')&&localStorage.getItem('qa-npi-import-paused')==='1'){
-     setRoute(path,100,'자동 가져오기 일시 중지 · NPI Excel 첨부 시 재개');
-     continue;
-    }
     setRoute(path,15,'신규 파일 확인 중…');
     const result = await Promise.allSettled(groups.map(group=>QAAutoMail.pending(group)));
     const pending = groups.filter((_,i)=>result[i].status==='fulfilled'&&result[i].value);
