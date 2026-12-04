@@ -34,14 +34,15 @@ export function naming(sheet, record) {
  const tokens = sheet.split('_').map(s=>s.trim()).filter(Boolean);
  const processIndex = tokens.findIndex(processOf);
  const stageText = processIndex>=0 ? tokens.slice(processIndex+1).join(' ') : tokens.at(-1)||'';
+ const preMp = /^(?:PRE[ -]?MP(?:\d+)?|MP)$/i.test(stageText);
  const prefix = processIndex>=0 ? tokens.slice(0,processIndex) : tokens.slice(0,-1);
  const namedDevice = prefix.length>1 ? prefix.shift() : prefix.length===1&&norm(record.device).startsWith(norm(prefix[0])) ? prefix.shift() : '';
  const process = processIndex>=0 ? processOf(tokens[processIndex]) :
-  processOf(find(record.fields,['PROCESS','공정'])||'') || (/^PRE[ -]?MP/i.test(stageText)?'Assy':'');
+  processOf(find(record.fields,['PROCESS','공정'])||'') || (preMp?'Assy':'');
  const qualified = /\b(?:QUAL(?:IFICATION)?|PCN)\b/i.test(stageText);
- const pilot = /^(?:CZ|ER|CPI)(?:\b|\d)/i.test(stageText);
+ const pilot = /^(?:CZ|ER|CPI|PC[ -]+DOE)(?:\b|\d)/i.test(stageText);
  const stage = process && qualified ? process+' Qual/PCN' : process && pilot ? process+' CZ/ER/CPI' :
-  process==='Assy'&&/^PRE[ -]?MP/i.test(stageText)?'Assy Pre-MP':'';
+  process==='Assy'&&preMp?'Assy Pre-MP':'';
  return {device:String(record.device||namedDevice).trim(),purpose:prefix.join('_')||'',process,stage,stageText};
 }
 const split = value => String(value??'').split(/[,;\n]+/).map(norm).filter(v=>v&&v!=='-'&&v!=='N/A');
