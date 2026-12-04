@@ -134,19 +134,16 @@ function renderNpi(host){
  }
 }
 function expansionCell(fields){
- const cell=node('div');
  const entries=Object.entries(fields);
  const qualIndex=entries.findIndex(([name])=>name==='Qual Tool');
+ if(qualIndex<0)return '';
+ const tools=new Set();
  for(const [name,value] of entries.slice(qualIndex+1)){
-  const text=String(value??'').trim();
-  if(!text||text==='-')continue;
-  const line=node('div',text);
-  line.title=name;
-  if(/^Checklist/i.test(name))line.className='npi-expansion-check';
-  else line.prepend(node('small',name+' · '));
-  cell.append(line);
+  if(/^Checklist/i.test(name))continue;
+  const text=String(value??'').toUpperCase().replace(/\b\d{2,4}[./-]\d{1,2}[./-]\d{1,2}\b/g,' ');
+  for(const tool of text.match(/\b(?:[A-Z]+\/[A-Z]+|[A-Z]{2,})\d{2,}[A-Z]?\b/g)||[])tools.add(tool);
  }
- return cell.children.length?cell:'';
+ return [...tools].join(', ');
 }
 function renderMachines(host){
  const query=norm($('query').value);
