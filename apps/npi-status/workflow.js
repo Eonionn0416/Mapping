@@ -73,15 +73,16 @@ export function families(records) {
 export function dedicatedRows(workbook,XLSX) {
  return workbook.SheetNames.flatMap(device=>{
   const rows=XLSX.utils.sheet_to_json(workbook.Sheets[device],{header:1,defval:'',raw:false});
-  const header=rows.findIndex(r=>r.some(v=>key(v)==='QUALTOOL')&&r.some(v=>key(v)==='OPERCODE'));
-  if(header<0)return [];
-  const columns=rows[header].map((value,index)=>{
-   const label=String(value||'').trim();
-   return label&&rows[header].indexOf(value)!==index?label+' ('+(index+1)+')':label;
+  const headers=rows.flatMap((r,i)=>r.some(v=>key(v)==='QUALTOOL')&&r.some(v=>key(v)==='OPERCODE')?[i]:[]);
+  return headers.flatMap((header,section)=>{
+   const columns=rows[header].map((value,index)=>{
+    const label=String(value||'').trim();
+    return label&&rows[header].indexOf(value)!==index?label+' ('+(index+1)+')':label;
+   });
+   const operation=columns.findIndex(v=>key(v)==='OPERCODE');
+   return rows.slice(header+1,headers[section+1]??rows.length).filter(r=>r[operation]!==''&&r[operation]!=null).map(r=>({
+    device,fields:Object.fromEntries(columns.flatMap((label,i)=>label?[[label,r[i]??'']]:[]))
+   }));
   });
-  const operation=columns.findIndex(v=>key(v)==='OPERCODE');
-  return rows.slice(header+1).filter(r=>r[operation]!==''&&r[operation]!=null).map(r=>({
-   device,fields:Object.fromEntries(columns.flatMap((label,i)=>label?[[label,r[i]??'']]:[]))
-  }));
  });
 }
