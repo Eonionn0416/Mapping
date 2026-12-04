@@ -69,7 +69,13 @@ await run('REL (local)',async()=>{const rr=store('relScheduleAlert.rows');return
 await run('PCN (local)',async()=>store('relScheduleAlert.pcnHistory').map(pcnRow));
 let trackerVersions=[];await run('Daily Tracker (local)',async()=>{trackerVersions=await localDB('QADailyTracker','versions');if(!trackerVersions.length&&localStorage.getItem('daily-tracker-seed-disabled-v1')!=='true'){await import('../apps/daily-tracker/initial-data.js?v=35');if(globalThis.DailyTrackerInitial)trackerVersions=[globalThis.DailyTrackerInitial];}return trackerRows(trackerVersions);});
 if(cloud){
- if(!store('qa-npi-sheets-v1').length)await run('NPI Status (Firestore)',async()=>(await cloud.loadNPI()).flatMap((g,i)=>(g.records||[]).map((r,j)=>row('NPI Status',i+'|'+j,{customer:g.customer,devices:r.device,lots:r.lot,status:r.status,summary:g.purpose,raw:r}))));
+ await run('NPI Status (Firestore)',async()=>{
+  const sheets=await cloud.loadNPI();
+  for(let i=all.length-1;i>=0;i--)if(all[i].source==='NPI Status')all.splice(i,1);
+  return sheets.flatMap((g,i)=>(g.records||[]).map((r,j)=>row('NPI Status',i+'|'+j,{
+   customer:g.customer,devices:r.device,lots:r.lot,status:r.status,summary:g.purpose,raw:r
+  })));
+ });
  await run('FA History (Firestore)',async()=>{const service=await import('./fa-service.js?v=43');const result=await service.load();if(result.failed)throw Error(result.failed+'개 FA Revision 조회 실패');for(let i=all.length-1;i>=0;i--)if(all[i].source==='FA History')all.splice(i,1);return FAStore.latest().map(faRow);});
  for(const [name,col]of [['MTK Assy','yieldSummaryTapRaw'],['MTK OS','osComparisonRaw'],['MTK Bin','binInformationRaw']])await run(name,async()=>(await cloud.rows(col)).map(r=>row(name,r.id,{customer:'MTK',devices:[r.device,r.lead,r.leadId],lots:[r.sckInputLotNo,r.lotId,r.mtkMoLot,r.ftLotNo,r.batchNo1,r.batchNo2,r.batchNo3],date:r.sod||r.inputDate||r.reportMonth,summary:`In ${r.inQty??r.osInQty??''} / Out ${r.outQty??r.osOutQty??''}`,raw:r})));
  await run('MNT VM',async()=>(await cloud.rows('mntVMYieldRecords')).map(r=>row('MNT VM',r.id,{
