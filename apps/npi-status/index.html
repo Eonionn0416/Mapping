@@ -1,8 +1,15 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NPI Status</title><link rel="stylesheet" href="../../shared/common.css"><link rel="stylesheet" href="../../shared/qa-navigation.css?v=20261203"><link rel="stylesheet" href="../npi-status/workflow.css?v=14"></head>
+<title>NPI Status</title><link rel="stylesheet" href="../../shared/common.css"><link rel="stylesheet" href="../../shared/qa-navigation.css?v=20261203"><link rel="stylesheet" href="../npi-status/workflow.css?v=15"></head>
 <body><main class="npi-page" data-view="npi">
-<a class="qa-home-button" href="../../index.html">← QA Page</a><h1>NPI Status</h1>
+<a class="qa-home-button" href="../../index.html">← QA Page</a>
+<header class="npi-heading"><h1>NPI Status</h1>
+<ul class="npi-legend" aria-label="상태 색상 범례">
+<li><span class="npi-swatch rel-ongoing" aria-hidden="true"></span>REL 진행 중</li>
+<li><span class="npi-swatch rel-done" aria-hidden="true"></span>REL 완료</li>
+<li><span class="npi-swatch daily-linked" aria-hidden="true"></span>Daily Tracker 연결 / Evaluation 진행 중</li>
+<li><span class="npi-swatch lot-hit" aria-hidden="true"></span>Lot 검색 일치</li>
+</ul></header>
 <div class="npi-toolbar"><label>Device / Lot 검색<input id="query" type="search"></label>
 <label>Sheet name 검색<input id="sheetQuery" type="search"></label>
 <label>DHL 검색<input id="dhlQuery" type="search" inputmode="numeric"></label></div>
@@ -11,4 +18,4 @@
 </main><script src="../../shared/vendor/xlsx.full.min.js"></script>
 <script src="../../shared/auto-mail-client.js?v=20261204-npi-layout"></script>
 <script src="../npi-status/npi-core.js?v=20261204-workflow"></script><script src="../npi-status/reliability-status.js?v=13"></script>
-<script type="module" src="../npi-status/workflow-page.js?v=14"></script></body></html>
+<script type="module" src="../npi-status/workflow-page.js?v=15"></script></body></html>

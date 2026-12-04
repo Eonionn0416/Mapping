@@ -39,5 +39,11 @@
 .npi-stage-button.npi-lot-hit{outline:2px solid #146bbb;outline-offset:1px}
 .npi-dialog-close{min-height:34px;padding:6px 14px;border:1px solid #b8cfe5;border-radius:7px;background:#edf5fc;color:#184a74;font:inherit;font-weight:650;cursor:pointer}
 .npi-dialog-close:hover{background:#dceeff}
-.npi-evaluation-button{display:flex;align-items:center;gap:6px}
-.npi-evaluation-customer{color:#146bbb;background:#e1effc;border-radius:4px;padding:2px 4px;font-size:.75em}
+.npi-heading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px 24px}
+.npi-legend{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:7px 16px;list-style:none;padding:0;margin:0 0 6px auto;font-size:.78rem;color:#395773}
+.npi-legend li{display:flex;align-items:center;gap:6px}
+.npi-swatch{display:inline-block;width:15px;height:11px;border:1px solid #bfd4e7;border-radius:3px;background:#f4f8fc}
+.npi-swatch.rel-ongoing{background:#fff3be;border-color:#dfba49}
+.npi-swatch.rel-done{background:#dff4e6;border-color:#83bd94}
+.npi-swatch.daily-linked{border:2px solid #d57213}
+.npi-swatch.lot-hit{border:2px solid #146bbb}

@@ -267,12 +267,9 @@ function evaluationCell(entries){
   byTitle.get(entry.title).push(entry);
  }
  for(const [title,items] of byTitle){
-  const button=node('button');
-  button.type='button';button.className='npi-stage-button npi-evaluation-button';
+  const button=node('button',title);
+  button.type='button';button.className='npi-stage-button npi-daily-linked';
   button.setAttribute('aria-haspopup','dialog');
-  const badge=node('span',active);
-  badge.className='npi-evaluation-customer';
-  button.append(badge,node('span',title));
   button.onclick=()=>{
    if(!stageDialog){
     stageDialog=node('dialog');stageDialog.className='npi-stage-dialog';
