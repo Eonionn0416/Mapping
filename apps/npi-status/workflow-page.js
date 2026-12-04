@@ -84,35 +84,79 @@ function stageSummary(rows){
  for(const row of unique.values())if(row.qty!=null)counts.set(row.unit,(counts.get(row.unit)||0)+row.qty);
  return unique.size?unique.size+' Lot · In '+([...counts].map(([unit,qty])=>fmt(qty)+' '+unit).join(' / ')||'—'):'—';
 }
-function renderNpi(host){
- const rows=selectedRows().sort((a,b)=>a.device.localeCompare(b.device)||a.sheet.localeCompare(b.sheet));
- if(!rows.length){host.append(node('p','표시할 NPI Lot이 없습니다.'));return;}
- host.append(node('h2','Device별 Stage'));
- const grouped=new Map(), connected=families(rows);
- for(const group of connected){
-  const id=norm(group.device);
-  if(!grouped.has(id))grouped.set(id,{device:group.device,rows:[],families:0});
-  const summary=grouped.get(id);
-  summary.rows.push(...group.rows);summary.families++;
+function stageCell(rows){
+ if(!rows.length)return '';
+ const cell=node('div');
+ cell.className='npi-stage-cell';
+ cell.append(node('strong',stageSummary(rows)));
+ for(const row of rows){
+  const entry=node('div');
+  entry.className='npi-stage-entry';
+  entry.title=row.sheet;
+  entry.append(
+   node('strong',row.device||'Device 미기재'),
+   node('div',[row.lot,...row.ids.filter(id=>id!==norm(row.lot))].filter(Boolean).join(' / ')),
+   node('div','Qty '+(row.qty==null?'—':fmt(row.qty)+' '+row.unit))
+  );
+  const shipping=shipment(row),rel=relLinks(row);
+  if(shipping)entry.append(shipping);
+  if(rel)entry.append(rel instanceof Node?rel:node('small',rel));
+  cell.append(entry);
  }
- table(host,['Device','연결 Lot 그룹',...stages],Array.from(grouped.values(),group=>[
-  group.device,group.families,...stages.map(stage=>stageSummary(group.rows.filter(r=>r.stage===stage)))
- ]));
- const byRecord=new Map(connected.flatMap(group=>group.rows.map(row=>[row,group])));
- host.append(node('h2','Sheet 및 Lot 상세'));
- table(host,['Sheet 이름','Device','Purpose','Process','Stage','Lot','연결 Lot / Wafer Run','In Qty','배송','REL','원본'],rows.map(r=>[
-  r.sheet,r.device,r.purpose,r.process,r.stage||r.stageText,r.lot,
-  [...byRecord.get(r).ids].filter(id=>id!==norm(r.lot)).join(', '),
-  r.qty==null?'':fmt(r.qty)+' '+r.unit,shipment(r),relLinks(r),detail(r.fields)
- ]));
+ return cell;
+}
+function renderNpi(host){
+ const query=norm($('query').value);
+ const linked=families(records.filter(row=>row.customer===active));
+ const grouped=new Map();
+ for(const group of linked){
+  if(query&&!group.rows.some(row=>norm(row.device).includes(query)||row.ids.some(id=>id.includes(query))))continue;
+  const id=norm(group.device)||group.rows[0].sheet;
+  if(!grouped.has(id))grouped.set(id,[]);
+  grouped.get(id).push(...group.rows);
+ }
+ if(!grouped.size){host.append(node('p','표시할 NPI Lot이 없습니다.'));return;}
+ const rows=[...grouped.values()].sort((a,b)=>a[0].device.localeCompare(b[0].device));
+ table(host,['Sheet name',...stages],rows.map(group=>{
+  const names=node('div');
+  names.className='npi-sheet-names';
+  for(const sheet of new Set(group.map(row=>row.sheet)))names.append(node('div',sheet));
+  return [names,...stages.map(stage=>stageCell(group.filter(row=>row.stage===stage)))];
+ }));
+ const unclassified=rows.flat().filter(row=>!row.stage);
+ if(unclassified.length){
+  const other=node('details');
+  other.append(node('summary','Stage 미분류 · '+unclassified.length+'건'));
+  table(other,['Sheet name','Device','Lot / Wafer Run','Qty','DHL','원본'],unclassified.map(row=>[
+   row.sheet,row.device,row.ids.join(' / '),fmt(row.qty),shipment(row),detail(row.fields)
+  ]));
+  host.append(other);
+ }
+}
+function expansionCell(fields){
+ const cell=node('div');
+ const entries=Object.entries(fields);
+ const qualIndex=entries.findIndex(([name])=>name==='Qual Tool');
+ for(const [name,value] of entries.slice(qualIndex+1)){
+  const text=String(value??'').trim();
+  if(!text||text==='-')continue;
+  const line=node('div',text);
+  line.title=name;
+  if(/^Checklist/i.test(name))line.className='npi-expansion-check';
+  else line.prepend(node('small',name+' · '));
+  cell.append(line);
+ }
+ return cell.children.length?cell:'';
 }
 function renderMachines(host){
  const query=norm($('query').value);
  const originals=sheets.filter(sheet=>customer(sheet.customer)===active).flatMap(sheet=>sheet.dedicated||[])
   .filter(r=>!query||norm(r.device).includes(query));
  host.append(node('h2','기존 지정 장비'));
- const columns=[...new Set(originals.flatMap(r=>Object.keys(r.fields)))];
- if(originals.length)table(host,['Device',...columns],originals.map(r=>[r.device,...columns.map(col=>r.fields[col])]));
+ const columns=['Process','Stage','Machine/Model','Oper Code','Qual Tool'];
+ if(originals.length)table(host,['Device',...columns,'Expansion Tool'],originals.map(r=>[
+  r.device,...columns.map(col=>r.fields[col]),expansionCell(r.fields)
+ ]));
  else host.append(node('p','첨부된 지정 장비표가 없습니다.'));
  const byLot=new Map();
  for(const row of equipment){

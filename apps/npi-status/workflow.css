@@ -12,3 +12,9 @@
 .npi-table th{position:sticky;top:0;background:#eaf2f9;z-index:1}
 .npi-table td{min-width:60px}
 .npi-stage{white-space:nowrap}
+
+.npi-stage-cell{min-width:135px}
+.npi-stage-entry{display:grid;gap:3px;margin-top:7px;padding-top:7px;border-top:1px solid #e1ebf4;overflow-wrap:anywhere}
+.npi-sheet-names{min-width:145px}
+.npi-sheet-names>div+div{margin-top:5px}
+.npi-expansion-check{margin-left:12px;color:#506c85;font-size:.8em}
