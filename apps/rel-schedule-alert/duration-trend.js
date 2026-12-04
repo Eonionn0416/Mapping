@@ -195,6 +195,79 @@ export function durationRecommendations(groups) {
   };
 }
 
+export function representativeDurations(group, points, quantity=null) {
+  const basis=durationBasis(group.item,group.condition,group.criteria);
+  const complete=points.filter(point=>rate(point)!==null);
+  if(basis==='actual'){
+    return [{qty:null,interval:null,unit:'',hours:complete.length?Math.round(mean(complete.map(point=>rate(point)*24))):null,count:complete.length,method:'완료 이력 평균'}];
+  }
+  const typical={
+    HTST:[168,332,500],
+    TC:[200,500,300],
+    UHAST:[96]
+  }[group.item];
+  const cases=[];
+  if(typical){
+    const quantities=quantity?[quantity]:[77,231];
+    for(const qty of quantities)for(const interval of typical){
+      cases.push({qty,interval,unit:group.item==='TC'?'cycle':'hr'});
+    }
+  }else{
+    const counts=new Map();
+    for(const point of complete){
+      if(quantity&&point.qty!==quantity)continue;
+      const sample={qty:point.qty,interval:basis==='qty'?null:point.interval,unit:basis==='qty'?'':point.unit};
+      const key=JSON.stringify(sample);
+      const item=counts.get(key)||{...sample,count:0};
+      item.count++;counts.set(key,item);
+    }
+    cases.push(...[...counts.values()].sort((a,b)=>b.count-a.count||a.qty-b.qty||a.interval-b.interval).slice(0,3));
+  }
+  if(!cases.length)return [{qty:quantity,interval:null,unit:'',hours:null,count:0,method:'완료 이력 없음'}];
+  return cases.map(sample=>{
+    const exact=complete.filter(p=>p.qty===sample.qty&&(basis==='qty'||p.interval===sample.interval&&p.unit===sample.unit));
+    // Measured matches take precedence. Otherwise convert the plan's normalized duration
+    // to hours, with the scheduled chamber exposure as a minimum for these hourly stresses.
+    const peers=exact.length?exact:complete.filter(p=>basis==='qty'||p.unit===sample.unit);
+    const estimate=median(peers.map(rate));
+    const projected=estimate===null?null:estimate*24*sample.qty*(sample.interval??1);
+    const exposureFloor=typical&&sample.unit==='hr'?sample.interval:0;
+    const hours=exact.length?mean(exact.map(p=>(p.duration+(p.delay??0))*24)):
+      projected===null?null:Math.max(exposureFloor,projected);
+    return {...sample,hours:hours===null?null:Math.round(hours),count:peers.length,
+      method:exact.length?'같은 조건 평균':hours===null?'완료 이력 없음':
+        projected<exposureFloor?'지수 환산 · 시험 시간 하한':'완료 이력 중앙 지수 환산'};
+  });
+}
+
+function renderRepresentative(host, groups, pointsFor, quantity){
+  if(!host)return;
+  host.replaceChildren();
+  if(!groups.length)return;
+  const title=document.createElement('h3');
+  title.textContent='대표 조건별 소요 시간';
+  const note=document.createElement('p');
+  note.textContent='완료 이력의 Actual Duration + Delay를 시간 단위로 반올림합니다. 같은 조건의 이력이 없으면 중앙 지수로 환산합니다.';
+  const scroll=document.createElement('div');scroll.className='duration-table';
+  const table=document.createElement('table'),head=table.createTHead().insertRow(),body=table.createTBody();
+  for(const label of ['Criteria','Rel item / Condition','Qty','시험 구간','대표 소요 시간','근거','이력 수']){
+    const cell=document.createElement('th');cell.scope='col';cell.textContent=label;head.append(cell);
+  }
+  for(const group of groups)for(const sample of representativeDurations(group,pointsFor(group),quantity)){
+    const row=body.insertRow();
+    const interval=sample.interval!=null&&sample.unit?sample.interval+' '+sample.unit:'—';
+    const hours=sample.hours===null?'—':[
+      sample.hours.toLocaleString('ko-KR')+'시간',
+      sample.hours>=24?' ('+Math.floor(sample.hours/24)+'일'+(sample.hours%24?' '+sample.hours%24+'시간':'')+')':''
+    ].join('');
+    for(const value of [group.criteria,[group.item,group.condition].filter(Boolean).join(' · '),
+      sample.qty??'—',interval,hours,sample.method,sample.count]){
+      const cell=row.insertCell();cell.textContent=value;
+    }
+  }
+  scroll.append(table);host.append(title,note,scroll);
+}
+
 function chart(title, points, valueOf, unit='일') {
   const card = document.createElement('section');
   const heading = document.createElement('h3');
@@ -253,6 +326,7 @@ export function renderDurationTrend(host, groups) {
   const criteria = host.querySelector('#durationCriteria');
   const qty = host.querySelector('#durationQty');
   const output = host.querySelector('#durationCharts');
+  const representative = host.querySelector('#durationRepresentative');
   const fill = (select, options) => {
     const previous = select.value;
     select.replaceChildren(...options.map(([value,label]) => new Option(label,value)));
@@ -262,13 +336,24 @@ export function renderDurationTrend(host, groups) {
   fill(customer,[['','전체 고객'],...customers.map(c=>[c,c])]);
   const customerPoints = group => group.points.filter(p=>!customer.value||p.customer===customer.value);
   const customerGroups = () => groups.filter(g=>customerPoints(g).length);
-  const selectedGroups = () => customerGroups().filter(g=>criteriaKey(g.criteria)===criteria.value);
+  const selectedGroups = () => customerGroups()
+    .filter(g=>!criteria.value||criteriaKey(g.criteria)===criteria.value)
+    .sort((a,b)=>a.criteria.localeCompare(b.criteria)||a.item.localeCompare(b.item)||a.condition.localeCompare(b.condition));
   const draw = () => {
     output.replaceChildren();
-    for(const group of selectedGroups()){
+    const displayed=selectedGroups();
+    renderRepresentative(representative,displayed,customerPoints,qty.value?Number(qty.value):null);
+    let currentCriteria='';
+    for(const group of displayed){
       const basis=durationBasis(group.item,group.condition,group.criteria),actual=basis==='actual',perQty=basis==='qty';
       const points=customerPoints(group).filter(p=>actual||!qty.value||String(p.qty)===qty.value).sort((a,b)=>a.date.localeCompare(b.date));
       if(!points.some(p=>rate(p)!==null))continue;
+      if(currentCriteria!==group.criteria){
+        currentCriteria=group.criteria;
+        const criteriaHeading=document.createElement('h3');criteriaHeading.textContent=currentCriteria;
+        criteriaHeading.className='duration-criteria-heading';
+        output.append(criteriaHeading);
+      }
       const section=document.createElement('section');section.className='duration-item';
       const title=document.createElement('h3');
       title.textContent=[group.item,group.condition].filter(Boolean).join(' · ');
@@ -312,7 +397,7 @@ export function renderDurationTrend(host, groups) {
   };
   const filterCriteria=()=>{
     const names=new Map(customerGroups().map(g=>[criteriaKey(g.criteria),g.criteria]));
-    fill(criteria,[...names].sort((a,b)=>a[1].localeCompare(b[1])));
+    fill(criteria,[['','전체 Criteria'],...[...names].sort((a,b)=>a[1].localeCompare(b[1]))]);
     filterQty();
   };
   customer.onchange=filterCriteria;

@@ -88,6 +88,8 @@
         <label>Qty<select id="durationQty"></select></label>
       </div>
       <p>점선은 평균, 음영은 평균 ±1 표준편차입니다.</p>
+      <section id="durationRepresentative" aria-label="대표 조건별 소요 시간"></section>
+      <style>#durationRepresentative .duration-table{max-height:360px}#durationRepresentative td:nth-child(5){font-weight:700;color:#165b8f}.duration-criteria-heading{margin:24px 0 8px;padding:10px 12px;background:#eaf3fb;color:#173b5c;border-radius:6px}</style>
       <style>.duration-item{margin:20px 0;padding-top:16px;border-top:1px solid #d6e3ed}.duration-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:20px;align-items:start}.duration-pair>section{min-width:0}.duration-table{max-height:420px;overflow:auto}.duration-table table{width:100%;white-space:nowrap}.duration-table th{position:sticky;top:0;background:#eaf1f7}.duration-pair canvas{height:auto}@media(max-width:1000px){.duration-pair{grid-template-columns:1fr}}</style>
       <div id="durationCharts"></div>
     </section>
@@ -197,7 +199,7 @@
 </div>
   </main>
 
-  <script src="../../shared/auto-mail-client.js?v=20261204-hub-only"></script><script type="module" src="rel-schedule-alert.js?v=20261203-duration-selection"></script>
+  <script src="../../shared/auto-mail-client.js?v=20261204-hub-only"></script><script type="module" src="rel-schedule-alert.js?v=20261204-representative-hours"></script>
 <script defer src="../../shared/qa-context.js?v=35"></script></body>
 </html>
 
