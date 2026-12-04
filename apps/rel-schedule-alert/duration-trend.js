@@ -189,17 +189,51 @@ export function durationRecommendations(groups) {
       if(value!==null)index.set(JSON.stringify([customer,group.key]),value);
     }
   }
-  return (customer,item,condition,criteria)=>{
+  const lookup=(customer,item,condition,criteria)=>{
     const key=JSON.stringify([criteriaKey(groupCriteria(item,condition,criteria)),durationKey(item,condition,criteria)]);
     return index.get(JSON.stringify([normalized(customer),key]));
   };
+  lookup.estimate=(customer,item,condition,criteria,qty,interval,unit)=>{
+    const itemKey=durationKey(item,condition,criteria);
+    const criteriaName=groupCriteria(item,condition,criteria);
+    const matches=groups.filter(group=>group.itemKey===itemKey);
+    const exact=matches.filter(group=>criteriaKey(group.criteria)===criteriaKey(criteriaName));
+    const source=(exact.length?exact:matches).flatMap(group=>group.points);
+    const own=source.filter(point=>point.customer===normalized(customer)&&rate(point)!==null);
+    const points=own.length?own:source;
+    const group={item:identify(item,condition,criteria)[0],condition,criteria:criteriaName};
+    const result=estimateSample(group,points,{qty,interval,unit});
+    return {...result,scope:own.length?normalized(customer):'전체 고객'};
+  };
+  lookup.customers=[...new Set(groups.flatMap(group=>group.points.map(point=>point.customer)))].filter(Boolean).sort();
+  return lookup;
+}
+
+function estimateSample(group,points,sample){
+  const basis=durationBasis(group.item,group.condition,group.criteria);
+  const complete=points.filter(point=>rate(point)!==null);
+  if(basis==='actual'){
+    return {...sample,hours:complete.length?Math.round(mean(complete.map(point=>rate(point)*24))):null,
+      count:complete.length,method:'완료 이력 평균'};
+  }
+  const exact=complete.filter(p=>p.qty===sample.qty&&(basis==='qty'||p.interval===sample.interval&&p.unit===sample.unit));
+  const peers=exact.length?exact:complete.filter(p=>basis==='qty'||p.unit===sample.unit);
+  const estimate=median(peers.map(rate));
+  const projected=estimate===null||!(sample.qty>0)||(basis==='exposure'&&!(sample.interval>0))?null:
+    estimate*24*sample.qty*(basis==='qty'?1:sample.interval);
+  const exposureFloor=['HTST','UHAST','BHAST'].includes(group.item)&&sample.unit==='hr'?sample.interval:0;
+  const hours=exact.length?mean(exact.map(p=>(p.duration+(p.delay??0))*24)):
+    projected===null?null:Math.max(exposureFloor,projected);
+  return {...sample,hours:hours===null?null:Math.round(hours),count:peers.length,
+    method:exact.length?'같은 조건 평균':hours===null?'완료 이력 없음':
+      projected<exposureFloor?'지수 환산 · 시험 시간 하한':'완료 이력 중앙 지수 환산'};
 }
 
 export function representativeDurations(group, points, quantity=null) {
   const basis=durationBasis(group.item,group.condition,group.criteria);
   const complete=points.filter(point=>rate(point)!==null);
   if(basis==='actual'){
-    return [{qty:null,interval:null,unit:'',hours:complete.length?Math.round(mean(complete.map(point=>rate(point)*24))):null,count:complete.length,method:'완료 이력 평균'}];
+    return [estimateSample(group,complete,{qty:null,interval:null,unit:''})];
   }
   const typical={
     HTST:[168,332,500],
@@ -224,20 +258,7 @@ export function representativeDurations(group, points, quantity=null) {
     cases.push(...[...counts.values()].sort((a,b)=>b.count-a.count||a.qty-b.qty||a.interval-b.interval).slice(0,3));
   }
   if(!cases.length)return [{qty:quantity,interval:null,unit:'',hours:null,count:0,method:'완료 이력 없음'}];
-  return cases.map(sample=>{
-    const exact=complete.filter(p=>p.qty===sample.qty&&(basis==='qty'||p.interval===sample.interval&&p.unit===sample.unit));
-    // Measured matches take precedence. Otherwise convert the plan's normalized duration
-    // to hours, with the scheduled chamber exposure as a minimum for these hourly stresses.
-    const peers=exact.length?exact:complete.filter(p=>basis==='qty'||p.unit===sample.unit);
-    const estimate=median(peers.map(rate));
-    const projected=estimate===null?null:estimate*24*sample.qty*(sample.interval??1);
-    const exposureFloor=typical&&sample.unit==='hr'?sample.interval:0;
-    const hours=exact.length?mean(exact.map(p=>(p.duration+(p.delay??0))*24)):
-      projected===null?null:Math.max(exposureFloor,projected);
-    return {...sample,hours:hours===null?null:Math.round(hours),count:peers.length,
-      method:exact.length?'같은 조건 평균':hours===null?'완료 이력 없음':
-        projected<exposureFloor?'지수 환산 · 시험 시간 하한':'완료 이력 중앙 지수 환산'};
-  });
+  return cases.map(sample=>estimateSample(group,complete,sample));
 }
 
 function renderRepresentative(host, groups, pointsFor, quantity){

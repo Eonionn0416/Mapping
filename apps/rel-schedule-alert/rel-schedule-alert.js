@@ -2,8 +2,8 @@ import { buildGanttPlans, exportMtkGantt } from "./mtk-readout-gantt.js?v=69";
 import * as PCNCore from "./pcn-core.js?v=35";
 import { readPlanWorkbook, upgradeWorkbook, serialDate, dateSerial, seoulToday } from "./rel-workbook.js?v=46";
 import { fileCache } from "./rel-file-cache.js";
-import { durationGroups, durationRecommendations, renderDurationTrend } from "./duration-trend.js?v=20261204-representative-hours";
-import { setDurationRecommendation } from "./report-maker.js?v=20261203-duration-selection";
+import { durationGroups, durationRecommendations, renderDurationTrend } from "./duration-trend.js?v=20261204-maker-quantity";
+import { setDurationRecommendation } from "./report-maker.js?v=20261204-maker-quantity";
 /**
  * REL Schedule Alert
  * - Reliability test plan Excel의 각 Sheet / Criteria / Rel item 일정을 Firestore에 누적

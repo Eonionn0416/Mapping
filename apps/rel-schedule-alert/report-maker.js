@@ -1,4 +1,4 @@
-import { exposure, durationBasis } from './duration-trend.js?v=20261203-duration-selection';
+import { exposure, durationBasis } from './duration-trend.js?v=20261204-maker-quantity';
 const types = ['Precon', 'TC', 'UHAST', 'BHAST', 'HTST'];
 const soakProfiles = {
   MSL3: "30°C / 60%RH / 192hrs",
@@ -14,15 +14,26 @@ let customer = 'MTK';
 export function setDurationRecommendation(lookup, selectedCustomer) {
   recommend = lookup;
   customer = selectedCustomer || 'MTK';
+  const control=typeof document!=='undefined'?document.querySelector('#makerForm [name=makerCustomer]'):null;
+  if(control){
+    const previous=control.value;
+    const choices=[...new Set([customer,...(lookup.customers||[])])];
+    control.replaceChildren(...choices.map(code=>new Option(code,code)));
+    control.value=choices.includes(previous)?previous:customer;
+  }
 }
 
 export function buildPlan(blocks, lotCount, workbook, lookup = recommend, code = customer, options = {}) {
   const fullQual=options.mode!=='pre-mp', interim=options.interim!==false;
   const checkpoints=[];
+  const unitsPerLot=Number(options.unitsPerLot)||0;
+  const lotsFor=block=>Number(block.lotCount)||lotCount;
+  let trendCount=0,fallbackCount=0;
+  const t0LotCount=Math.max(lotCount,...blocks.map(lotsFor));
   const values = [[], ['Title'], ['Receive date'], ['Package Type'], ['PKG Size'], ['Lead Size'], ['Rel.#'], [],
     ['Change From'], ['Change To'], [], ['T0 Test result'],
     ['No','Device','Lot','Substrate','EMC','T0 Good','T0 Rel','Backup','Remark','AI No#','DHL#']];
-  for (let i=1;i<=lotCount;i++) values.push([i]);
+  for (let i=1;i<=t0LotCount;i++) values.push([i]);
   values.push([], ['Report','Due date','Delay','Send to Cust','Approval']);
   const reportHeader = values.length;
   for (const label of ['Interim','Full Qual Rel','T1 sanity','Pre-MP SIT','T2 sanity']) values.push([label]);
@@ -37,7 +48,6 @@ export function buildPlan(blocks, lotCount, workbook, lookup = recommend, code =
     formula('D'+i,'IF(ISNUMBER(C'+i+'),MAX(0,IF(ISNUMBER(E'+i+'),E'+i+',TODAY())-C'+i+'),"")');
   }
   let preconEnd;
-  const qtyRange='H14:H'+(13+lotCount);
   const ordered = [...blocks.filter(b=>b.type==='Precon'),...blocks.filter(b=>b.type!=='Precon')];
   const preconTargets=ordered.filter(b=>b.type!=='Precon' && (b.withPrecon || b.type==='BHAST'));
   for (const block of ordered) {
@@ -46,38 +56,38 @@ export function buildPlan(blocks, lotCount, workbook, lookup = recommend, code =
       ({TC:'Thermal Cycle',UHAST:'uHast'}[type]||type)+(withPrecon?' With Precon':' With out Precon');
     let startRef = withPrecon && type!=='Precon' ? preconEnd : '$C$3';
     const first = values.length+1;
-    const step = (item,condition,days,shipping='',remark='',testSuffix='',readoutInterval) => {
+    const preconLots=preconTargets.length?preconTargets.reduce((sum,target)=>sum+lotsFor(target),0):lotCount;
+    const step = (item,condition,days,shipping='',remark='',testSuffix='',readoutInterval,stepLots=type==='Precon'?preconLots:lotsFor(block)) => {
       const begin=values.length+1;
       const shownCondition=condition||'-';
-      const indexValue=lookup(code,item,condition,criteria) ?? lookup(code,item,shownCondition,criteria);
-      const duration=Math.round(days);
-      const interval=readoutInterval??exposure(item,condition,criteria).interval;
-      const count=testSuffix ? lotCount : 1;
+      const exposureInfo=exposure(item,condition,criteria),interval=readoutInterval??exposureInfo.interval;
+      const basis=durationBasis(item,condition,criteria);
+      const totalQty=unitsPerLot*stepLots;
+      const estimate=(basis==='actual'||totalQty>0)?lookup.estimate?.(code,item,condition,criteria,totalQty,interval,exposureInfo.unit):null;
+      const estimated=Number.isFinite(estimate?.hours);
+      const duration=Math.round(estimated?estimate.hours/24:days);
+      if(estimated)trendCount++;else fallbackCount++;
+      const count=testSuffix ? stepLots : 1;
+      const source=estimated?'Trend '+estimate.hours+'h · '+estimate.scope+' · '+estimate.method:'기본 소요 시간 · 완료 이력 없음';
       for(let index=0;index<count;index++){
-        values.push([begin===first&&index===0?criteria:null,item,index===0?shownCondition:null,null,null,null,null,
-          index===0?duration:null,null,null,null,null,shipping,null,remark]);
+        const qty=basis==='actual'||!unitsPerLot?null:testSuffix?unitsPerLot:totalQty;
+        values.push([begin===first&&index===0?criteria:null,item,index===0?shownCondition:null,null,null,qty,null,
+          index===0?duration:null,null,null,null,null,shipping,null,index===0?[remark,source].filter(Boolean).join(' · '):remark]);
         if(testSuffix){
-          const row=begin+index, lot='D'+(14+index), qty='H'+(14+index);
+          const row=begin+index, lot='D'+(14+index);
           formula('E'+row,'IF('+lot+'="","",'+lot+')');
           formulas.set('F'+row,{t:'str',f:'IF(E'+row+'="","",E'+row+'&"'+testSuffix+'")'});
-          formula('G'+row,'IF('+qty+'="","",'+qty+')');
         }
       }
       formula('H'+begin,'IF(ISNUMBER('+startRef+'),'+startRef+',"")',true);
-      const basis=durationBasis(item,condition,criteria);
-      if(Number.isFinite(indexValue)&&(basis!=='exposure'||interval>0)){
-        const multiplier=type==='Precon'&&!testSuffix?Math.max(1,preconTargets.length):1;
-        const scale=basis==='actual'?'1':basis==='qty'?'SUM('+qtyRange+')':'SUM('+qtyRange+')*'+(interval*multiplier);
-        formula('J'+begin,basis==='actual'?'ROUND('+indexValue+',0)-I'+begin:'IF(SUM('+qtyRange+')>0,ROUND('+indexValue+'*'+scale+',0)-I'+begin+',"")');
-      }
       formula('K'+begin,'IF(AND(ISNUMBER(H'+begin+'),ISNUMBER(I'+begin+')),H'+begin+'+I'+begin+'+N(J'+begin+'),"")',true);
       for(const col of ['D','H','I','J','K','M'])merge(col,begin,begin+count-1);
       startRef='K'+begin;
     };
     const shipping = direction => step('Shipment','',3,'() To '+direction,'DHL#');
     const sat = (item='SAT',direction='FGS') => step(item,'',3,'() To '+direction,item==='T0 SAT'?'DHL#':'');
-    const tests = (label,suffix,mode='FT',interval) => {
-      for(const test of mode==='ET1 + ET2'?['ET1','ET2']:[mode])step(test+'('+label+')',test,4,'','',suffix,interval);
+    const tests = (label,suffix,mode='FT',interval,stepLots) => {
+      for(const test of mode==='ET1 + ET2'?['ET1','ET2']:[mode])step(test+'('+label+')',test,4,'','',suffix,interval,stepLots);
     };
     if(type==='Precon'){
       step('T0 SAT','',3,'() Invoice receive','DHL#');
@@ -89,8 +99,8 @@ export function buildPlan(blocks, lotCount, workbook, lookup = recommend, code =
       shipping('FT');
       const targets=preconTargets;
       const suffixes={TC:'_TC',UHAST:'_UH',BHAST:'_BH',HTST:'_HT'};
-      for(const target of targets) tests('MSL '+target.type,suffixes[target.type],block.test);
-      if(!targets.length)tests('MSL','_MSL',block.test);
+      for(const target of targets) tests('MSL '+target.type,suffixes[target.type],block.test,undefined,lotsFor(target));
+      if(!targets.length)tests('MSL','_MSL',block.test,undefined,lotCount);
       shipping('Rel');
       preconEnd=startRef;
     } else if(type==='BHAST'){
@@ -136,7 +146,7 @@ export function buildPlan(blocks, lotCount, workbook, lookup = recommend, code =
   }
   sheet['!merges']=merges;
   sheet['!cols']=[2,24,14,23,10,8,8,8,7,8,8,7,7,16,9,23].map(wch=>({wch}));
-  return {sheet, reportHeader, scheduleHeader};
+  return {sheet, reportHeader, scheduleHeader, t0LotCount, trendCount, fallbackCount};
 }
 
 export async function styleReport(bytes, plan, lotCount, zipLibrary = JSZip){
@@ -256,7 +266,8 @@ function mount(){
       block.read=()=>({type,profile:profile.value,cycles:+cycles.value,bakeTemp:+bakeTemp.value,bakeHours:+bakeHours.value,
         soak:soak.value,reflowTemp:+reflowTemp.value,reflowCycles:+reflowCycles.value,test:test.value});
     }else if(type==='BHAST'){
-      fields.textContent='BHAST264 → Shipment → FT → Shipment → SAT';
+      const description=document.createElement('span');
+      description.textContent='BHAST264 → Shipment → FT → Shipment → SAT';fields.append(description);
       block.read=()=>({type,withPrecon:blocks.some(b=>b.type==='Precon')});
     }else{
       const precon=field(fields,'Precon 적용',blocks.some(b=>b.type==='Precon')?'With Precon':'Without Precon',['With Precon','Without Precon']);
@@ -280,6 +291,12 @@ function mount(){
       count.oninput=update;update();
       block.read=()=>({type,withPrecon:precon.value==='With Precon',profile:profile.value,condition:profile.value,test:test.value,points:inputs.map(i=>+i.value)});
     }
+    if(type!=='Precon'){
+      const lotOverride=field(fields,'Criteria Lot 수',1);
+      lotOverride.required=false;lotOverride.max='100';lotOverride.value='';lotOverride.placeholder='기본 Lot 수';
+      const read=block.read;
+      block.read=()=>({...read(),lotCount:Number(lotOverride.value)||undefined});
+    }
   }
   for(const type of types){
     const element=button(palette,type,()=>add(type));element.draggable=true;
@@ -300,14 +317,18 @@ function mount(){
     }
     try {
       const lotCount=+form.elements.lotCount.value;
-      const report=buildPlan(plan,lotCount,XLSX,recommend,customer,{mode:form.elements.reportMode.value,interim:form.elements.interim.checked});
+      const unitsPerLot=+form.elements.unitsPerLot.value;
+      const chosenCustomer=form.elements.makerCustomer.value||customer;
+      const report=buildPlan(plan,lotCount,XLSX,recommend,chosenCustomer,{
+        mode:form.elements.reportMode.value,interim:form.elements.interim.checked,unitsPerLot
+      });
       const book=XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(book,report.sheet,'REL_오명욱');
-      const blob=await styleReport(XLSX.write(book,{type:'array',bookType:'xlsx'}),report,lotCount);
+      const blob=await styleReport(XLSX.write(book,{type:'array',bookType:'xlsx'}),report,report.t0LotCount);
       const url=URL.createObjectURL(blob), link=document.createElement('a');
-      link.href=url;link.download='Rel test plan for '+customer+' - Draft.xlsx';link.click();
+      link.href=url;link.download='Rel test plan for '+chosenCustomer+' - Draft.xlsx';link.click();
       setTimeout(()=>URL.revokeObjectURL(url),30000);
-      status.textContent='REL 초안을 다운로드했습니다.';
+      status.textContent='REL 초안 다운로드 · Trend 계산 '+report.trendCount+'개 · 기본 소요 시간 '+report.fallbackCount+'개';
     } catch(error){status.textContent='Excel 생성 실패: '+error.message;}
   };
 }
