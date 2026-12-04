@@ -23,3 +23,8 @@
 .npi-sheet-names{min-width:145px}
 .npi-sheet-names>div+div{margin-top:5px}
 .npi-expansion-check{margin-left:12px;color:#506c85;font-size:.8em}
+
+.npi-stage-buttons{display:grid;gap:6px;justify-items:start}
+.npi-stage-buttons button{text-align:left;overflow-wrap:anywhere}
+.npi-excel-table td{white-space:pre-wrap;min-width:35px;border:1px solid #dce5ef;padding:5px 8px}
+.npi-excel-table table{width:max-content;min-width:100%}

@@ -1,4 +1,4 @@
-import {norm,customer,stages,normalizeSheets,families,dedicatedRows} from './workflow.js?v=2';
+import {norm,customer,stages,normalizeSheets,groupSheets,dedicatedRows} from './workflow.js?v=3';
 
 const $=id=>document.getElementById(id);
 const machineView=document.querySelector('main').dataset.view==='machines';
@@ -89,6 +89,38 @@ function stageIdentifiers(row){
  return [...new Set([...row.ids.filter(id=>id!==norm(row.lot)),...markings])].join(' / ');
 }
 let stageDialog;
+function renderWorkbookTable(host,source){
+ const matrix=source?.layout?.cells||source?.rows||[];
+ if(!matrix.length){host.append(node('p','저장된 원본 셀 데이터가 없습니다.'));return;}
+ const wrap=node('div');wrap.className='npi-table npi-excel-table';
+ const grid=node('table'),body=grid.createTBody();
+ const anchors=new Map(),covered=new Set();
+ for(const {s,e} of source.layout?.merges||[]){
+  if(s.r<0||s.c<0||e.r>=matrix.length||e.c>=256)continue;
+  anchors.set(s.r+':'+s.c,{rows:e.r-s.r+1,cols:e.c-s.c+1});
+  for(let row=s.r;row<=e.r;row++)for(let col=s.c;col<=e.c;col++){
+   if(row!==s.r||col!==s.c)covered.add(row+':'+col);
+  }
+ }
+ const width=Math.min(256,Math.max(...matrix.map(row=>row.length),...Array.from(anchors,([key,span])=>Number(key.split(':')[1])+span.cols)));
+ matrix.forEach((row,r)=>{
+  const tr=body.insertRow();
+  const originalHeight=source.layout?.heights?.[r];
+  if(originalHeight)tr.style.height=originalHeight+'px';
+  for(let c=0;c<width;c++){
+   const id=r+':'+c;
+   if(covered.has(id))continue;
+   const cell=tr.insertCell(),span=anchors.get(id);
+   cell.textContent=row[c]??'';
+   if(span){cell.rowSpan=span.rows;cell.colSpan=span.cols;}
+   const originalWidth=source.layout?.widths?.[c];
+   if(originalWidth)cell.style.minWidth=Math.min(400,originalWidth)+'px';
+   const color=source.layout?.fills?.[id];
+   if(color&&/^[A-F0-9]{6}$/i.test(color))cell.style.backgroundColor='#'+color;
+  }
+ });
+ wrap.append(grid);host.append(wrap);
+}
 function showStage(rows,stage){
  if(!stageDialog){
   stageDialog=node('dialog');
@@ -96,55 +128,57 @@ function showStage(rows,stage){
   stageDialog.setAttribute('aria-labelledby','npi-stage-dialog-title');
   document.body.append(stageDialog);
  }
- const header=node('header');
- const title=node('h2',stage);
+ const sheet=rows[0].sheet;
+ const header=node('header'),title=node('h2',sheet);
  title.id='npi-stage-dialog-title';
  const close=node('button','닫기');
- close.type='button';
- close.onclick=()=>stageDialog.close();
+ close.type='button';close.onclick=()=>stageDialog.close();
  header.append(title,close);
- stageDialog.replaceChildren(header,node('p',stageSummary(rows)));
- table(stageDialog,['Sheet name','Device','Lot','Wafer Run / Marking','Qty','DHL / 배송','REL','원본'],rows.map(row=>[
-  row.sheet,row.device,row.lot,stageIdentifiers(row),
-  row.qty==null?'':fmt(row.qty)+' '+row.unit,shipment(row),relLinks(row),detail(row.fields)
- ]));
+ stageDialog.replaceChildren(header,node('p',stage+' · '+stageSummary(rows)));
+ const source=sheets.find(item=>customer(item.customer)===active&&item.purpose===sheet);
+ renderWorkbookTable(stageDialog,source);
+ const linked=rows.filter(row=>row.tracking.length||relLinks(row) instanceof Node);
+ if(linked.length){
+  const details=node('details');
+  details.append(node('summary','DHL / REL 연결'));
+  table(details,['Lot','Wafer Run / Marking','DHL / 배송','REL'],linked.map(row=>[
+   row.lot,stageIdentifiers(row),shipment(row),relLinks(row)
+  ]));
+  stageDialog.append(details);
+ }
  stageDialog.showModal();
 }
 function stageCell(rows,stage){
  if(!rows.length)return '';
- const button=node('button',stageSummary(rows));
- button.type='button';
- button.className='npi-stage-button';
- button.setAttribute('aria-haspopup','dialog');
- button.setAttribute('aria-label',stage+' 상세 · '+button.textContent);
- button.onclick=()=>showStage(rows,stage);
- return button;
+ const bySheet=new Map(),cell=node('div');
+ cell.className='npi-stage-buttons';
+ for(const row of rows){
+  if(!bySheet.has(row.sheet))bySheet.set(row.sheet,[]);
+  bySheet.get(row.sheet).push(row);
+ }
+ for(const [sheet,sheetRows] of bySheet){
+  const button=node('button',sheet);
+  button.type='button';button.className='npi-stage-button';
+  button.setAttribute('aria-haspopup','dialog');
+  button.onclick=()=>showStage(sheetRows,stage);
+  cell.append(button);
+ }
+ return cell;
 }
 function renderNpi(host){
  const query=norm($('query').value);
- const linked=families(records.filter(row=>row.customer===active));
- const grouped=new Map();
- for(const group of linked){
-  if(query&&!group.rows.some(row=>norm(row.device).includes(query)||row.ids.some(id=>id.includes(query))))continue;
-  const id=norm(group.device)||group.rows[0].sheet;
-  if(!grouped.has(id))grouped.set(id,[]);
-  grouped.get(id).push(...group.rows);
- }
- if(!grouped.size){host.append(node('p','표시할 NPI Lot이 없습니다.'));return;}
- const rows=[...grouped.values()].sort((a,b)=>a[0].device.localeCompare(b[0].device));
- table(host,['Sheet name',...stages],rows.map(group=>{
-  const names=node('div');
-  names.className='npi-sheet-names';
-  for(const sheet of new Set(group.map(row=>row.sheet)))names.append(node('div',sheet));
-  return [names,...stages.map(stage=>stageCell(group.filter(row=>row.stage===stage),stage))];
- }));
- const unclassified=rows.flat().filter(row=>!row.stage);
+ const groups=groupSheets(records.filter(row=>row.customer===active),active)
+  .filter(group=>!query||group.rows.some(row=>norm(row.device).includes(query)||norm(row.sheet).includes(query)||row.ids.some(id=>id.includes(query))));
+ if(!groups.length){host.append(node('p','표시할 NPI Lot이 없습니다.'));return;}
+ table(host,['Device',...stages],groups.map(group=>[
+  [...group.keys].sort().join(' / ')||'Device 미기재',
+  ...stages.map(stage=>stageCell(group.rows.filter(row=>row.stage===stage),stage))
+ ]));
+ const unclassified=groups.flatMap(group=>group.rows.filter(row=>!row.stage));
  if(unclassified.length){
   const other=node('details');
-  other.append(node('summary','Stage 미분류 · '+unclassified.length+'건'));
-  table(other,['Sheet name','Device','Lot / Wafer Run','Qty','DHL','원본'],unclassified.map(row=>[
-   row.sheet,row.device,row.ids.join(' / '),fmt(row.qty),shipment(row),detail(row.fields)
-  ]));
+  other.append(node('summary','Stage 미분류'));
+  other.append(stageCell(unclassified,'Stage 미분류'));
   host.append(other);
  }
 }
@@ -232,13 +266,30 @@ function currentRecords(){
   ? {...sheet,records:NpiCore.parse(sheet.rows,sheet.purpose,sheet.customer).records}
   : sheet));
 }
+function workbookLayout(sheet){
+ if(!sheet['!ref'])return null;
+ const range=XLSX.utils.decode_range(sheet['!ref']);
+ const cells=XLSX.utils.sheet_to_json(sheet,{header:1,defval:'',raw:false,blankrows:true});
+ const point=cell=>({r:cell.r-range.s.r,c:cell.c-range.s.c});
+ const merges=(sheet['!merges']||[]).map(merge=>({s:point(merge.s),e:point(merge.e)}));
+ const widths=(sheet['!cols']||[]).slice(range.s.c,range.e.c+1).map(col=>col?.wpx||0);
+ const heights=(sheet['!rows']||[]).slice(range.s.r,range.e.r+1).map(row=>row?.hpx||0);
+ const fills={};
+ for(const [address,cell] of Object.entries(sheet)){
+  const color=cell?.s?.fgColor?.rgb;
+  if(address.startsWith('!')||!color||cell.s.patternType!=='solid')continue;
+  const {r,c}=point(XLSX.utils.decode_cell(address));
+  fills[r+':'+c]=color.slice(-6);
+ }
+ return {cells,merges,widths,heights,fills};
+}
 async function ingestFiles(files){
  if(busy)throw Error('NPI 저장 중입니다.');
  busy=true;
  try{
   const imported=[];
   for(const file of files){
-   const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});
+   const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true,cellStyles:true});
    const dedicated=dedicatedRows(wb,XLSX);
    if(dedicated.length){
     const code=/^(MNT|MTK|PRD|AST|ION|BDR)\b/i.exec(file.name)?.[1]||'MTK';
@@ -249,7 +300,7 @@ async function ingestFiles(files){
    const matrices=wb.SheetNames.map(name=>XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:null}));
    const code=customer(/^(MNT|MTK|PRD|AST|ION|BDR)\s+NPI\b/i.exec(file.name)?.[1]||NpiCore.inferCustomer(matrices,file.name).code);
    if(!code)throw Error(file.name+'의 고객을 판별할 수 없습니다.');
-   const parsed=wb.SheetNames.map((name,i)=>({...NpiCore.parse(matrices[i],name,code),file:file.name,layoutVersion:2}));
+   const parsed=wb.SheetNames.map((name,i)=>({...NpiCore.parse(matrices[i],name,code),file:file.name,layout:workbookLayout(wb.Sheets[name]),layoutVersion:3}));
    if(!parsed.some(sheet=>sheet.records.length))throw Error(file.name+'에 Lot 표가 없습니다.');
    imported.push(...parsed);
   }

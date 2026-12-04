@@ -4,6 +4,32 @@ export const customer = value => ({AST:'BDR',AUSTIN:'BDR',MSL:'MTK'}[norm(value)
 const find = (fields, names) => Object.entries(fields||{}).find(([label])=>names.includes(key(label)))?.[1];
 const processOf = value => /^(BUMP(?:ING)?|ASSY|ASSEMBLY)$/i.test(String(value).trim()) ? (/^bum/i.test(value)?'Bump':'Assy') : '';
 export const stages = ['Bump CZ/ER/CPI','Bump Qual/PCN','Assy CZ/ER/CPI','Assy Qual/PCN','Assy Pre-MP'];
+export function deviceGroup(value, code) {
+ const device=norm(value);
+ if(code==='MTK'||code==='BDR')return device.slice(0,6);
+ if(code==='MNT'||code==='PRD')return device.split('-')[0];
+ return device;
+}
+export function groupSheets(records,code) {
+ const sheets=new Map();
+ for(const row of records){
+  if(!sheets.has(row.sheet))sheets.set(row.sheet,[]);
+  sheets.get(row.sheet).push(row);
+ }
+ const groups=[];
+ for(const sheetRows of sheets.values()){
+  const keys=new Set(sheetRows.map(row=>deviceGroup(row.device,code)).filter(Boolean));
+  const overlapping=groups.filter(group=>[...keys].some(key=>group.keys.has(key)));
+  const group={keys,rows:[...sheetRows]};
+  for(const previous of overlapping){
+   previous.keys.forEach(key=>keys.add(key));
+   group.rows.push(...previous.rows);
+   groups.splice(groups.indexOf(previous),1);
+  }
+  groups.push(group);
+ }
+ return groups.sort((a,b)=>([...a.keys].sort()[0]||a.rows[0].sheet).localeCompare([...b.keys].sort()[0]||b.rows[0].sheet));
+}
 export function naming(sheet, record) {
  const tokens = sheet.split('_').map(s=>s.trim()).filter(Boolean);
  const processIndex = tokens.findIndex(processOf);

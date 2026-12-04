@@ -30,8 +30,8 @@ async function loadReceipts(key) {
  return new Set(keys.map(k => k.slice(prefix.length)));
 }
 
-const BASE='http://127.0.0.1:8790',TOKEN='c87aaf758f523e6df3729188e617089f0b2b45547ad1c6a0649017aec04a365b';window.QAReportCache={read:key=>stored('readonly',s=>s.get(key)),write:(key,value)=>stored('readwrite',s=>s.put(value,key))};// NPI v2 rechecks files once because the previous data reset retained v1 receipts.
-const receiptKey=group=>'qa-automail-'+group+(group==='npi'?'-v2':'-v1');
+const BASE='http://127.0.0.1:8790',TOKEN='c87aaf758f523e6df3729188e617089f0b2b45547ad1c6a0649017aec04a365b';window.QAReportCache={read:key=>stored('readonly',s=>s.get(key)),write:(key,value)=>stored('readwrite',s=>s.put(value,key))};// Reimport NPI workbooks once when the stored worksheet format changes.
+const receiptKey=group=>'qa-automail-'+group+(group==='npi'?'-v3':'-v1');
 const workerMode=window.parent!==window&&new URLSearchParams(location.search).has('qaImportWorker');
 window.QAAutoMail={start(group,ready,importer){
  if(!workerMode)return;
