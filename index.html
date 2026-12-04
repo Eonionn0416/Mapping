@@ -44,8 +44,6 @@
 <style>
 main a[aria-disabled="true"]{background:#edf0f3!important;border-color:#d5dbe2!important;color:#647181!important;cursor:wait}
 main a[aria-disabled="true"] small{color:inherit}
-.qa-import-card-result{display:block;font-size:.78rem;font-weight:500;color:#506c85;margin-top:4px}
-a[aria-disabled="true"] .qa-import-card-result{color:inherit}
 .qa-import-status-list{display:flex;list-style:none;padding:0;margin:12px 0 3px;overflow:auto}
 .qa-import-status-list>li{flex:1 0 78px;min-width:0;text-align:center}
 .qa-import-status-list strong{display:block;font-size:.72rem;margin-bottom:7px;white-space:nowrap}
@@ -54,6 +52,8 @@ a[aria-disabled="true"] .qa-import-card-result{color:inherit}
 .qa-import-segment progress::-webkit-progress-bar{background:#e2eaf3}
 .qa-import-segment progress::-webkit-progress-value{background:#146bbb}
 .qa-import-segment progress::-moz-progress-bar{background:#146bbb}
+.qa-import-segment[data-updated="true"] progress::-webkit-progress-value{background:#25864a}
+.qa-import-segment[data-updated="true"] progress::-moz-progress-bar{background:#25864a}
 .qa-import-segment[data-failed="true"] progress::-webkit-progress-value{background:#b85827}
 .qa-import-segment[data-failed="true"] progress::-moz-progress-bar{background:#b85827}
 .qa-import-status-list li:first-child progress,.qa-import-status-list li:first-child progress::-webkit-progress-bar{border-radius:6px 0 0 6px;overflow:hidden}
@@ -82,7 +82,7 @@ a[aria-disabled="true"] .qa-import-card-result{color:inherit}
 </nav>
 </main>
 <script src="./shared/auto-mail-client.js?v=20261204-npi-layout"></script>
-<script src="./shared/qa-import-hub.js?v=20261204-daily-first"></script>
+<script src="./shared/qa-import-hub.js?v=20261204-import-colors"></script>
 <script>
 {
  const grid=document.querySelector('.map-grid'),root=document.querySelector('.search-root'),groups=document.querySelector('.map-groups');
