@@ -39,23 +39,25 @@ function index(rows){
   return {
    customer:current[0]._customer,
    relNo:current[0].relNo||current[0].sheetName,
-   lots:new Set(current.flatMap(row=>lots(row.planLots))),
+   lots:new Set(current.flatMap(row=>[...lots(row.planLots),...lots(row.assyLot),...lots(row.ftLot),
+    ...(row.planT0Results||[]).flatMap(entry=>lots(entry.Lot??entry.lot))])),
    state:stateOf([...items,...reports.values()])
   };
  });
 }
-function matching(ids,cust,plans){
+function matching(ids,cust,plans,lotMatches=(a,b)=>a===b){
  const keys=new Set(ids.map(norm));
- return plans.filter(plan=>(!plan.customer||plan.customer===customer(cust))&&[...keys].some(key=>plan.lots.has(key)));
+ return plans.filter(plan=>(!plan.customer||plan.customer===customer(cust))&&
+  [...keys].some(key=>[...plan.lots].some(lot=>lotMatches(key,lot,customer(cust)))));
 }
-function sheetStatus(rows,plans){
- const linked=rows.flatMap(row=>matching(row.ids,row.customer,plans));
+function sheetStatus(rows,plans,lotMatches){
+ const linked=rows.flatMap(row=>matching(row.ids,row.customer,plans,lotMatches));
  if(linked.some(plan=>plan.state==='ongoing'))return 'ongoing';
  if(linked.length&&linked.every(plan=>plan.state==='done'))return 'done';
  return '';
 }
-function resolve(lot,cust,plans){
- const match=matching([lot],cust,plans);
+function resolve(lot,cust,plans,lotMatches){
+ const match=matching([lot],cust,plans,lotMatches);
  const status=match.some(plan=>plan.state==='ongoing')?'On going':
   match.length&&match.every(plan=>plan.state==='done')?'Done':'';
  return {status,relNos:[...new Set(match.map(plan=>plan.relNo))]};

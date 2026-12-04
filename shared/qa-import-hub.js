@@ -1,5 +1,6 @@
 (() => {
  const routes = [
+  ['Daily Tracker','daily-tracker/',['daily']],
   ['Commonality','commonality/',['mclist','cycle','sanct']],
   ['Customer Hold','mes-hold/',['meshold']],
   ['NPI Status','npi-status/',['npi']],
@@ -12,8 +13,7 @@
   ['Sandisk','customer-reports/',['sannbm','saninv','sanpcb']],
   ['QCT','customer-reports/?report=qct',['qct']],
   ['Reliability','rel-schedule-alert/',['rel']],
-  ['CSR','csr-gap/',['csr','csrmail']],
-  ['Daily Tracker','daily-tracker/',['daily']]
+  ['CSR','csr-gap/',['csr','csrmail']]
  ];
  const box = document.createElement('section');
  box.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 16px;margin:14px 0;background:white;border:1px solid #c9daeb;border-radius:10px';
@@ -150,7 +150,7 @@
     const result = await Promise.allSettled(groups.map(group=>QAAutoMail.pending(group)));
     const pending = groups.filter((_,i)=>result[i].status==='fulfilled'&&result[i].value);
     const failures = result.flatMap((r,i)=>r.status==='rejected'?[groups[i]+' · '+r.reason.message]:[]);
-    if(result.every(r=>r.status==='rejected') && name==='Commonality' && result.every(r=>r.reason instanceof TypeError)){
+    if(result.every(r=>r.status==='rejected') && name===routes[0][0] && result.every(r=>r.reason instanceof TypeError)){
      throw Error('로컬 QA 연결 서버에 접속할 수 없습니다. Outlook과 QA-Automail-Start.vbs 실행 상태를 확인하세요.');
     }
     const imported = pending.length?await importRoute(path,pending):'신규 파일 없음';

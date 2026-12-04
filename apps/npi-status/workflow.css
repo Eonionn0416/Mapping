@@ -35,3 +35,7 @@
 .npi-device-tabs[hidden]{display:none}
 .npi-device-tabs button{border:1px solid #bfd5e9;border-radius:6px;padding:7px 12px;background:#f3f8fd;color:#234e73;cursor:pointer}
 .npi-device-tabs button[aria-pressed=true]{background:#146bbb;border-color:#146bbb;color:white;font-weight:700}
+.npi-stage-button.npi-daily-linked{border-color:#d57213;box-shadow:inset 0 0 0 1px #d57213}
+.npi-stage-button.npi-lot-hit{outline:2px solid #146bbb;outline-offset:1px}
+.npi-dialog-close{min-height:34px;padding:6px 14px;border:1px solid #b8cfe5;border-radius:7px;background:#edf5fc;color:#184a74;font:inherit;font-weight:650;cursor:pointer}
+.npi-dialog-close:hover{background:#dceeff}

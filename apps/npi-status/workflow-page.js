@@ -1,4 +1,6 @@
 import {norm,customer,stages,normalizeSheets,groupSheets,deviceGroup,dedicatedRows} from './workflow.js?v=5';
+import {mtkLotsMatch} from '../../shared/mtk-lot.js?v=20261204-npi';
+import '../daily-tracker/tracker-core.js?v=74';
 
 const $=id=>document.getElementById(id);
 const machineView=document.querySelector('main').dataset.view==='machines';
@@ -9,7 +11,72 @@ const standard=['MTK','MNT','PRD','BDR','ION'];
 const api=()=>import('../../shared/qa-cloud.js?v=20261204-npi-reset');
 let sheets=[], records=[], active=customer(url.get('qaCustomer'))||'MTK', plans=[], equipment=[], busy=false, initialized=false;
 let equipmentRequest=0, activeDevice='';
+let dailyBySheet=new Map(),dailyRecords=[];
 if($('query'))$('query').value=url.get('qaLot')||url.get('qaDevice')||'';
+const lotMatches=(a,b,code)=>code==='MTK'?mtkLotsMatch(a,b):Boolean(norm(a)&&norm(a)===norm(b));
+const matchesLotQuery=(row,query)=>Boolean(query)&&row.ids.some(id=>
+ row.customer==='MTK'?mtkLotsMatch(id,query)||(!query.includes('-')&&id.includes(query)):id.includes(query)
+);
+const dailyKey=row=>JSON.stringify([row.customer,row.sheet]);
+
+function buildDailyLinks(){
+ dailyBySheet=new Map();
+ for(const row of records){
+  for(const entry of dailyRecords){
+   if(entry.customer&&entry.customer!==row.customer)continue;
+   if(!row.ids.some(id=>entry.lots.some(lot=>lotMatches(id,lot,row.customer))))continue;
+   const key=dailyKey(row);
+   if(!dailyBySheet.has(key))dailyBySheet.set(key,new Set());
+   dailyBySheet.get(key).add(entry);
+  }
+ }
+}
+function localTrackerVersions(){
+ return new Promise((resolve,reject)=>{
+  const request=indexedDB.open('QADailyTracker',1);
+  let absent=false;
+  request.onupgradeneeded=()=>{absent=true;request.transaction.abort();};
+  request.onerror=()=>absent?resolve([]):reject(request.error);
+  request.onsuccess=()=>{
+   const db=request.result;
+   if(!db.objectStoreNames.contains('versions')){db.close();resolve([]);return;}
+   const tx=db.transaction('versions');
+   const read=tx.objectStore('versions').getAll();
+   tx.oncomplete=()=>{db.close();resolve(read.result);};
+   tx.onerror=()=>{db.close();reject(tx.error);};
+  };
+ });
+}
+async function loadDailyLinks(cloud){
+ const local=await localTrackerVersions().catch(()=>[]);
+ const remote=await cloud.rows('dailyTrackerVersions').catch(()=>[]);
+ const versions=new Map(local.map(version=>[version.id,version]));
+ for(const meta of remote)versions.set(meta.id,{...versions.get(meta.id),...meta});
+ if(!versions.size&&localStorage.getItem('daily-tracker-seed-disabled-v1')!=='true'){
+  await import('../daily-tracker/initial-data.js?v=35');
+  const seed=globalThis.DailyTrackerInitial;
+  if(seed)versions.set(seed.id,seed);
+ }
+ const latest=new Map();
+ for(const version of [...versions.values()].sort((a,b)=>String(b.savedAtText).localeCompare(String(a.savedAtText)))){
+  if(!latest.has(version.series))latest.set(version.series,version);
+ }
+ const loaded=await Promise.allSettled([...latest.values()].map(async version=>{
+  const payload=version.payload||await cloud.loadTracker(version);
+  return (payload.records||[]).filter(record=>record.state==='On going'||record.state==='Done').map(record=>{
+   const ids=TrackerCore.identifiers(record);
+   const code=customer(TrackerCore.cust(record.customer));
+   const narrative=[record.title,record.body].join(' ').toUpperCase();
+   const explicit=ids.lots.map(norm).filter(Boolean);
+   const extracted=narrative.match(/\b[A-Z0-9]+\.\d+(?:-[1-9](?:[A-Z]\d)*[A-Z]?)?\b/g)||[];
+   const lots=[...new Set(explicit.some(lot=>lot.includes('-'))?explicit:[...explicit,...extracted])];
+   return {...record,customer:code,lots:lots.filter(lot=>!lots.some(other=>lot!==other&&other.startsWith(lot+'-'))),versionId:version.id};
+  });
+ }));
+ dailyRecords=loaded.flatMap(result=>result.status==='fulfilled'?result.value:[]);
+ buildDailyLinks();
+ render();
+}
 
 function node(tag,text){
  const element=document.createElement(tag);
@@ -53,7 +120,7 @@ function relLinks(row){
  if(!['Bump Qual/PCN','Assy Qual/PCN','Assy Pre-MP'].includes(row.stage))return '';
  const area=node('div'),matched=new Map();
  for(const id of row.ids){
-  const result=NPIReliability.resolve(id,row.customer,plans);
+  const result=NPIReliability.resolve(id,row.customer,plans,lotMatches);
   for(const rel of result.relNos)matched.set(rel,{id,status:result.status});
  }
  for(const [rel,{id,status}] of matched){
@@ -128,7 +195,7 @@ function showStage(rows,stage){
  const header=node('header'),title=node('h2',sheet);
  title.id='npi-stage-dialog-title';
  const close=node('button','닫기');
- close.type='button';close.onclick=()=>stageDialog.close();
+ close.type='button';close.className='npi-dialog-close';close.onclick=()=>stageDialog.close();
  header.append(title,close);
  stageDialog.replaceChildren(header,node('p',stage+' · '+stageSummary(rows)));
  const source=sheets.find(item=>customer(item.customer)===active&&item.purpose===sheet);
@@ -141,6 +208,24 @@ function showStage(rows,stage){
    row.lot,stageIdentifiers(row),shipment(row),relLinks(row)
   ]));
   stageDialog.append(details);
+ }
+ const daily=[...(dailyBySheet.get(dailyKey(rows[0]))||[])];
+ if(daily.length){
+  const format=entries=>entries.map(entry=>[
+   link(entry.title||'Daily Tracker','../daily-tracker/',{qaTitle:entry.title||'',qaVersion:entry.versionId}),
+   entry.lots.join(' / '),entry.body,entry.dueDate
+  ]);
+  const headers=['Daily Tracker','Lot','Comment','Due date'];
+  const ongoing=daily.filter(entry=>entry.state==='On going');
+  const done=daily.filter(entry=>entry.state==='Done');
+  stageDialog.append(node('h3',ongoing.length?'Daily Tracker · On going':'Daily Tracker'));
+  if(ongoing.length)table(stageDialog,headers,format(ongoing));
+  if(done.length){
+   const details=node('details');
+   details.append(node('summary','Done 코멘트 · '+done.length+'건'));
+   table(details,headers,format(done));
+   stageDialog.append(details);
+  }
  }
  stageDialog.showModal();
 }
@@ -156,7 +241,9 @@ function stageCell(rows,stage){
   const button=node('button',sheet);
   button.type='button';button.className='npi-stage-button';
   button.setAttribute('aria-haspopup','dialog');
-  const status=NPIReliability.sheetStatus(sheetRows,plans);
+  const status=NPIReliability.sheetStatus(sheetRows,plans,lotMatches);
+  if(dailyBySheet.has(dailyKey(sheetRows[0])))button.classList.add('npi-daily-linked');
+  if(sheetRows.some(row=>matchesLotQuery(row,norm($('query').value))))button.classList.add('npi-lot-hit');
   if(status){
    button.dataset.relStatus=status;
    const badge=node('small',status==='done'?'Done':'On going');
@@ -171,7 +258,7 @@ function stageCell(rows,stage){
 function renderNpi(host){
  const query=norm($('query').value),sheetQuery=norm($('sheetQuery').value);
  const groups=groupSheets(records.filter(row=>row.customer===active),active)
-  .filter(group=>!query||group.rows.some(row=>norm(row.device).includes(query)||row.ids.some(id=>id.includes(query))))
+  .filter(group=>!query||group.rows.some(row=>norm(row.device).includes(query)||matchesLotQuery(row,query)))
   .map(group=>({...group,rows:group.rows.filter(row=>!sheetQuery||norm(row.sheet).includes(sheetQuery))}))
   .filter(group=>group.rows.length);
  if(!groups.length){host.append(node('p','표시할 NPI Lot이 없습니다.'));return;}
@@ -351,6 +438,7 @@ try{
   currentRecords();render();
   $('status').textContent='NPI 이력 조회 완료';
   if(!machineView){
+   loadDailyLinks(cloud).catch(error=>console.warn('Daily Tracker',error.message));
    const [rel,overrides]=await Promise.all([
     cloud.rows('relScheduleRaw'),
     cloud.rows('relScheduleStatus').catch(()=>[])
