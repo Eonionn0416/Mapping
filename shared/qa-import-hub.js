@@ -41,10 +41,7 @@
  const byRoute = new Map();
  for(const system of systems){
   system.cards = system.links.flatMap(path=>[...main.querySelectorAll('a[href="./apps/'+path+'"]')].map(card=>{
-   const result = document.createElement('span');
-   result.className = 'qa-import-card-result';
-   card.append(result);
-   return {card,result,href:card.getAttribute('href')};
+   return {card,href:card.getAttribute('href')};
   }));
   system.parts = new Map(system.paths.map(path=>[path,{percent:0}]));
   for(const path of system.paths)byRoute.set(path,system);
@@ -70,7 +67,6 @@
   const complete = parts.every(part=>part.percent===100);
   const failed = parts.some(part=>part.failed);
   const updated = parts.some(part=>part.updated);
-  const resultText = failed?'확인 실패':updated?'보고서 반영 완료':'신규 보고서 없음';
   system.bar.value = progress;
   system.description.textContent = complete
    ?parts.map(part=>part.message).filter(Boolean).join(' / ')
@@ -78,7 +74,8 @@
   system.bar.parentElement.title = system.name+' '+progress+'% · '+system.description.textContent;
   system.bar.parentElement.setAttribute('aria-label',system.bar.parentElement.title);
   system.bar.parentElement.dataset.failed = String(failed);
-  for(const {card,result,href} of system.cards){
+  system.bar.parentElement.dataset.updated = String(complete&&updated&&!failed);
+  for(const {card,href} of system.cards){
    if(complete){
     card.setAttribute('href',href);
     card.removeAttribute('aria-disabled');
@@ -86,7 +83,6 @@
     card.removeAttribute('href');
     card.setAttribute('aria-disabled','true');
    }
-   result.textContent = complete?resultText:'확인 중';
   }
  }
  function setRoute(path,percent,message,flags={}){
