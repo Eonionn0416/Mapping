@@ -3,6 +3,11 @@ import {publish,history} from '../../shared/report-history.js';
 import {episodes,balances,remaining,age,dateOf} from './core.js?v=20261207-release-comment';
 const $=s=>document.querySelector(s),collection='qaMesHoldEvents',today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});
 let all=[],chart,customerChart;
+const showApl=$('#showApl');
+
+function visibleRows(){
+ return showApl.checked?all:all.filter(row=>row.customer.trim().toUpperCase()!=='APL');
+}
 const operationNames = new Map([
   ['S01', 'DIE BANK'],
   ['N11', 'ASSY INTRANSIT'],
@@ -51,7 +56,7 @@ function detail(host,rows,date,release=false){
  for(const cell of host.querySelectorAll('tbody td:last-child')){const reason=document.createElement('span');reason.textContent=cell.textContent;reason.title=reason.textContent;cell.replaceChildren(reason);}
 }
 function render(){
- const customer=$('#customers').value,rows=all.filter(r=>!customer||customer===r.customer),now=today();
+ const customer=$('#customers').value,rows=visibleRows().filter(r=>!customer||customer===r.customer),now=today();
  const daily=balances(rows,now);
  table($('#summary'),['날짜','Customer','전일 이월 Lot','신규 Hold Lot','Hold Unit','당일 Release Lot','Release Unit','마감 미해제 Lot','미해제 Unit'],daily.summaryRows);
  const active=remaining(rows,now);detail($('#aged'),active.filter(r=>age(r,now)>30),now);
@@ -146,8 +151,17 @@ function render(){
  },{dragSelection:true});
  show();
 }
+function refreshView(){
+ const visible=visibleRows(), customers=[...new Set(visible.map(row=>row.customer))].sort();
+ const select=$('#customers'), last=select.value;
+ select.replaceChildren(new Option('전체 고객',''),...customers.map(customer=>new Option(customer,customer)));
+ select.value=customers.includes(last)?last:'';
+ render();
+ $('#status').textContent=visible.length+'건의 Hold 이력';
+}
 function update(events){
- all=episodes(events);const sel=$('#customers'),last=sel.value;sel.replaceChildren(new Option('전체 고객',''));for(const c of [...new Set(all.map(r=>r.customer))].sort())sel.add(new Option(c,c));sel.value=last;render();$('#status').textContent=all.length+'건의 Hold 이력';
+ all=episodes(events);
+ refreshView();
 }
 let events=new Map();const eventKey=r=>JSON.stringify([r.customer,r.lot,r.start,r.kind]);
 const cacheKey='snapshot:qaMesHoldEvents';
@@ -158,6 +172,8 @@ const cacheReady=QAReportCache.read(cacheKey).then(saved=>{
  update([...events.values()]);
 }).catch(()=>{});
 async function refresh(){await cacheReady;const list=await history(collection);for(const r of list)events.set(eventKey(r),r);update([...events.values()]);await cacheEvents()} 
-$('#customers').onchange=()=>{selected=null;render()};$('#reload').onclick=()=>refresh().catch(e=>$('#status').textContent=e.message);
+$('#customers').onchange=render;
+showApl.onchange=refreshView;
+$('#reload').onclick=()=>refresh().catch(e=>$('#status').textContent=e.message);
 let pending;QAAutoMail.start('meshold',()=>true,async f=>{const r=JSON.parse((await f.text()).replace(/^\uFEFF/,''));if(!r.lot||!r.customer||!/^\d{14}$/.test(r.start)||!['release','hold'].includes(r.kind))throw Error('메일 형식 확인 필요');await cacheReady;await publish(collection,eventKey(r),r);events.set(eventKey(r),r);clearTimeout(pending);pending=setTimeout(()=>{update([...events.values()]);cacheEvents()},400)},{label:'Hold / Release 메일 가져오기'});
 refresh().catch(e=>$('#status').textContent=e.message);
