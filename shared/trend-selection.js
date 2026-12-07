@@ -35,10 +35,16 @@ export function pickChart(chart,show,{dragSelection=false,hitTest,isSelectable=(
  const selected=new Set();let anchor,drag,suppressClick=false;
  const order=chart.data.datasets.flatMap((d,j)=>d.data.flatMap((v,i)=>v!=null&&(v!==0||d.type==='line')&&isSelectable(i,j)?[i+':'+j]:[])).sort((a,b)=>parseInt(a)-parseInt(b));
  const canvas=chart.canvas;canvas.tabIndex=0;
+ function markBounds(mark){
+  const {x,y,base=x,width,height}=mark;
+  if(width==null)return {left:x,top:y,right:x,bottom:y};
+  if(chart.options.indexAxis==='y')return {left:Math.min(base,x),top:y-height/2,right:Math.max(base,x),bottom:y+height/2};
+  return {left:x-width/2,top:Math.min(mark.base,y),right:x+width/2,bottom:Math.max(mark.base,y)};
+ }
  for(const d of chart.data.datasets){d.hoverBorderWidth=3;d.hoverBorderColor='#163d5c'}
  const plugin={id:'selectedMarks',afterDatasetsDraw(c){const ctx=c.ctx;ctx.save();ctx.strokeStyle='#163d5c';ctx.lineWidth=3;
  for(const key of selected){const [i,j]=key.split(':').map(Number),p=c.getDatasetMeta(j).data[i];if(!p)continue;
- if(p.width!=null)ctx.strokeRect(p.x-p.width/2,Math.min(p.base,p.y),p.width,Math.abs(p.base-p.y));else{ctx.beginPath();ctx.arc(p.x,p.y,6,0,2*Math.PI);ctx.stroke()}}
+ if(p.width!=null){const {left,top,right,bottom}=markBounds(p);ctx.strokeRect(left,top,right-left,bottom-top);}else{ctx.beginPath();ctx.arc(p.x,p.y,6,0,2*Math.PI);ctx.stroke()}}
  if(drag?.moved){
   const box=dragBox();
   ctx.fillStyle='#1267ae25';ctx.strokeStyle='#1267ae';ctx.lineWidth=1;
@@ -47,9 +53,9 @@ export function pickChart(chart,show,{dragSelection=false,hitTest,isSelectable=(
  ctx.restore()}};
  chart.config._config.plugins ||= [];
  chart.config.plugins.push(plugin);
- function paint(){show([...selected].map(s=>s.split(':').map(Number)));chart.draw()}
- chart.options.onClick=(e,h)=>{if(suppressClick)return;const hit=hitTest?hitTest(chart,e):h[0];if(!hit||!isSelectable(hit.index,hit.datasetIndex))return;const key=hit.index+':'+hit.datasetIndex;update(selected,order,key,anchor,e.native||e);if(!e.native?.shiftKey)anchor=key;canvas.focus({preventScroll:true});paint()};
- canvas.onkeydown=e=>{if(e.key==='Escape'){selected.clear();anchor=null}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){order.forEach(k=>selected.add(k))}else return;e.preventDefault();e.stopPropagation();paint()};
+ function paint(event){show([...selected].map(s=>s.split(':').map(Number)),event);chart.draw()}
+ chart.options.onClick=(e,h)=>{if(suppressClick)return;const hit=hitTest?hitTest(chart,e):h[0];if(!hit||!isSelectable(hit.index,hit.datasetIndex))return;const key=hit.index+':'+hit.datasetIndex;update(selected,order,key,anchor,e.native||e);if(!e.native?.shiftKey)anchor=key;canvas.focus({preventScroll:true});paint(e.native||e)};
+ canvas.onkeydown=e=>{if(e.key==='Escape'){selected.clear();anchor=null}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){order.forEach(k=>selected.add(k))}else return;e.preventDefault();e.stopPropagation();paint(e)};
  function dragBox(){
   const [x0,y0]=drag.start,[x1,y1]=drag.end;
   return {x:Math.min(x0,x1),y:Math.min(y0,y1),width:Math.abs(x1-x0),height:Math.abs(y1-y0)};
@@ -83,10 +89,10 @@ export function pickChart(chart,show,{dragSelection=false,hitTest,isSelectable=(
     const [i,j]=key.split(':').map(Number);
     const p=chart.getDatasetMeta(j).data[i];
     if(!chart.isDatasetVisible(j)||!p||p.skip||!Number.isFinite(p.x)||!Number.isFinite(p.y))continue;
-    const half=p.width==null?0:p.width/2, base=p.base??p.y;
-    if(p.x+half>=box.x&&p.x-half<=box.x+box.width&&Math.max(p.y,base)>=box.y&&Math.min(p.y,base)<=box.y+box.height)selected.add(key);
+    const {left,top,right,bottom}=markBounds(p);
+    if(right>=box.x&&left<=box.x+box.width&&bottom>=box.y&&top<=box.y+box.height)selected.add(key);
    }
-   drag=null;suppressClick=true;paint();
+   drag=null;suppressClick=true;paint(e);
    setTimeout(()=>{suppressClick=false},0);
   };
   canvas.onpointercancel=()=>{drag=null;chart.draw()};

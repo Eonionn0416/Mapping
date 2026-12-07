@@ -234,6 +234,9 @@ function matchesLotQuery(row,query){
  return C.norm(row.lot+' '+(row.device||'')).includes(query)||
   (row.customer==='MTK'&&mtkLotsMatch(row.lot,query));
 }
+function lotQueries(value){
+ return [...new Set(value.split(/[,;\r\n]+/).map(C.norm).filter(Boolean))];
+}
 function windowCohorts(source,equipmentRows,{from,to,process,machine},timeline=null){
  const groups=new Map();
  const equipmentById=new Map(C.latest(equipmentRows).map(row=>[identity(row.customer,row.lot,row.process),row]));
@@ -270,7 +273,7 @@ function applyComparisons(group,direction){
 }
 function buildResults(){
  const index=reportIndex(),settings=comparisonSettings();
- const customer=sandiskCustomer(C.customer($('customer').value)),lot=C.norm($('query').value);
+ const customer=sandiskCustomer(C.customer($('customer').value)),queries=lotQueries($('query').value);
  contextGroups=new Map();
  const groups=windowCohorts(mergedWindows(),equipment,settings,contextGroups);
  for(const rows of contextGroups.values())for(const w of rows){
@@ -295,7 +298,7 @@ function buildResults(){
    r.flag=[r.all,r.own].some(x=>Number.isFinite(x.p)&&x.p<.05);
    if(customer&&!C.norm(r.customer).includes(customer))continue;
    population.push(r);
-   if(matchesLotQuery(r,lot))visible.push(r);
+   if(!queries.length||queries.some(query=>matchesLotQuery(r,query)))visible.push(r);
   }
  }
  visible.sort((a,b)=>Number(b.flag)-Number(a.flag)||(Math.min(a.all.p??1,a.own.p??1)-Math.min(b.all.p??1,b.own.p??1))||b.hours-a.hours);
@@ -703,7 +706,14 @@ $('lotSearch').onclick=search;
 for(const id of ['customer','process','machine','query','from','to','direction']){
  $(id).addEventListener('input',clear);
  if(['customer','process','machine'].includes(id))for(const event of ['focus','input'])$(id).addEventListener(event,()=>lookup(''));
- $(id).addEventListener('keydown',e=>{if(e.key==='Enter')queueMicrotask(()=>{if(!e.defaultPrevented)search();});});
+ $(id).addEventListener('keydown',e=>{
+  if(e.key!=='Enter')return;
+  if(id==='query'){
+   if(!e.ctrlKey&&!e.metaKey)return;
+   e.preventDefault();search();return;
+  }
+  queueMicrotask(()=>{if(!e.defaultPrevented)search();});
+ });
 }
 $('resetSearch').onclick=()=>{for(const id of ['customer','process','machine','query'])$(id).value='';$('direction').value='high';$('from').value=start.toISOString().slice(0,10);$('to').value=today;clear();};
 $('saveSearch').onclick=async()=>{
