@@ -17,11 +17,21 @@
 .rel-tabs{display:flex;flex-wrap:wrap;gap:4px;margin:18px 0;border-bottom:1px solid #c9d9ea}
 .rel-tabs button{border:0;border-radius:0;background:transparent;color:#244766;min-height:44px;padding:8px 14px}
 .rel-tabs button[aria-pressed=true]{background:#1268ad;color:#fff;font-weight:700}
-.rel-panel-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
-.rel-panel-grid>.panel{min-width:0;margin:0}.rel-panel-grid .table-wrap{overflow:auto;max-width:100%}
-.rel-panel-grid .dhl-filters{flex-wrap:wrap}.rel-panel-grid .dhl-filters label{min-width:0}
+.rel-panel-grid{display:grid;grid-template-columns:minmax(0,3.25fr) minmax(260px,1fr);gap:16px}
+.rel-panel-grid>.panel{min-width:0;margin:0}
+.rel-panel-grid .table-wrap{overflow:auto;max-width:100%}
+#summary .table-wrap table{min-width:0;white-space:normal}
+#summary .table-wrap th{white-space:normal}
+#summary .table-wrap td:nth-child(-n+4){overflow-wrap:anywhere}
+#summary .table-wrap .delay-apply{white-space:normal}
+.rel-panel-grid>.dhl-card{display:flex;flex-direction:column}
+.rel-panel-grid>.dhl-card .dhl-filters{flex-wrap:wrap}
+.rel-panel-grid>.dhl-card .dhl-filters label{flex:1 1 150px;min-width:0}
+#dhlResults{min-height:0;overflow:auto;margin-top:16px}
+@media(min-width:1181px){#dhlResults{flex:1 1 0;contain:size}}
 #relCustomerView[hidden],#relDuration[hidden],#relMaker[hidden]{display:none}
-@media(max-width:1000px){.rel-panel-grid{grid-template-columns:1fr}}
+@media(max-width:1180px){.rel-panel-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){#summary .table-wrap table{min-width:680px}}
 </style><style>
 #dropZone{margin-top:12px}
 .rel-panel-grid>#reports,.rel-panel-grid>#pcn,.rel-panel-grid>#uploadedReports{grid-column:1/-1}
@@ -161,7 +171,7 @@
         </table>
       </div>
     </section>
-<section class="panel dhl-card" id="dhl"><h2>DHL 조회</h2><div class="dhl-filters"><label>DHL# <input id="dhlSearch" type="search" placeholder="예: 7145005921"></label><button type="button" onclick="document.getElementById('dhlSearch').value='';document.getElementById('dhlSearch').dispatchEvent(new Event('input'))">검색 초기화</button></div><div id="dhlResults" style="overflow:auto;margin-top:16px"></div></section>
+<section class="panel dhl-card" id="dhl"><h2>DHL 조회</h2><div class="dhl-filters"><label>DHL# <input id="dhlSearch" type="search" placeholder="예: 7145005921"></label><button type="button" onclick="document.getElementById('dhlSearch').value='';document.getElementById('dhlSearch').dispatchEvent(new Event('input'))">검색 초기화</button></div><div id="dhlResults"></div></section>
 <section class="panel" id="reports">
       <div class="panel-header"><div><p class="section-kicker">01 / CUSTOMER REPORTS</p><h2>Report 발송 관리 <span id="reportCount" class="count-label"></span></h2><p>발송일과 승인을 저장하면 다운로드 Excel에도 반영됩니다. Interim 발송은 주황색, Full 발송은 초록색 탭으로 표시합니다.</p></div></div>
       <div class="table-wrap report-wrap"><table><thead><tr><th>Plan</th><th>Report</th><th>Due date</th><th>Delay</th><th>Send to Cust</th><th>Approval</th><th></th></tr></thead><tbody id="reportBody"></tbody></table></div>
