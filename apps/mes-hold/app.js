@@ -55,9 +55,59 @@ function detail(host,rows,date,release=false){
  table(host,['Customer','Lot','Device','공정','Hold date',...(release?['Release date']:[]),'경과일','Unit Qty','Hold 사유'],rows.map(r=>[r.customer,r.lot,r.device,operationLabel(r.operation),dateOf(r.start),...(release?[dateOf(r.end)]:[]),age(r,release?dateOf(r.end):date),r.qty,r.reason||r.code]),rows.map(r=>age(r,date)>30?'aged':''));
  for(const cell of host.querySelectorAll('tbody td:last-child')){const reason=document.createElement('span');reason.textContent=cell.textContent;reason.title=reason.textContent;cell.replaceChildren(reason);}
 }
+function dailySeries(daily,customers){
+ const colors=['#1677bf','#087d64','#b45b21','#a02e66','#5564b2','#007d91','#926617',
+  '#537731','#ae3d39','#496875','#8561a5','#547ebf','#247a7b','#b04b82'];
+ const palette=new Map(customers.map((name,index)=>[name,colors[index%colors.length]]));
+ const byCustomer=new Map(),openingByDay=new Map();
+ for(const [date,name,opening,holds,,releases] of daily.summaryRows){
+  if(!byCustomer.has(name))byCustomer.set(name,new Map());
+  byCustomer.get(name).set(date,{holds,releases});
+  openingByDay.set(date,(openingByDay.get(date)||0)+opening);
+ }
+ const legend=$('#dailyCustomers');
+ legend.replaceChildren();
+ const sets=[];
+ for(const [name,color] of palette){
+  const dates=byCustomer.get(name);
+  if(!dates)continue;
+  const swatch=document.createElement('i'),item=document.createElement('span');
+  swatch.style.backgroundColor=color;
+  item.append(swatch,document.createTextNode(name));
+  legend.append(item);
+  for(const [key,label,fill] of [['holds','신규 Hold',color],['releases','당일 Release',color+'85']]){
+   sets.push({label:name+' · '+label,customer:name,key,stack:key,backgroundColor:fill,
+    data:daily.days.map(({day})=>dates.get(day)?.[key]??0)});
+  }
+ }
+ const monthly=daily.days.map((row,index)=>{
+  const next=daily.days[index+1];
+  return !next||row.day.slice(0,7)!==next.day.slice(0,7)?row.closing:null;
+ });
+ sets.push({label:'Monthly Non released',key:'closing',stack:'closing',type:'line',borderColor:'#7743a6',
+  backgroundColor:'#7743a6',order:-1,spanGaps:true,pointRadius:4,data:monthly});
+ for(const [key,label,color,pointStyle] of [['holds','Hold rate','#174e8a','circle'],['releases','Release rate','#056642','triangle']]){
+  const data=daily.days.map(row=>{
+   const workload=(openingByDay.get(row.day)||0)+row.holds;
+   return workload?100*row[key]/workload:null;
+  });
+  sets.push({label,key,isRate:true,type:'line',yAxisID:'rate',showLine:false,order:-2,
+   borderColor:color,backgroundColor:color,pointStyle,pointRadius:4,data});
+ }
+ return sets;
+}
 function render(){
  const customer=$('#customers').value,rows=visibleRows().filter(r=>!customer||customer===r.customer),now=today();
  const daily=balances(rows,now);
+ const days=daily.days.map(row=>row.day);
+ const sets=dailySeries(daily,[...new Set(all.map(row=>row.customer))].sort());
+ const matchesDaily=(row,[index,series])=>{
+  const date=days[index],{customer,key}=sets[series];
+  if(customer&&row.customer!==customer)return false;
+  if(key==='holds')return dateOf(row.start)===date;
+  if(key==='releases')return row.end&&dateOf(row.end)===date;
+  return dateOf(row.start)<=date&&(!row.end||dateOf(row.end)>date);
+ };
  table($('#summary'),['날짜','Customer','전일 이월 Lot','신규 Hold Lot','Hold Unit','당일 Release Lot','Release Unit','마감 미해제 Lot','미해제 Unit'],daily.summaryRows);
  const active=remaining(rows,now);detail($('#aged'),active.filter(r=>age(r,now)>30),now);
  let selected=[],pickedCustomers=new Set(),dailyControl,customerControl;
@@ -65,13 +115,7 @@ function render(){
   const dates=selected.length?[...new Set(selected.map(([index])=>days[index]))].sort():[now];
   const released=rows.filter(r=>r.end&&dateOf(r.end)<=now&&(dates.includes(dateOf(r.end))||dates.includes(dateOf(r.start))));
   const dayLabel=stamp=>dateOf(stamp).slice(5).split('-').map(Number).join('/');
-  const matches=(row)=>selected.some(([index,series])=>{
-   const date=days[index];
-   if(series===0)return dateOf(row.start)===date;
-   if(series===1)return row.end&&dateOf(row.end)===date;
-   return dateOf(row.start)<=date&&(!row.end||dateOf(row.end)>date);
-  });
-  const matched=new Set(pickedCustomers.size?active.filter(row=>pickedCustomers.has(row.customer)):selected.length?rows.filter(matches):[]);
+  const matched=new Set(pickedCustomers.size?active.filter(row=>pickedCustomers.has(row.customer)):rows.filter(row=>selected.some(key=>matchesDaily(row,key))));
   const entries=[
    ...active.map(row=>({row,status:dayLabel(row.start)+' Holded',style:'current'})),
    ...[...new Set([...released,...[...matched].filter(row=>!active.includes(row)&&row.end&&dateOf(row.end)<=now)])]
@@ -112,13 +156,16 @@ function render(){
   });
  }
  chart?.destroy();customerChart?.destroy();
- const days=daily.days.map(row=>row.day);
- const sets=[
-  {label:'신규 Hold',key:'holds',backgroundColor:'#1677bf'},
-  {label:'당일 Release',key:'releases',backgroundColor:'#0eaaa7'},
-  {label:'마감 미해제',key:'closing',type:'line',borderColor:'#7743a6',backgroundColor:'#7743a6',order:-1}
- ].map(series=>({...series,data:daily.days.map(day=>day[series.key])}));
- chart=new Chart($('#dailyChart'),{type:'bar',data:{labels:days,datasets:sets},options:{maintainAspectRatio:false,scales:{y:{beginAtZero:true,title:{display:true,text:'Lot 수'},ticks:{precision:0}}}}});
+ chart=new Chart($('#dailyChart'),{type:'bar',data:{labels:days,datasets:sets},options:{
+  maintainAspectRatio:false,
+  plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>ctx.dataset.isRate?
+   ctx.dataset.label+' · '+ctx.raw.toFixed(1)+'%':ctx.dataset.label+' · '+ctx.raw+' Lot'}}},
+  scales:{
+   x:{stacked:true},
+   y:{stacked:true,beginAtZero:true,title:{display:true,text:'Lot 수'},ticks:{precision:0}},
+   rate:{position:'right',min:0,max:100,grid:{drawOnChartArea:false},ticks:{callback:value=>value+'%'}}
+  }
+ }});
  const counts=new Map();
  for(const row of active)counts.set(row.customer,(counts.get(row.customer)||0)+1);
  const ranked=[...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
@@ -132,8 +179,12 @@ function render(){
  },options:{maintainAspectRatio:false,plugins:{tooltip:{callbacks:{label:ctx=>ctx.datasetIndex===0?ctx.raw+' Lot · 전체의 '+(ctx.raw/active.length*100).toFixed(1)+'%':'누적 '+ctx.raw.toFixed(1)+'%'}}},scales:{y:{beginAtZero:true,ticks:{precision:0}},share:{position:'right',min:0,max:100,ticks:{callback:v=>v+'%'},grid:{drawOnChartArea:false}}}}});
  function paintCharts(picked,skip){
   if(skip!=='daily'){
-   const starts=new Set(picked.map(r=>dateOf(r.start))),ends=new Set(picked.filter(r=>r.end).map(r=>dateOf(r.end)));
-   dailyControl.selectWhere((i,j)=>j===0?starts.has(days[i]):j===1?ends.has(days[i]):false);
+   const events=new Set();
+   for(const row of picked){
+    events.add(JSON.stringify([row.customer,'holds',dateOf(row.start)]));
+    if(row.end)events.add(JSON.stringify([row.customer,'releases',dateOf(row.end)]));
+   }
+   dailyControl.selectWhere((i,j)=>events.has(JSON.stringify([sets[j].customer,sets[j].key,days[i]])));
   }
   if(skip!=='customer'){
    const activePicked=new Set(picked.filter(r=>!r.end||dateOf(r.end)>now).map(r=>r.customer));
@@ -142,9 +193,9 @@ function render(){
  }
  dailyControl=pickChart(chart,keys=>{
   selected=keys;pickedCustomers.clear();
-  const picked=rows.filter(r=>keys.some(([i,j])=>j===0?dateOf(r.start)===days[i]:j===1?r.end&&dateOf(r.end)===days[i]:dateOf(r.start)<=days[i]&&(!r.end||dateOf(r.end)>days[i])));
+  const picked=rows.filter(row=>keys.some(key=>matchesDaily(row,key)));
   paintCharts(picked,'daily');show();
- },{dragSelection:true});
+ },{dragSelection:true,isSelectable:(i,j)=>sets[j].data[i]!=null&&(sets[j].key==='closing'||sets[j].data[i]>0)});
  customerControl=pickChart(customerChart,keys=>{
   selected=[];pickedCustomers=new Set(keys.map(([i])=>ranked[i][0]));
   paintCharts(active.filter(r=>pickedCustomers.has(r.customer)),'customer');show();
