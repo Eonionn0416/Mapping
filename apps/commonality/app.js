@@ -818,6 +818,54 @@ function linkLotDetails(panel,members){
  panel.addEventListener('keydown',activate);
 }
 
+function yieldTrend(rows){
+ const series=[
+  {key:'Bump',label:'Bump',color:'#166bb1'},
+  {key:'Assy',label:'Assy',color:'#00796c'},
+  {key:'FT',label:'Test',color:'#83459e'}
+ ];
+ const heading='<figcaption>Bump · Assy · Test Yield Trend</figcaption>';
+ let min=Infinity,max=-Infinity;
+ for(const row of rows)for(const {key} of series){
+  const value=row.yields[key];
+  if(!Number.isFinite(value))continue;
+  min=Math.min(min,value);
+  max=Math.max(max,value);
+ }
+ if(min===Infinity)return '<figure class="yield-trend">'+heading+'<p>표시할 Yield 데이터가 없습니다.</p></figure>';
+
+ const low=Math.floor(Math.min(99,min)),high=Math.ceil(Math.max(100,max));
+ const width=Math.max(650,rows.length*76+92),left=65,right=width-27,top=19,bottom=157;
+ const x=index=>left+(index+.5)*(right-left)/rows.length;
+ const y=value=>bottom-(value-low)*(bottom-top)/(high-low);
+ const grid=Array.from({length:5},(_,i)=>{
+  const value=low+(high-low)*i/4,yy=y(value);
+  return '<path d="M'+left+' '+yy+' H'+right+'" stroke="#dce6f0"/>'
+   +'<text x="'+(left-8)+'" y="'+(yy+4)+'" text-anchor="end">'+fmt(value)+'%</text>';
+ }).join('');
+ const labels=rows.map((row,index)=>{
+  const xx=x(index),yy=bottom+14;
+  return '<text x="'+xx+'" y="'+yy+'" text-anchor="end" transform="rotate(-35 '+xx+' '+yy+')">'+esc(row.lot)+'</text>';
+ }).join('');
+ const lines=series.map(({key,label,color})=>{
+  let path='',dots='',previous=false;
+  rows.forEach((row,index)=>{
+   const value=row.yields[key];
+   if(!Number.isFinite(value)){previous=false;return;}
+   const xx=x(index),yy=y(value);
+   path+=(previous?' L':' M')+xx+' '+yy;
+   const text=label+' Yield · '+row.customer+' '+row.lot+' · '+fmt(value)+'% · '+row.start;
+   dots+='<circle cx="'+xx+'" cy="'+yy+'" r="4" fill="'+color+'" stroke="#fff"><title>'+esc(text)+'</title></circle>';
+   previous=true;
+  });
+  return '<path d="'+path+'" fill="none" stroke="'+color+'" stroke-width="2"/>'+dots;
+ }).join('');
+ const legend=series.map(({label,color})=>'<span><i style="color:'+color+'"></i>'+label+' %</span>').join('');
+ return '<figure class="yield-trend">'+heading+'<div class="window-key">'+legend+'</div><div class="yield-trend-scroll">'
+  +'<svg role="img" aria-label="표의 Lot 순서별 Bump, Assy, Test 수율" viewBox="0 0 '+width+' 245" style="min-width:'+width+'px" font-size="12" fill="#475b70">'
+  +grid+labels+lines+'</svg></div></figure>';
+}
+
 function selectionPanel(cohort,members,anchors=members,localPeers=null){
  const showLocal=localPeers!==null;
  const anchorIds=new Set(anchors.map(row=>row.id));
@@ -847,7 +895,7 @@ function selectionPanel(cohort,members,anchors=members,localPeers=null){
   +'<div class="lot-layout">'
   +windowPlot(members,{...stats,local:localStats},ownLabel)
   +table([...headers,...stages.map(x=>x+' %')],records,cellContent)
-  +'</div></section>';
+  +'</div>'+yieldTrend(members)+'</section>';
 }
 
 function windowPlot(members,stats,ownLabel,trend=false){
