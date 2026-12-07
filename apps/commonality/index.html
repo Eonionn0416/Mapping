@@ -15,7 +15,11 @@
 .timeline-options .timeline-filter-search{position:sticky;top:0;z-index:1;width:100%;min-height:30px;padding:4px 7px;margin:0 0 4px;font-size:13px}
 .timeline-filter-empty{margin:5px 6px;color:#627b92}
 .anchor-label{color:#7540a3;font-weight:700}
-.machine-options .anchor-label{color:#146bbb}
+.machine-options .anchor-label{color:inherit}
+.machine-options label:has(.anchor-label) input[type=checkbox]{appearance:none;display:inline-grid;place-items:center;flex:0 0 15px;width:15px;height:15px;padding:0;border:1px solid #146bbb;border-radius:3px;background:#146bbb;cursor:pointer}
+.machine-options label:has(.anchor-label) input[type=checkbox]:checked::after{content:"";width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
+.machine-options label:has(.anchor-label) input[type=checkbox]:focus-visible{outline:2px solid #193e64;outline-offset:2px}
+@media(forced-colors:active){.machine-options label:has(.anchor-label) input[type=checkbox]{background:Highlight;border-color:Highlight;forced-color-adjust:none}.machine-options label:has(.anchor-label) input[type=checkbox]:checked::after{border-color:HighlightText}}
 .comparison-p{display:block;color:#627b92;margin-top:2px}
 .comparison-p.significant{font-weight:700;border-radius:4px;padding:1px 3px}
 .comparison-all.significant{color:#592d90;background:#eadcfb}
