@@ -429,16 +429,16 @@ function timelineRows(matches,anchors){
   return (Number.isFinite(aTime)?aTime:Infinity)-(Number.isFinite(bTime)?bTime:Infinity)||a.lot.localeCompare(b.lot);
  });
 }
-function checkboxChoices(host,choices,selected,label,onChange,anchorValues){
+function checkboxChoices({list,updateMatches},choices,selected,label,onChange,anchorValues){
  const options=[...new Set([...choices,...selected,...anchorValues])].sort((a,b)=>label(a).localeCompare(label(b)));
- host.replaceChildren();
+ list.replaceChildren();
  for(const value of options){
   const item=document.createElement('label'),input=document.createElement('input');
   input.type='checkbox';input.value=value;input.checked=selected.has(value);
   input.onchange=()=>{
    if(input.checked)selected.add(value);else selected.delete(value);
    onChange();
-   [...host.querySelectorAll('input')].find(option=>option.value===value)?.focus({preventScroll:true});
+   [...list.querySelectorAll('input')].find(option=>option.value===value)?.focus({preventScroll:true});
   };
   const name=document.createElement('span');
   name.textContent=label(value);
@@ -447,9 +447,9 @@ function checkboxChoices(host,choices,selected,label,onChange,anchorValues){
    name.title='검색 결과에서 선택한 Lot';
   }
   item.append(input,name);
-  host.append(item);
+  list.append(item);
  }
- if(!options.length)host.textContent='표에 표시된 항목 없음';
+ updateMatches();
 }
 function timelineFilter(label){
  const button=document.createElement('button');
@@ -461,6 +461,32 @@ function timelineFilter(label){
  options.popover='auto';
  options.setAttribute('aria-label',label+' 필터');
  button.popoverTargetElement=options;
+ const search=document.createElement('input'),list=document.createElement('div'),empty=document.createElement('p');
+ search.type='search';
+ search.className='timeline-filter-search';
+ search.placeholder=label+' 검색';
+ search.setAttribute('aria-label',search.placeholder);
+ search.autofocus=true;
+ empty.className='timeline-filter-empty';
+ empty.setAttribute('role','status');
+ options.append(search,list,empty);
+ function updateMatches(){
+  const query=C.norm(search.value);
+  let shown=0;
+  for(const choice of list.children){
+   choice.hidden=!C.norm(choice.textContent).includes(query);
+   if(!choice.hidden)shown++;
+  }
+  empty.hidden=shown>0;
+  empty.textContent=query?'검색 결과 없음':'표에 표시된 항목 없음';
+ }
+ search.addEventListener('input',updateMatches);
+ search.addEventListener('keydown',event=>{
+  if(event.key!=='Escape')return;
+  event.preventDefault();
+  options.hidePopover();
+  button.focus({preventScroll:true});
+ });
  options.addEventListener('beforetoggle',event=>{
   if(event.newState!=='open')return;
   const rect=button.getBoundingClientRect(),width=Math.min(200,window.innerWidth-16);
@@ -471,7 +497,7 @@ function timelineFilter(label){
   options.style.bottom=opensUp?window.innerHeight-rect.top+4+'px':'auto';
   options.style.maxHeight=Math.min(240,Math.max(48,opensUp?above:below))+'px';
  });
- return {button,options};
+ return {button,options,list,updateMatches};
 }
 function closeTimelineFilters(event){
  for(const menu of $('comparison').querySelectorAll('.timeline-options:popover-open')){
@@ -561,8 +587,8 @@ function details(){
      for(const entry of rankLots(peers,direction,expanded))entry.row.local=entry;
      const customerChoices=customers.size?[...matches,...neighbors(empty,machines)]:matches;
      const machineChoices=machines.size?[...matches,...neighbors(customers,empty)]:matches;
-     checkboxChoices(customerFilter.options,customerChoices.map(row=>row.customer),customers,v=>v,render,anchorCustomers);
-     checkboxChoices(machineFilter.options,machineChoices.flatMap(row=>row.machines.length?row.machines:['']),machines,v=>v||'미기록',render,anchorMachines);
+     checkboxChoices(customerFilter,customerChoices.map(row=>row.customer),customers,v=>v,render,anchorCustomers);
+     checkboxChoices(machineFilter,machineChoices.flatMap(row=>row.machines.length?row.machines:['']),machines,v=>v||'미기록',render,anchorMachines);
      customerFilter.button.textContent='Customer'+(customers.size?' ('+customers.size+')':'');
      machineFilter.button.textContent='장비 #'+(machines.size?' ('+machines.size+')':'');
     }
