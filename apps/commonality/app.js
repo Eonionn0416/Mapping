@@ -445,11 +445,42 @@ function checkboxChoices(host,choices,selected,label,onChange){
  }
  if(!options.length)host.textContent='표에 표시된 항목 없음';
 }
+function timelineFilter(label){
+ const button=document.createElement('button');
+ button.type='button';
+ button.className='timeline-filter-button';
+ button.textContent=label;
+ const options=document.createElement('div');
+ options.className='timeline-options';
+ options.popover='auto';
+ options.setAttribute('aria-label',label+' 필터');
+ button.popoverTargetElement=options;
+ options.addEventListener('beforetoggle',event=>{
+  if(event.newState!=='open')return;
+  const rect=button.getBoundingClientRect(),width=Math.min(200,window.innerWidth-16);
+  options.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-width-8))+'px';
+  const below=window.innerHeight-rect.bottom-12,above=rect.top-12;
+  const opensUp=below<160&&above>below;
+  options.style.top=opensUp?'auto':rect.bottom+4+'px';
+  options.style.bottom=opensUp?window.innerHeight-rect.top+4+'px':'auto';
+  options.style.maxHeight=Math.min(240,Math.max(48,opensUp?above:below))+'px';
+ });
+ return {button,options};
+}
+function closeTimelineFilters(event){
+ for(const menu of $('comparison').querySelectorAll('.timeline-options:popover-open')){
+  if(!menu.contains(event.target instanceof Node?event.target:null))menu.hidePopover();
+ }
+}
+document.addEventListener('scroll',closeTimelineFilters,true);
+window.addEventListener('resize',closeTimelineFilters);
+
 function details(){
  const host=$('comparison'),selected=visible.filter(r=>selection.has(r.id));
  detailObserver?.disconnect();
  host.replaceChildren();if(!selected.length)return;
  host.innerHTML='<h3>Timeline 별 전후 Lot 포함</h3>';
+ const timelineControls=document.createElement('div');timelineControls.className='timeline-controls';
  const toggle=document.createElement('label');toggle.className='neighbor-switch';
  const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=neighborsEnabled;checkbox.setAttribute('aria-label','전후 Lot 포함');
  const track=document.createElement('span');track.className='neighbor-track';track.innerHTML='<span class="neighbor-state">'+(neighborsEnabled?'On':'Off')+'</span><span class="neighbor-thumb">전후 Lot</span>';
@@ -463,11 +494,11 @@ function details(){
    finally{busy=false;checkbox.disabled=false;const loading=$('commonalityLoading');if(loading)loading.hidden=true;}
   }
   details();
- };toggle.append(checkbox,track);host.append(toggle);
+ };toggle.append(checkbox,track);
  const control=document.createElement('label');control.textContent='전후 # Lot ';
  const input=document.createElement('input');input.type='number';input.min='5';input.step='5';input.value=neighborCount;input.disabled=!neighborsEnabled;input.style.width='90px';
  input.onchange=()=>{neighborCount=Math.max(5,Math.round((Number(input.value)||5)/5)*5);details();};
- control.append(input);host.append(control);
+ control.append(input);timelineControls.append(toggle,control);host.append(timelineControls);
  const pending=new Map();
  const fragment=document.createDocumentFragment();
  function addDetail(render){
@@ -486,11 +517,10 @@ function details(){
    if(!timelineFilters.has(key))timelineFilters.set(key,{customers:new Set(),machines:new Set()});
    const {customers,machines}=timelineFilters.get(key);
    const empty=new Set(),direction=$('direction').value;
-   const controls=document.createElement('div');controls.className='timeline-filters';
-   controls.innerHTML='<details><summary>Customer</summary><div class="timeline-options"></div></details><details><summary>장비 #</summary><div class="timeline-options"></div></details>';
-   const [customerOptions,machineOptions]=controls.querySelectorAll('.timeline-options');
-   const [customerHeading,machineHeading]=controls.querySelectorAll('summary');
+   const customerFilter=timelineFilter('Customer'),machineFilter=timelineFilter('장비 #');
    const render=()=>{
+    const openFilter=[customerFilter,machineFilter].find(filter=>filter.options.matches(':popover-open'));
+    openFilter?.options.hidePopover();
     const neighbors=(cust,tools)=>neighborRows(source,members,neighborCount,cust,tools);
     const matches=neighborsEnabled?neighbors(customers,machines):null;
     const expanded=(matches?timelineRows(matches,members):members).map(row=>({...row}));
@@ -507,13 +537,18 @@ function details(){
      for(const entry of rankLots(peers,direction,expanded))entry.row.local=entry;
      const customerChoices=customers.size?[...matches,...neighbors(empty,machines)]:matches;
      const machineChoices=machines.size?[...matches,...neighbors(customers,empty)]:matches;
-     checkboxChoices(customerOptions,customerChoices.map(row=>row.customer),customers,v=>v,render);
-     checkboxChoices(machineOptions,machineChoices.flatMap(row=>row.machines.length?row.machines:['']),machines,v=>v||'미기록',render);
-     customerHeading.textContent='Customer'+(customers.size?' ('+customers.size+')':'');
-     machineHeading.textContent='장비 #'+(machines.size?' ('+machines.size+')':'');
+     checkboxChoices(customerFilter.options,customerChoices.map(row=>row.customer),customers,v=>v,render);
+     checkboxChoices(machineFilter.options,machineChoices.flatMap(row=>row.machines.length?row.machines:['']),machines,v=>v||'미기록',render);
+     customerFilter.button.textContent='Customer'+(customers.size?' ('+customers.size+')':'');
+     machineFilter.button.textContent='장비 #'+(machines.size?' ('+machines.size+')':'');
     }
     block.innerHTML=selectionPanel(cohort,expanded,members,matches?peers:null);
-    if(neighborsEnabled)block.querySelector('h4').after(controls);
+    if(neighborsEnabled){
+     const headers=block.querySelectorAll('thead th');
+     headers[0].replaceChildren(customerFilter.button,customerFilter.options);
+     headers[2].replaceChildren(machineFilter.button,machineFilter.options);
+     openFilter?.button.click();
+    }
     const anchors=new Set(members.map(row=>row.id));
     block.querySelectorAll('tbody tr').forEach((row,index)=>{
      if(!expanded[index]||!anchors.has(expanded[index].id))return;
