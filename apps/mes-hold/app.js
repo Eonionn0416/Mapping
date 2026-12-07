@@ -2,7 +2,7 @@ import {pickChart,pickTable} from '../../shared/trend-selection.js?v=202612-hold
 import {publish,history} from '../../shared/report-history.js';
 import {episodes,balances,remaining,age,dateOf} from './core.js?v=20261207-release-comment';
 const $=s=>document.querySelector(s),collection='qaMesHoldEvents',today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});
-let all=[],chart,customerChart;
+let all=[],chart,customerChart,paretoChart;
 const showApl=$('#showApl');
 
 function visibleRows(){
@@ -96,9 +96,65 @@ function dailySeries(daily,customers){
  }
  return sets;
 }
+function monthlyHoldReasons(rows,month,customer){
+ const reasons=new Map();
+ for(const row of rows){
+  if(!dateOf(row.start).startsWith(month)||(customer&&row.customer!==customer))continue;
+  const full=(row.reason||row.code||'사유 미기록').trim();
+  const label=full.replace(/^(?:Act|Actual) Yield\s*:\s*\d+(?:\.\d+)?\s*%?\s*[,;:]\s*(?=\S)/i,'');
+  const key=label.replace(/\s+/g,' ').toLowerCase();
+  const entry=reasons.get(key)||{label,count:0};
+  entry.count++;
+  reasons.set(key,entry);
+ }
+ return [...reasons.values()].sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label));
+}
+function renderMonthlyPareto(rows){
+ const month=$('#holdParetoMonth'),customer=$('#holdParetoCustomer');
+ const months=[...new Set(rows.map(row=>dateOf(row.start).slice(0,7)))].sort().reverse();
+ const customers=[...new Set(rows.map(row=>row.customer))].sort();
+ const lastMonth=month.value,lastCustomer=customer.value;
+ month.replaceChildren(...months.map(value=>new Option(value,value)));
+ month.value=months.includes(lastMonth)?lastMonth:months[0]||'';
+ customer.replaceChildren(new Option('전체 고객',''),...customers.map(value=>new Option(value,value)));
+ customer.value=customers.includes(lastCustomer)?lastCustomer:$('#customers').value;
+ function drawPareto(){
+  paretoChart?.destroy();
+  paretoChart=null;
+  const reasons=monthlyHoldReasons(rows,month.value,customer.value);
+  const area=$('#holdParetoArea'),status=$('#holdParetoStatus');
+  area.hidden=!reasons.length;
+  if(!reasons.length){status.textContent='선택한 월과 고객의 Hold 이력이 없습니다.';return;}
+  const total=reasons.reduce((sum,row)=>sum+row.count,0);
+  status.textContent='Hold '+total.toLocaleString()+'건';
+  const labels=reasons.map(row=>row.label);
+  let cumulative=0;
+  $('#holdParetoPlot').style.height=Math.max(280,reasons.length*28+80)+'px';
+  paretoChart=new Chart($('#holdParetoChart'),{
+   type:'bar',data:{labels,datasets:[
+    {label:'Hold 건수',data:reasons.map(row=>row.count),backgroundColor:'#1677bf',order:1},
+    {label:'누적 비율',type:'line',xAxisID:'share',data:reasons.map(row=>100*(cumulative+=row.count)/total),
+     borderColor:'#087d64',backgroundColor:'#087d64',order:0}
+   ]},
+   options:{
+    indexAxis:'y',maintainAspectRatio:false,
+    plugins:{tooltip:{callbacks:{label:ctx=>ctx.dataset.xAxisID==='share'?
+     '누적 비율 · '+ctx.raw.toFixed(1)+'%':'Hold · '+ctx.raw+'건'}}},
+    scales:{
+     x:{beginAtZero:true,ticks:{precision:0},title:{display:true,text:'Hold 건수'}},
+     share:{axis:'x',position:'top',min:0,max:100,grid:{drawOnChartArea:false},ticks:{callback:v=>v+'%'}},
+     y:{ticks:{autoSkip:false,callback(value){const label=this.getLabelForValue(value);return label.length>42?label.slice(0,41)+'…':label;}}}
+    }
+   }
+  });
+ }
+ month.onchange=customer.onchange=drawPareto;
+ drawPareto();
+}
 function render(){
  const customer=$('#customers').value,rows=visibleRows().filter(r=>!customer||customer===r.customer),now=today();
  const daily=balances(rows,now);
+ renderMonthlyPareto(rows);
  const days=daily.days.map(row=>row.day);
  const sets=dailySeries(daily,[...new Set(all.map(row=>row.customer))].sort());
  const matchesDaily=(row,[index,series])=>{
