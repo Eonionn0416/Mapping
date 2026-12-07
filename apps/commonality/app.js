@@ -429,8 +429,8 @@ function timelineRows(matches,anchors){
   return (Number.isFinite(aTime)?aTime:Infinity)-(Number.isFinite(bTime)?bTime:Infinity)||a.lot.localeCompare(b.lot);
  });
 }
-function checkboxChoices(host,choices,selected,label,onChange){
- const options=[...new Set([...choices,...selected])].sort((a,b)=>label(a).localeCompare(label(b)));
+function checkboxChoices(host,choices,selected,label,onChange,anchorValues){
+ const options=[...new Set([...choices,...selected,...anchorValues])].sort((a,b)=>label(a).localeCompare(label(b)));
  host.replaceChildren();
  for(const value of options){
   const item=document.createElement('label'),input=document.createElement('input');
@@ -440,7 +440,13 @@ function checkboxChoices(host,choices,selected,label,onChange){
    onChange();
    [...host.querySelectorAll('input')].find(option=>option.value===value)?.focus({preventScroll:true});
   };
-  item.append(input,document.createTextNode(label(value)));
+  const name=document.createElement('span');
+  name.textContent=label(value);
+  if(anchorValues.has(value)){
+   name.className='anchor-label';
+   name.title='검색 결과에서 선택한 Lot';
+  }
+  item.append(input,name);
   host.append(item);
  }
  if(!options.length)host.textContent='표에 표시된 항목 없음';
@@ -516,6 +522,8 @@ function details(){
    const source=contextGroups.get(key)||cohort;
    if(!timelineFilters.has(key))timelineFilters.set(key,{customers:new Set(),machines:new Set()});
    const {customers,machines}=timelineFilters.get(key);
+   const anchorCustomers=new Set(members.map(row=>row.customer));
+   const anchorMachines=new Set(members.flatMap(row=>row.machines.length?row.machines:['']));
    const empty=new Set(),direction=$('direction').value;
    const customerFilter=timelineFilter('Customer'),machineFilter=timelineFilter('장비 #');
    const render=()=>{
@@ -537,8 +545,8 @@ function details(){
      for(const entry of rankLots(peers,direction,expanded))entry.row.local=entry;
      const customerChoices=customers.size?[...matches,...neighbors(empty,machines)]:matches;
      const machineChoices=machines.size?[...matches,...neighbors(customers,empty)]:matches;
-     checkboxChoices(customerFilter.options,customerChoices.map(row=>row.customer),customers,v=>v,render);
-     checkboxChoices(machineFilter.options,machineChoices.flatMap(row=>row.machines.length?row.machines:['']),machines,v=>v||'미기록',render);
+     checkboxChoices(customerFilter.options,customerChoices.map(row=>row.customer),customers,v=>v,render,anchorCustomers);
+     checkboxChoices(machineFilter.options,machineChoices.flatMap(row=>row.machines.length?row.machines:['']),machines,v=>v||'미기록',render,anchorMachines);
      customerFilter.button.textContent='Customer'+(customers.size?' ('+customers.size+')':'');
      machineFilter.button.textContent='장비 #'+(machines.size?' ('+machines.size+')':'');
     }
@@ -875,7 +883,7 @@ function selectionPanel(cohort,members,anchors=members,localPeers=null){
  const title=[process,machine,stats.customers.join(' · ')].filter(Boolean).join(' / ');
  const reports=[...new Map(anchors.flatMap(row=>row.reports).map(report=>[report.id,report])).values()];
  const headers=['Customer','Lot','장비 #','In time','Window h','AVG All Cust h','AVG Same Cust h'];
- const selectColumn=headers.length;
+ const comparisonKeys=['all','own','local'];
  if(showLocal)headers.push('Select h');
  const localStats=showLocal?selectionStats(localPeers,anchors).all:null;
  const records=members.map(r=>[r.customer,r.lot,r.usedMachines.join(' · ')||'—',r.start,r.hours,r.all.peerMean,r.own.peerMean,
@@ -885,10 +893,13 @@ function selectionPanel(cohort,members,anchors=members,localPeers=null){
   ...stages.map(stage=>stageYield(reports.filter(report=>report.metric===stage)))]);
  const cellContent=(value,index,column)=>{
   const row=members[index],text=esc(fmt(value));
-  if(!showLocal||column!==selectColumn||!row)return text;
-  const p=row.local.p,significant=p!=null&&p<.05;
-  const verdict=significant?(row.hours>row.local.peerMean?' · 장시간':' · 단시간'):'';
-  return text+'<small class="select-p'+(significant?' significant':'')+'">p '+esc(printP(p))+verdict+'</small>';
+  if(!row)return text;
+  if((column===0||column===2)&&anchorIds.has(row.id))return '<span class="anchor-label">'+text+'</span>';
+  const comparison=column<headers.length?row[comparisonKeys[column-5]]:null;
+  if(!comparison)return text;
+  const {p,peerMean}=comparison,significant=Number.isFinite(p)&&p<.05;
+  const verdict=significant?(row.hours>peerMean?' · 장시간':' · 단시간'):'';
+  return text+'<small class="comparison-p'+(significant?' significant':'')+'">p '+esc(printP(p))+verdict+'</small>';
  };
  return '<section class="window-selection"><h4>'+esc(title)+'</h4>'
   +(showLocal&&!localPeers.some(row=>!anchorIds.has(row.id))?'<p>필터 조건에 맞는 주변 Lot이 없습니다.</p>':'')
@@ -904,7 +915,8 @@ function windowPlot(members,stats,ownLabel,trend=false){
  const plotTitle=trend?'공정 In time별 Window time':'선택 및 전후 Lot · In time별 Window time';
  const points=members.map((row,i)=>({row,i,t:eventTime(row.start)})).filter(p=>Number.isFinite(p.t));
  if(!points.length)return '<figure class="window-plot"><figcaption>'+plotTitle+'</figcaption><p>In time 기록이 없습니다.</p><output class="active-lot" aria-live="polite"></output></figure>';
- const bounds={left:65,right:845,top:25,bottom:207};
+ const plotWidth=trend?910:660;
+ const bounds={left:65,right:plotWidth-65,top:25,bottom:207};
  let low=Infinity,high=-Infinity,maxY=0;
  for(const {t,row} of points){low=Math.min(low,t);high=Math.max(high,t);maxY=Math.max(maxY,row.hours);}
  const padding=high===low?1800000:(high-low)*.05;
@@ -914,28 +926,28 @@ function windowPlot(members,stats,ownLabel,trend=false){
  const y=h=>bounds.bottom-h/yMax*(bounds.bottom-bounds.top);
  const tickTime=t=>new Date(t+9*3600000).toISOString().slice(5,16).replace('T',' ');
  const refs=trend?[]:[
-  {label:'전체 고객',stat:stats.all,color:'#79539b',dash:'9 5'},
+  {label:'전체 고객',stat:stats.all,color:'#315f96',dash:'9 5'},
   {label:ownLabel,stat:stats.own,color:'#00796c',dash:'3 5'},
   ...(stats.local?[{label:'Select',stat:stats.local,color:'#b26012',dash:'5 4'}]:[])
  ];
  let marks='';
  for(let i=0;i<=4;i++){
   const h=yMax*i/4,yy=y(h);
-  marks+='<path d="M65 '+yy+' H845" stroke="#dde6ee"/><text x="56" y="'+(yy+4)+'" text-anchor="end">'+fmt(Number(h.toPrecision(3)))+'</text>';
+  marks+='<path d="M'+bounds.left+' '+yy+' H'+bounds.right+'" stroke="#dde6ee"/><text x="56" y="'+(yy+4)+'" text-anchor="end">'+fmt(Number(h.toPrecision(3)))+'</text>';
  }
  const ticks=low===high?[low]:[low,(low+high)/2,high];
  for(const t of ticks)marks+='<text x="'+x(t)+'" y="228" text-anchor="middle">'+tickTime(t)+'</text>';
- for(const ref of refs)if(ref.stat.n)marks+='<path d="M65 '+y(ref.stat.mean)+' H845" fill="none" stroke="'+ref.color+'" stroke-width="2" stroke-dasharray="'+ref.dash+'"/>';
+ for(const ref of refs)if(ref.stat.n)marks+='<path d="M'+bounds.left+' '+y(ref.stat.mean)+' H'+bounds.right+'" fill="none" stroke="'+ref.color+'" stroke-width="2" stroke-dasharray="'+ref.dash+'"/>';
  for(const {row,i,t} of points){
   const grade=gradeFor(row),label=row.lot+' · '+row.start+' · '+fmt(row.hours)+' h · '+labels[grade];
   const localMark=row.local?.p!=null&&row.local.p<.05?'<circle r="8" fill="none" stroke="#b26012" stroke-width="2"/>':'';
   marks+='<g class="lot-point" role="button" tabindex="0" aria-pressed="false" aria-label="'+esc(label)+'" data-grade="'+grade+'" data-member="'+i+'" data-x="'+x(t)+'" data-y="'+y(row.hours)+'" transform="translate('+x(t)+' '+y(row.hours)+')"><title>'
-   +esc(label+' · 전체 p '+printP(row.all.p)+' / 고객 p '+printP(row.own.p)+(row.local?' / Select p '+printP(row.local.p):''))+'</title><circle r="9" fill="transparent"/>'+((grade==='all'||grade==='both')?'<path class="lot-dot diamond" d="M0 -6 6 0 0 6 -6 0Z"/>'+(grade==='both'?'<circle r="2.5" fill="#bb263e"/>':''):'<circle class="lot-dot" r="5"/>')+localMark+'</g>';
+   +esc(label+' · 전체 p '+printP(row.all.p)+' / 고객 p '+printP(row.own.p)+(row.local?' / Select p '+printP(row.local.p):''))+'</title><circle r="9" fill="transparent"/>'+((grade==='all'||grade==='both')?'<path class="lot-dot diamond" d="M0 -6 6 0 0 6 -6 0Z"/>'+(grade==='both'?'<circle class="both-core" r="2.5" fill="#bb263e"/>':''):'<circle class="lot-dot" r="5"/>')+localMark+'</g>';
  }
  marks+='<path class="lot-halo" fill="none" stroke="#163b65" stroke-width="2" pointer-events="none"/>';
  const legend=refs.map(ref=>'<span><i style="color:'+ref.color+'"></i>'+ref.label+' 평균 '+fmt(ref.stat.mean)+' h ('+ref.stat.n+' 작업)</span>').join('');
- return '<figure class="window-plot"><figcaption>'+plotTitle+'</figcaption><svg role="group" aria-label="'+plotTitle+'" viewBox="0 0 910 258" font-size="13" fill="#475b70"><text x="12" y="17">시간 (h)</text>'
-  +marks+'<text x="455" y="249" text-anchor="middle">In time (KST)</text></svg><div class="window-key"><span><b style="color:#156ebb">●</b> '+labels.normal+'</span><span><b style="color:#c02d36">●</b> '+labels.own+'</span><span><b style="color:#7147aa">◆</b> '+labels.all+'</span><span><b class="both-dot"></b> 두 기준 모두</span>'+(stats.local?'<span><b style="color:#b26012">○</b> Select 유의차</span>':'')+legend+'</div>'+(trend?'':'<small>전체 고객·동일 고객 비교는 조회 기간 기준입니다. 점선과 그룹 행 평균은 선택한 모 Lot의 작업을 제외합니다.</small>')+'<output class="active-lot" aria-live="polite"></output></figure>';
+ return '<figure class="window-plot"><figcaption>'+plotTitle+'</figcaption><svg role="group" aria-label="'+plotTitle+'" viewBox="0 0 '+plotWidth+' 258" font-size="13" fill="#475b70"><text x="12" y="17">시간 (h)</text>'
+  +marks+'<text x="'+plotWidth/2+'" y="249" text-anchor="middle">In time (KST)</text></svg><div class="window-key"><span><b style="color:#156ebb">●</b> '+labels.normal+'</span><span><b class="own-key">●</b> '+labels.own+'</span><span><b class="all-key">◆</b> '+labels.all+'</span><span><b class="both-dot"></b> 두 기준 모두</span>'+(stats.local?'<span><b style="color:#b26012">○</b> Select 유의차</span>':'')+legend+'</div>'+(trend?'':'<small>전체 고객·동일 고객 비교는 조회 기간 기준입니다. 점선과 그룹 행 평균은 선택한 모 Lot의 작업을 제외합니다.</small>')+'<output class="active-lot" aria-live="polite"></output></figure>';
 }
 
 // Build the process populations from In time, independently of the search sheet's Out-date filters.
