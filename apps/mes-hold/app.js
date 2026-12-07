@@ -3,6 +3,43 @@ import {publish,history} from '../../shared/report-history.js';
 import {episodes,balances,remaining,age,dateOf} from './core.js';
 const $=s=>document.querySelector(s),collection='qaMesHoldEvents',today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});
 let all=[],chart,customerChart;
+const operationNames = new Map([
+  ['S01', 'DIE BANK'],
+  ['N11', 'ASSY INTRANSIT'],
+  ['2', 'WAFER INCOMING'],
+  ['14', 'LAMINATION (BG TAPING)'],
+  ['3', 'BACK GRINDING'],
+  ['8', 'LASER GROOVING'],
+  ['10', 'DICING SAW'],
+  ['20', '2ND OPT INSPECTION'],
+  ['438', 'STAND ALONE UV'],
+  ['441', 'CHIP ATTACH 1'],
+  ['451', 'DEFLUX AFTER C/A'],
+  ['67', 'PREBAKE BEFORE UF'],
+  ['94', 'PLASMA BEFORE UF'],
+  ['95', 'UNDERFILL'],
+  ['96', 'UNDERFILL CURE'],
+  ['60', '3RD OPT INSPECTION'],
+  ['66', 'AUTO MAP'],
+  ['87', 'PLASMA BEFORE MOLD'],
+  ['100', 'MOLDING'],
+  ['105', 'POST MOLD CURE'],
+  ['203', 'LASER MARKING'],
+  ['495', 'PRE CLEANING BEFORE SBM(CUOSP)'],
+  ['500', 'SOLDER BALL MOUNT'],
+  ['510', 'SINGULATION'],
+  ['512', 'ICOS INSPECTION'],
+  ['290', 'EXTERNAL VISUAL INSPECTION'],
+  ['S31', 'S31'],
+]);
+
+function operationLabel(operation) {
+  const code = String(operation ?? '').trim();
+  const lookupCode = code.toUpperCase().replace(/^0+(?=\d+$)/, '');
+  const name = operationNames.get(lookupCode);
+  return name && name !== lookupCode ? `${code} · ${name}` : code;
+}
+
 function table(host,headers,rows,styles=[],selection){
  const t=document.createElement('table'),h=t.createTHead().insertRow();
  for(const label of headers){const th=document.createElement('th');th.textContent=label;h.append(th)}
@@ -10,7 +47,7 @@ function table(host,headers,rows,styles=[],selection){
  host.replaceChildren(t);pickTable(t,selection);if(!rows.length)host.append('해당 Lot 없음');
 }
 function detail(host,rows,date,release=false){
- table(host,['Customer','Lot','Device','공정','Hold date',...(release?['Release date']:[]),'경과일','Unit Qty','Hold 사유'],rows.map(r=>[r.customer,r.lot,r.device,r.operation,dateOf(r.start),...(release?[dateOf(r.end)]:[]),age(r,release?dateOf(r.end):date),r.qty,r.reason||r.code]),rows.map(r=>age(r,date)>30?'aged':''));
+ table(host,['Customer','Lot','Device','공정','Hold date',...(release?['Release date']:[]),'경과일','Unit Qty','Hold 사유'],rows.map(r=>[r.customer,r.lot,r.device,operationLabel(r.operation),dateOf(r.start),...(release?[dateOf(r.end)]:[]),age(r,release?dateOf(r.end):date),r.qty,r.reason||r.code]),rows.map(r=>age(r,date)>30?'aged':''));
  for(const cell of host.querySelectorAll('tbody td:last-child')){const reason=document.createElement('span');reason.textContent=cell.textContent;reason.title=reason.textContent;cell.replaceChildren(reason);}
 }
 function render(){
@@ -41,7 +78,7 @@ function render(){
   $('#detailTitle').textContent='Hold Lot List · '+dates.join(', ');
   const host=$('#detail');
   table(host,['Customer','Lot','Device','공정','Hold date','Release date','경과일','Unit Qty','Hold 사유','Status'],
-   entries.map(({row:r,status})=>[r.customer,r.lot,r.device,r.operation,dateOf(r.start),r.end?dateOf(r.end):'',age(r,r.end&&dateOf(r.end)<=now?dateOf(r.end):now),r.qty,r.reason||r.code,status]),
+   entries.map(({row:r,status})=>[r.customer,r.lot,r.device,operationLabel(r.operation),dateOf(r.start),r.end?dateOf(r.end):'',age(r,r.end&&dateOf(r.end)<=now?dateOf(r.end):now),r.qty,r.reason||r.code,status]),
    entries.map(({row,style})=>'hold-'+style+(matched.has(row)?' chart-selected':'')),{onSelect:indices=>{
     const picked=indices.map(index=>entries[index].row);
     if(!indices.length){
