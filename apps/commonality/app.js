@@ -234,18 +234,46 @@ function matchesLotQuery(row,query){
  return C.norm(row.lot+' '+(row.device||'')).includes(query)||
   (row.customer==='MTK'&&mtkLotsMatch(row.lot,query));
 }
-function buildResults(){
- const equipmentById=new Map(C.latest(equipment).map(r=>[identity(r.customer,r.lot,r.process),r]));
- const index=reportIndex(), groups=new Map();
- const term=id=>C.norm($(id).value);
- const machine=term('machine'),process=$('process').value.trim(),customer=sandiskCustomer(C.customer($('customer').value)),lot=term('query');
- contextGroups=new Map();
- for(const w of mergedWindows()){
-  const day=C.day(w.sourceCustomer==='SAN2'?w.start:w.end);
-  if(!Number.isFinite(w.hours)||!day)continue;
+function windowCohorts(source,equipmentRows,{from,to,process,machine},timeline=null){
+ const groups=new Map();
+ const equipmentById=new Map(C.latest(equipmentRows).map(row=>[identity(row.customer,row.lot,row.process),row]));
+ for(const w of source){
+  if(!Number.isFinite(w.hours))continue;
+  const outDay=C.day(w.end),inPeriod=outDay&&outDay>=from&&outDay<=to;
+  if(!inPeriod&&(!timeline||!C.day(w.start)))continue;
   if(!matchesProcess(w.process,process))continue;
-  const machines=equipmentById.get(w.id)?.machines||[];
+  const exact=equipmentById.get(identity(w.customer,w.lot,w.process));
+  const machines=exact?.machines||[];
   const exposures=machine?machines.filter(m=>C.norm(m).includes(machine)):[''];
+  for(const unit of exposures){
+   const parent=!timeline&&!exact?equipmentById.get(identity(w.customer,C.baseLot(w.lot),w.process)):null;
+   const row={...w,usedMachines:parent?.machines||machines,machines:unit?[unit]:machines,machineParent:parent?.lot||'',machineUnit:unit,sourceId:w.id,id:JSON.stringify([w.id,unit])};
+   const key=JSON.stringify([code(w.process),unit]);
+   if(timeline)add(timeline,key,row);
+   if(inPeriod)add(groups,key,row);
+  }
+ }
+ return groups;
+}
+function comparisonSettings(){
+ return {from:$('from').value,to:$('to').value,direction:$('direction').value,process:$('process').value.trim(),machine:C.norm($('machine').value)};
+}
+function applyComparisons(group,direction){
+ const customers=new Map();
+ for(const entry of rankLots(group,direction)){
+  entry.row.all=entry;
+  add(customers,entry.row.customer,entry.row);
+ }
+ for(const rows of customers.values()){
+  for(const entry of rankLots(rows,direction))entry.row.own=entry;
+ }
+}
+function buildResults(){
+ const index=reportIndex(),settings=comparisonSettings();
+ const customer=sandiskCustomer(C.customer($('customer').value)),lot=C.norm($('query').value);
+ contextGroups=new Map();
+ const groups=windowCohorts(mergedWindows(),equipment,settings,contextGroups);
+ for(const rows of contextGroups.values())for(const w of rows){
   const exact=index.get(JSON.stringify([w.customer,C.norm(w.lot)]))||[];
   // A split Lot may have only a parent-level yield. Keep its scope visible.
   const parent=index.get(JSON.stringify([w.customer,C.baseLot(w.lot)]))||[];
@@ -256,25 +284,14 @@ function buildResults(){
   for(const report of familyFt){
    if(!records.some(r=>r.id===report.id))records.push({...report,parent:true});
   }
-  const yields=Object.fromEntries(stages.map(stage=>[stage,stageYield(records.filter(r=>r.metric===stage))]));
-  for(const unit of exposures){
-   const row={...w,usedMachines:machines,machines:unit?[unit]:machines,reports:records,yields,sourceId:w.id,id:JSON.stringify([w.id,unit])};
-   const key=JSON.stringify([code(w.process),unit]);
-   add(contextGroups,key,row);
-   if(day>=$('from').value&&day<=$('to').value)add(groups,key,row);
-  }
+  w.reports=records;
+  w.yields=Object.fromEntries(stages.map(stage=>[stage,stageYield(records.filter(r=>r.metric===stage))]));
  }
  population=[];visible=[];
- const direction=$('direction').value;
  for(const group of groups.values()){
-  const customers=new Map();
-  for(const entry of rankLots(group,direction)){
-   entry.row.all=entry;
-   entry.row.cohort=group;
-   add(customers,entry.row.customer,entry.row);
-  }
-  for(const rows of customers.values())for(const entry of rankLots(rows,direction)){
-   const r=entry.row;r.own=entry;
+  applyComparisons(group,settings.direction);
+  for(const r of group){
+   r.cohort=group;
    r.flag=[r.all,r.own].some(x=>Number.isFinite(x.p)&&x.p<.05);
    if(customer&&!C.norm(r.customer).includes(customer))continue;
    population.push(r);
@@ -1033,36 +1050,11 @@ function windowPlot(members,stats,ownLabel,trend=false){
   +marks+'<text x="'+plotWidth/2+'" y="249" text-anchor="middle">In time (KST)</text></svg><div class="window-key"><span><b style="color:#156ebb">●</b> '+labels.normal+'</span><span><b class="own-key">●</b> '+labels.own+'</span><span><b class="all-key">◆</b> '+labels.all+'</span><span><b class="both-dot"></b> 두 기준 모두</span>'+(stats.local?'<span><b style="color:#b26012">○</b> Select 유의차</span>':'')+legend+'</div>'+(trend?'':'<small>전체 고객·동일 고객 비교는 조회 기간 기준입니다. 점선과 그룹 행 평균은 선택한 모 Lot의 작업을 제외합니다.</small>')+'<output class="active-lot" aria-live="polite"></output></figure>';
 }
 
-// Build the process populations from In time, independently of the search sheet's Out-date filters.
-function processPopulations(source, equipmentRows, from, to){
- const groups=new Map();
- const byLot=new Map(C.latest(equipmentRows).map(r=>[identity(r.customer,r.lot,r.process),r]));
- for(const window of source){
-  const day=C.day(window.start);
-  if(!Number.isFinite(window.hours)||!day||day<from||day>to)continue;
-  const process=code(window.process);
-  const exact=byLot.get(identity(window.customer,window.lot,process));
-  const machine=exact||byLot.get(identity(window.customer,C.baseLot(window.lot),process));
-  add(groups,process,{...window,process,usedMachines:machine?.machines||[],machineParent:!exact&&machine?machine.lot:''});
- }
- for(const group of groups.values()){
-  const byCustomer=new Map();
-  for(const {row,p,peerMean} of rankLots(group,'both')){
-   row.all={p,peerMean};add(byCustomer,row.customer,row);
-  }
-  for(const own of byCustomer.values()){
-   for(const {row,p,peerMean} of rankLots(own,'both'))row.own={p,peerMean};
-  }
-  group.sort((a,b)=>String(a.start).localeCompare(String(b.start))||a.lot.localeCompare(b.lot));
- }
- return groups;
-}
-
-function renderProcessCard(card,rows){
+function renderProcessCard(card,rows,title){
  const result=(r,hours)=>Number.isFinite(r.p)?printP(r.p)+(r.p<.05?(r.peerMean<hours?' ↑':' ↓'):''):'—';
  const records=rows.map(r=>[r.customer,r.lot,r.device||'—',(r.usedMachines.join(' · ')||'—')+(r.machineParent?' (모 Lot '+r.machineParent+')':''),r.start,r.end,r.hours,result(r.all,r.hours),result(r.own,r.hours)]);
  const headers=['Customer','Lot','Device','장비 #','In time','Out time','Window (h)','전체 고객 p','동일 고객 p'];
- card.innerHTML='<h3>'+esc(processLabel(rows[0].process))+'</h3><div class="lot-layout">'+windowPlot(rows,{all:{},own:{}},'',true)+table(headers,records)+'</div>';
+ card.innerHTML='<h3>'+esc(title)+'</h3><div class="lot-layout">'+windowPlot(rows,{all:{},own:{}},'',true)+table(headers,records)+'</div>';
  linkLotDetails(card,rows);
 }
 
@@ -1085,18 +1077,19 @@ function refreshTrendTabs(source=windows.values()){
  $('trendTabs').replaceChildren(...buttons);
 }
 async function renderTrendSheet(){
- const seq=++trendRequest,customer=activeSheet,from=$('trendFrom').value,to=$('trendTo').value;
+ const seq=++trendRequest,customer=activeSheet,settings=comparisonSettings(),{from,to,direction,process,machine}=settings;
  trendObserver?.disconnect();
  const host=$('processTrends'),status=$('trendStatus');
  host.replaceChildren();host.classList.remove('process-browser');
  if(customer==='Commonality')return;
+ $('trendScope').textContent=[process,machine].filter(Boolean).join(' · ');
  if(!from||!to||from>to){status.textContent='조회 기간을 확인하세요.';return;}
  status.textContent='공정 이력 조회 중…';
  try{
   const [,eq]=await Promise.all([ensureCycle(),Store.load().catch(e=>({records:[],error:'장비 조회 실패 · '+e.message}))]);
   if(seq!==trendRequest)return;
   refreshTrendTabs(eq.records);
-  const groups=processPopulations(mergedWindows(),eq.records,from,to);
+  const groups=windowCohorts(mergedWindows(),eq.records,settings);
   const cards=new Map(),pending=new Map();
   let autoOpened=0;
   const observer='IntersectionObserver' in window?new IntersectionObserver(entries=>{
@@ -1104,15 +1097,16 @@ async function renderTrendSheet(){
    for(const entry of entries){
     if(!entry.isIntersecting||!pending.has(entry.target))continue;
     observer.unobserve(entry.target);
-    renderProcessCard(entry.target,pending.get(entry.target));
+    const {rows,title}=pending.get(entry.target);
+    renderProcessCard(entry.target,rows,title);
     pending.delete(entry.target);
    }
   },{rootMargin:'300px 0px'}):null;
   trendObserver=observer;
-  function mount(card,rows){
+  function mount(card,rows,title){
    if(card.children.length>1)return;
-   if(observer){pending.set(card,rows);observer.observe(card);}
-   else renderProcessCard(card,rows);
+   if(observer){pending.set(card,{rows,title});observer.observe(card);}
+   else renderProcessCard(card,rows,title);
   }
   const allSheet=customer==='All';
   const nav=document.createElement('nav'),content=document.createElement('div');
@@ -1122,22 +1116,25 @@ async function renderTrendSheet(){
    nav.setAttribute('aria-label','공정 목록');
    host.append(nav,content);
   }
-  for(const process of [...groups.keys()].sort(Store.compareProcesses)){
-   const source=groups.get(process),rows=customer==='All'?source:source.filter(r=>r.customer===customer);
+  for(const source of [...groups.values()].sort((a,b)=>Store.compareProcesses(a[0].process,b[0].process)||a[0].machineUnit.localeCompare(b[0].machineUnit))){
+   const rows=customer==='All'?source:source.filter(r=>r.customer===customer);
    if(!rows.length)continue;
+   applyComparisons(source,direction);
+   rows.sort((a,b)=>String(a.start).localeCompare(String(b.start))||a.lot.localeCompare(b.lot));
+   const titleText=[processLabel(source[0].process),source[0].machineUnit].filter(Boolean).join(' / ');
    const card=document.createElement('section');card.className='card process-card';
-   const title=document.createElement('h3');title.textContent=processLabel(process);card.append(title);
+   const title=document.createElement('h3');title.textContent=titleText;card.append(title);
    cards.set(card,rows);
-   if(!allSheet){host.append(card);mount(card,rows);continue;}
+   if(!allSheet){host.append(card);mount(card,rows,titleText);continue;}
    const button=document.createElement('button');
-   button.type='button';button.textContent=processLabel(process);button.setAttribute('aria-pressed','false');
+   button.type='button';button.textContent=titleText;button.setAttribute('aria-pressed','false');
    nav.append(button);
    function toggle(open){
     button.setAttribute('aria-pressed',String(open));
     if(!open){
      observer?.unobserve(card);pending.delete(card);card.remove();return;
     }
-    content.append(card);mount(card,rows);
+    content.append(card);mount(card,rows,titleText);
    }
    button.onclick=()=>toggle(button.getAttribute('aria-pressed')!=='true');
    if(rows.some(row=>trendGrade(row)!=='normal')){
@@ -1164,10 +1161,17 @@ $('trendTabs').onclick=event=>{
  const search=activeSheet==='Commonality';
  $('searchSheet').hidden=!search;$('trendSheet').hidden=search;
  for(const tab of $('trendTabs').children)tab.setAttribute('aria-pressed',String(tab===button));
+ if(!search){
+  for(const [shared,trend] of trendFields)$(trend).value=$(shared).value;
+ }
  renderTrendSheet();
 };
-$('trendFrom').value=$('from').value;$('trendTo').value=today;
-for(const id of ['trendFrom','trendTo'])$(id).addEventListener('change',renderTrendSheet);
+const trendFields=[['from','trendFrom'],['to','trendTo'],['direction','trendDirection']];
+for(const [shared,trend] of trendFields)$(trend).addEventListener('change',()=>{
+ $(shared).value=$(trend).value;
+ clear();
+ renderTrendSheet();
+});
 $('customer').addEventListener('change',()=>{
  const customer=sandiskCustomer(C.customer($('customer').value));
  if($('customer').dataset.lookupCustomer!==customer){
