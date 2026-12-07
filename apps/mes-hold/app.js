@@ -96,21 +96,42 @@ function dailySeries(daily,customers){
  }
  return sets;
 }
+function holdReason(row){
+ const original=(row.reason||row.code||'').trim();
+ const actual=/\bAct(?:ual)?\s+Yield\s*[:=]\s*(\d+(?:\.\d+)?)\s*%?/i;
+ const actualYield=original.match(actual)?.[1]??'';
+ const reason=original.replace(actual,'').replace(/^\s*[,;:]\s*/,'').trim();
+ const tags=[
+  ['MRB',/\bMRB\b/i],
+  ['Engr VF',/\b(?:Eng[’']?r\.?|Engineer(?:ing)?|Eng\.)\s*(?:V\.?\s*F|Ver(?:ify|ified|ification)?)\b/i],
+  ['Low Yield',/\blow[\s_-]+yield\b/i],
+  ['TI Outlier',/\bTI\s*outlier\b/i]
+ ].filter(([,pattern])=>pattern.test(reason)).map(([label])=>label);
+ const label=tags[0]||reason||(actualYield?'Act Yield · 사유 미기록':'사유 미기록');
+ const release=(row.releaseComment||'').trim();
+ const parts=release.split(/\[\s*(Category|xRB\s*No\.?)\s*\]\s*:/gi);
+ const fields=new Map();
+ for(let i=1;i<parts.length;i+=2){
+  fields.set(parts[i].toLowerCase().replace(/[.\s]/g,''),parts[i+1].trim());
+ }
+ return {label,reason,actualYield,tags,procedure:parts[0].trim(),category:fields.get('category'),xrb:fields.get('xrbno')};
+}
 function monthlyHoldReasons(rows,month,customer){
  const reasons=new Map();
  for(const row of rows){
   if(!dateOf(row.start).startsWith(month)||(customer&&row.customer!==customer))continue;
-  const full=(row.reason||row.code||'사유 미기록').trim();
-  const label=full.replace(/^(?:Act|Actual) Yield\s*:\s*\d+(?:\.\d+)?\s*%?\s*[,;:]\s*(?=\S)/i,'');
-  const key=label.replace(/\s+/g,' ').toLowerCase();
-  const entry=reasons.get(key)||{label,count:0};
-  entry.count++;
+  const details=holdReason(row);
+  const key=details.label.replace(/\s+/g,' ').toLowerCase();
+  const entry=reasons.get(key)||{key,label:details.label,count:0,rows:[]};
+  entry.rows.push({...details,row});
+  entry.count=entry.rows.length;
   reasons.set(key,entry);
  }
  return [...reasons.values()].sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label));
 }
 function renderMonthlyPareto(rows){
  const month=$('#holdParetoMonth'),customer=$('#holdParetoCustomer');
+ const reason=$('#holdParetoReason'),details=$('#holdParetoDetails'),detailTable=$('#holdParetoDetailTable');
  const months=[...new Set(rows.map(row=>dateOf(row.start).slice(0,7)))].sort().reverse();
  const customers=[...new Set(rows.map(row=>row.customer))].sort();
  const lastMonth=month.value,lastCustomer=customer.value;
@@ -124,7 +145,23 @@ function renderMonthlyPareto(rows){
   const reasons=monthlyHoldReasons(rows,month.value,customer.value);
   const area=$('#holdParetoArea'),status=$('#holdParetoStatus');
   area.hidden=!reasons.length;
+  details.hidden=!reasons.length;
   if(!reasons.length){status.textContent='선택한 월과 고객의 Hold 이력이 없습니다.';return;}
+  const prior=reason.value;
+  reason.replaceChildren(new Option('전체 사유',''),...reasons.map(entry=>new Option(entry.label,entry.key)));
+  reason.value=reasons.some(entry=>entry.key===prior)?prior:'';
+  function drawDetails(){
+   const entries=reasons.filter(entry=>!reason.value||entry.key===reason.value).flatMap(entry=>entry.rows)
+    .sort((a,b)=>b.row.start.localeCompare(a.row.start));
+   table(detailTable,['Customer','Lot','공정','Hold date','Act Yield %','Hold 분류','Hold 사유','Release date','Release 처리 내용','Category','xRB No.'],
+    entries.map(({row,actualYield,label,tags,reason:holdText,procedure,category,xrb})=>[
+     row.customer,row.lot,operationLabel(row.operation),dateOf(row.start),actualYield,tags.join(' · ')||label,holdText,
+     row.end?dateOf(row.end):'',procedure,category,xrb
+    ]));
+  }
+  reason.onchange=drawDetails;
+  if(details.open)drawDetails();
+  details.ontoggle=()=>{if(details.open)drawDetails();};
   const total=reasons.reduce((sum,row)=>sum+row.count,0);
   status.textContent='Hold '+total.toLocaleString()+'건';
   const labels=reasons.map(row=>row.label);
@@ -138,6 +175,11 @@ function renderMonthlyPareto(rows){
    ]},
    options:{
     indexAxis:'y',maintainAspectRatio:false,
+    onClick:(event,hits)=>{
+     if(!hits[0])return;
+     reason.value=reasons[hits[0].index].key;
+     if(details.open)drawDetails();else details.open=true;
+    },
     plugins:{tooltip:{callbacks:{label:ctx=>ctx.dataset.xAxisID==='share'?
      '누적 비율 · '+ctx.raw.toFixed(1)+'%':'Hold · '+ctx.raw+'건'}}},
     scales:{
