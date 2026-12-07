@@ -8,7 +8,7 @@ import * as C from '../../shared/equipment-core.js?v=120';
 import * as Store from '../../shared/equipment-store.js?v=20261203-customer-query';
 import {loadYields} from './yield-sources.js?v=20261203-fast-progress';
 const $=id=>document.getElementById(id),esc=Store.esc,fmt=v=>v==null?'—':typeof v==='number'?v.toLocaleString(undefined,{maximumFractionDigits:4}):String(v);let equipment=[],yieldRecords=[],busy=false;
-const table=(headers,rows)=>'<div class="wrap"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(fmt(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+const table=(headers,rows,cellContent=(value)=>esc(fmt(value)))=>'<div class="wrap"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map((r,i)=>'<tr>'+r.map((v,j)=>'<td>'+cellContent(v,i,j)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
 async function ingest(file){
  await ensureCycle();
  if(busy)throw Error('조회 중입니다. 잠시 후 다시 시도하세요.');
@@ -171,17 +171,21 @@ function mergeStats(left,right){
  const n=left.n+right.n,delta=right.mean-left.mean;
  return {n,mean:left.mean+delta*(right.n/n),ss:left.ss+right.ss+delta**2*(left.n/n)*right.n};
 }
-function rankLots(rows,direction){
+function rankLots(rows,direction,targets=rows){
  const families=operationFamilies(rows),empty={n:0,mean:0,ss:0};
  const summaries=families.map(runs=>runs.reduce((stats,run)=>mergeStats(stats,{n:1,mean:run.hours,ss:0}),empty));
  const prefix=[empty];
  for(const stats of summaries)prefix.push(mergeStats(prefix.at(-1),stats));
- const tests=prefix.at(-1).n,results=[];
+ const tests=prefix.at(-1).n,results=[],withoutFamily=new Map();
  let suffix=empty;
  for(let i=families.length-1;i>=0;i--){
   const peers=mergeStats(prefix[i],suffix);
   suffix=mergeStats(summaries[i],suffix);
-  for(const run of families[i]){
+  withoutFamily.set(familyKey(families[i][0].rows[0]),peers);
+ }
+ for(const runs of targets===rows?families:operationFamilies(targets)){
+  const peers=withoutFamily.get(familyKey(runs[0].rows[0]))||prefix.at(-1);
+  for(const run of runs){
    let p=null;
    if(peers.n>=2&&peers.ss>0){
     const df=peers.n-1;
@@ -401,6 +405,34 @@ function stageCards(rows){
  }).join('')+'</div>';
 }
 let detailObserver=null;
+const timelineFilters=new Map();
+
+function neighborRows(source,members,count,customers,machines){
+ const eligible=source.filter(row=>(!customers.size||customers.has(row.customer))&&
+  (!machines.size||(row.machines.length?row.machines:['']).some(machine=>machines.has(machine))));
+ if(!members.some(row=>Number.isFinite(eventTime(row.start)))){
+  const ids=new Set(members.map(row=>row.id));
+  return eligible.filter(row=>ids.has(row.id));
+ }
+ return lotNeighbors(eligible,members,count,row=>eventTime(row.start));
+}
+
+function checkboxChoices(host,choices,selected,label,onChange){
+ const options=[...new Set([...choices,...selected])].sort((a,b)=>label(a).localeCompare(label(b)));
+ host.replaceChildren();
+ for(const value of options){
+  const item=document.createElement('label'),input=document.createElement('input');
+  input.type='checkbox';input.value=value;input.checked=selected.has(value);
+  input.onchange=()=>{
+   if(input.checked)selected.add(value);else selected.delete(value);
+   onChange();
+   [...host.querySelectorAll('input')].find(option=>option.value===value)?.focus({preventScroll:true});
+  };
+  item.append(input,document.createTextNode(label(value)));
+  host.append(item);
+ }
+ if(!options.length)host.textContent='표에 표시된 항목 없음';
+}
 function details(){
  const host=$('comparison'),selected=visible.filter(r=>selection.has(r.id));
  detailObserver?.disconnect();
@@ -438,20 +470,45 @@ function details(){
  for(const [cohort,members] of [...groups].sort((a,b)=>Store.compareProcesses(a[1][0].process,b[1][0].process))){
   addDetail(block=>{
    const first=members[0],key=JSON.stringify([code(first.process),$('machine').value?first.machines[0]:'']);
-   const source=(neighborsEnabled?(contextGroups.get(key)||cohort):members).map(row=>({...row}));
-   const customers=new Map();
-   if(neighborsEnabled){for(const entry of rankLots(source,$('direction').value)){entry.row.all=entry;add(customers,entry.row.customer,entry.row);}
-   for(const rows of customers.values())for(const entry of rankLots(rows,$('direction').value))entry.row.own=entry;}
-   const expanded=neighborsEnabled?lotNeighbors(source,members,neighborCount,row=>eventTime(row.start)):members;
-   block.innerHTML=selectionPanel(cohort,expanded,members);
-   const anchors=new Set(members.map(row=>row.id));
-   block.querySelectorAll('tbody tr').forEach((row,index)=>{
-    if(!expanded[index]||!anchors.has(expanded[index].id))return;
-    const marker=document.createElement('span');marker.textContent='■';marker.title='검색 결과에서 선택한 Lot';marker.setAttribute('aria-label','원래 선택한 Lot');
-    marker.style.cssText='display:inline-block;width:14px;height:14px;background:#ff0;border:1px solid #222;color:transparent;margin-left:8px;vertical-align:middle';
-    row.lastElementChild.append(marker);
-   });
-   linkLotDetails(block.firstElementChild,expanded);
+   const source=contextGroups.get(key)||cohort;
+   if(!timelineFilters.has(key))timelineFilters.set(key,{customers:new Set(),machines:new Set()});
+   const {customers,machines}=timelineFilters.get(key);
+   const empty=new Set(),direction=$('direction').value;
+   const controls=document.createElement('div');controls.className='timeline-filters';
+   controls.innerHTML='<details><summary>Customer</summary><div class="timeline-options"></div></details><details><summary>장비 #</summary><div class="timeline-options"></div></details>';
+   const [customerOptions,machineOptions]=controls.querySelectorAll('.timeline-options');
+   const [customerHeading,machineHeading]=controls.querySelectorAll('summary');
+   const render=()=>{
+    const neighbors=(cust,tools)=>neighborRows(source,members,neighborCount,cust,tools);
+    const expanded=(neighborsEnabled?neighbors(customers,machines):members).map(row=>({...row}));
+    const byCustomer=new Map(),targets=new Map();
+    for(const row of cohort)add(byCustomer,row.customer,row);
+    for(const row of expanded)add(targets,row.customer,row);
+    for(const entry of rankLots(cohort,direction,expanded))entry.row.all=entry;
+    for(const [customer,rows] of targets){
+     for(const entry of rankLots(byCustomer.get(customer)||[],direction,rows))entry.row.own=entry;
+    }
+    if(neighborsEnabled){
+     for(const entry of rankLots(expanded,direction))entry.row.local=entry;
+     const customerChoices=customers.size?[...expanded,...neighbors(empty,machines)]:expanded;
+     const machineChoices=machines.size?[...expanded,...neighbors(customers,empty)]:expanded;
+     checkboxChoices(customerOptions,customerChoices.map(row=>row.customer),customers,v=>v,render);
+     checkboxChoices(machineOptions,machineChoices.flatMap(row=>row.machines.length?row.machines:['']),machines,v=>v||'미기록',render);
+     customerHeading.textContent='Customer'+(customers.size?' ('+customers.size+')':'');
+     machineHeading.textContent='장비 #'+(machines.size?' ('+machines.size+')':'');
+    }
+    block.innerHTML=selectionPanel(cohort,expanded,members,neighborsEnabled);
+    if(neighborsEnabled)block.querySelector('h4').after(controls);
+    const anchors=new Set(members.map(row=>row.id));
+    block.querySelectorAll('tbody tr').forEach((row,index)=>{
+     if(!expanded[index]||!anchors.has(expanded[index].id))return;
+     const marker=document.createElement('span');marker.textContent='■';marker.title='검색 결과에서 선택한 Lot';marker.setAttribute('aria-label','원래 선택한 Lot');
+     marker.style.cssText='display:inline-block;width:14px;height:14px;background:#ff0;border:1px solid #222;color:transparent;margin-left:8px;vertical-align:middle';
+     row.lastElementChild.append(marker);
+    });
+    linkLotDetails(block.firstElementChild,expanded);
+   };
+   render();
   });
  }
  for(const r of new Map(selected.map(r=>[JSON.stringify([r.customer,r.lot]),r])).values()){
@@ -522,7 +579,7 @@ function setLoading(value){
 }
 function clear(){
  detailObserver?.disconnect();
- serial++;visible=[];population=[];selection.clear();anchors.delete(selection);
+ serial++;visible=[];population=[];selection.clear();anchors.delete(selection);timelineFilters.clear();
  for(const id of ['count','equipment','comparison','snapshot'])$(id).replaceChildren();
 }
 $('lotSearch').onclick=search;
@@ -588,19 +645,13 @@ function selectionStats(cohort,members){
  };
 }
 
-const longLabels={own:'동일 고객 장시간',all:'전체 고객 장시간',both:'두 기준 모두 장시간',normal:'기타 선택 Lot'};
-function longClass(row){
- const longer=result=>Number.isFinite(result.p)&&result.p<.05&&row.hours>result.peerMean;
- if(longer(row.own))return longer(row.all)?'both':'own';
- return longer(row.all)?'all':'normal';
-}
-
 const trendLabels={own:'동일 고객 유의차',all:'전체 고객 유의차',both:'두 기준 모두 유의차',normal:'기타 Lot'};
 function trendGrade(row){
  const significant=result=>Number.isFinite(result.p)&&result.p<.05;
  return significant(row.own)?(significant(row.all)?'both':'own'):(significant(row.all)?'all':'normal');
 }
-function linkLotDetails(panel,members,gradeFor=longClass,labels=longLabels){
+function linkLotDetails(panel,members){
+ const gradeFor=trendGrade,labels=trendLabels;
  const scroller=panel.querySelector('.wrap'),rows=scroller.querySelectorAll('tbody tr');
  const caption=panel.querySelector('.active-lot'),halo=panel.querySelector('.lot-halo');
  const points=new Map(Array.from(panel.querySelectorAll('.lot-point'),node=>[
@@ -717,24 +768,39 @@ function linkLotDetails(panel,members,gradeFor=longClass,labels=longLabels){
  panel.addEventListener('keydown',activate);
 }
 
-function selectionPanel(cohort,members,anchors=members){
+function selectionPanel(cohort,members,anchors=members,showLocal=false){
  const stats=selectionStats(cohort,anchors),first=anchors[0];
  const process=processLabel(first.process),machine=$('machine').value?first.machines[0]:'';
  const ownLabel=stats.customers.length===1?'동일 고객':'선택 고객';
  const title=[process,machine,stats.customers.join(' · ')].filter(Boolean).join(' / ');
  const reports=[...new Map(anchors.flatMap(row=>row.reports).map(report=>[report.id,report])).values()];
- const records=members.map(r=>[r.customer,r.lot,r.usedMachines.join(' · ')||'—',r.start,r.hours,r.all.peerMean,r.own.peerMean,...stages.map(stage=>r.yields[stage])]);
+ const headers=['Customer','Lot','장비 #','In time','Window h','AVG All Cust h','AVG Same Cust h'];
+ const selectColumn=headers.length;
+ if(showLocal)headers.push('Select h');
+ const localStats=showLocal?selectionStats(members,anchors).all:null;
+ const records=members.map(r=>[r.customer,r.lot,r.usedMachines.join(' · ')||'—',r.start,r.hours,r.all.peerMean,r.own.peerMean,
+  ...(showLocal?[r.local.peerMean]:[]),...stages.map(stage=>r.yields[stage])]);
  records.push([stats.customers.join(' · '),'선택 그룹 평균 ('+stats.selected.n+' 작업)','—','—',stats.selected.mean,stats.all.mean,stats.own.mean,
+  ...(showLocal?[localStats.mean]:[]),
   ...stages.map(stage=>stageYield(reports.filter(report=>report.metric===stage)))]);
- return '<section class="window-selection"><h4>'+esc(title)+'</h4><div class="lot-layout">'
-  +windowPlot(members,stats,ownLabel)
-  +table(['Customer','Lot','장비 #','In time','Window h','전체 고객 비교 평균 h',ownLabel+' 비교 평균 h',...stages.map(x=>x+' %')],records)
+ const cellContent=(value,index,column)=>{
+  const row=members[index],text=esc(fmt(value));
+  if(!showLocal||column!==selectColumn||!row)return text;
+  const p=row.local.p,significant=p!=null&&p<.05;
+  const verdict=significant?(row.hours>row.local.peerMean?' · 장시간':' · 단시간'):'';
+  return text+'<small class="select-p'+(significant?' significant':'')+'">p '+esc(printP(p))+verdict+'</small>';
+ };
+ return '<section class="window-selection"><h4>'+esc(title)+'</h4>'
+  +(!members.length?'<p>선택한 조건에 해당하는 전후 Lot이 없습니다.</p>':'')
+  +'<div class="lot-layout">'
+  +windowPlot(members,{...stats,local:localStats},ownLabel)
+  +table([...headers,...stages.map(x=>x+' %')],records,cellContent)
   +'</div></section>';
 }
 
 function windowPlot(members,stats,ownLabel,trend=false){
- const labels=trend?trendLabels:longLabels;
- const gradeFor=trend?trendGrade:longClass;
+ const labels=trendLabels;
+ const gradeFor=trendGrade;
  const plotTitle=trend?'공정 In time별 Window time':'선택 및 전후 Lot · In time별 Window time';
  const points=members.map((row,i)=>({row,i,t:eventTime(row.start)})).filter(p=>Number.isFinite(p.t));
  if(!points.length)return '<figure class="window-plot"><figcaption>'+plotTitle+'</figcaption><p>In time 기록이 없습니다.</p><output class="active-lot" aria-live="polite"></output></figure>';
@@ -743,13 +809,14 @@ function windowPlot(members,stats,ownLabel,trend=false){
  for(const {t,row} of points){low=Math.min(low,t);high=Math.max(high,t);maxY=Math.max(maxY,row.hours);}
  const padding=high===low?1800000:(high-low)*.05;
  const minTime=low-padding,maxTime=high+padding;
- const yMax=Math.max(.01,maxY,stats.all.mean||0,stats.own.mean||0)*1.1;
+ const yMax=Math.max(.01,maxY,stats.all.mean||0,stats.own.mean||0,stats.local?.mean||0)*1.1;
  const x=t=>bounds.left+(t-minTime)/(maxTime-minTime)*(bounds.right-bounds.left);
  const y=h=>bounds.bottom-h/yMax*(bounds.bottom-bounds.top);
  const tickTime=t=>new Date(t+9*3600000).toISOString().slice(5,16).replace('T',' ');
  const refs=trend?[]:[
   {label:'전체 고객',stat:stats.all,color:'#79539b',dash:'9 5'},
-  {label:ownLabel,stat:stats.own,color:'#00796c',dash:'3 5'}
+  {label:ownLabel,stat:stats.own,color:'#00796c',dash:'3 5'},
+  ...(stats.local?[{label:'Select',stat:stats.local,color:'#b26012',dash:'5 4'}]:[])
  ];
  let marks='';
  for(let i=0;i<=4;i++){
@@ -761,13 +828,14 @@ function windowPlot(members,stats,ownLabel,trend=false){
  for(const ref of refs)if(ref.stat.n)marks+='<path d="M65 '+y(ref.stat.mean)+' H845" fill="none" stroke="'+ref.color+'" stroke-width="2" stroke-dasharray="'+ref.dash+'"/>';
  for(const {row,i,t} of points){
   const grade=gradeFor(row),label=row.lot+' · '+row.start+' · '+fmt(row.hours)+' h · '+labels[grade];
+  const localMark=row.local?.p!=null&&row.local.p<.05?'<circle r="8" fill="none" stroke="#b26012" stroke-width="2"/>':'';
   marks+='<g class="lot-point" role="button" tabindex="0" aria-pressed="false" aria-label="'+esc(label)+'" data-grade="'+grade+'" data-member="'+i+'" data-x="'+x(t)+'" data-y="'+y(row.hours)+'" transform="translate('+x(t)+' '+y(row.hours)+')"><title>'
-   +esc(label+' · 전체 p '+printP(row.all.p)+' / 고객 p '+printP(row.own.p))+'</title><circle r="9" fill="transparent"/>'+((grade==='all'||grade==='both')?'<path class="lot-dot diamond" d="M0 -6 6 0 0 6 -6 0Z"/>'+(grade==='both'?'<circle r="2.5" fill="#bb263e"/>':''):'<circle class="lot-dot" r="5"/>')+'</g>';
+   +esc(label+' · 전체 p '+printP(row.all.p)+' / 고객 p '+printP(row.own.p)+(row.local?' / Select p '+printP(row.local.p):''))+'</title><circle r="9" fill="transparent"/>'+((grade==='all'||grade==='both')?'<path class="lot-dot diamond" d="M0 -6 6 0 0 6 -6 0Z"/>'+(grade==='both'?'<circle r="2.5" fill="#bb263e"/>':''):'<circle class="lot-dot" r="5"/>')+localMark+'</g>';
  }
  marks+='<path class="lot-halo" fill="none" stroke="#163b65" stroke-width="2" pointer-events="none"/>';
  const legend=refs.map(ref=>'<span><i style="color:'+ref.color+'"></i>'+ref.label+' 평균 '+fmt(ref.stat.mean)+' h ('+ref.stat.n+' 작업)</span>').join('');
  return '<figure class="window-plot"><figcaption>'+plotTitle+'</figcaption><svg role="group" aria-label="'+plotTitle+'" viewBox="0 0 910 258" font-size="13" fill="#475b70"><text x="12" y="17">시간 (h)</text>'
-  +marks+'<text x="455" y="249" text-anchor="middle">In time (KST)</text></svg><div class="window-key"><span><b style="color:#156ebb">●</b> '+labels.normal+'</span><span><b style="color:#c02d36">●</b> '+labels.own+'</span><span><b style="color:#7147aa">◆</b> '+labels.all+'</span><span><b class="both-dot"></b> 두 기준 모두</span>'+legend+'</div>'+(trend?'':'<small>점선과 그룹 행의 비교 평균은 선택한 모 Lot의 모든 작업을 제외합니다.</small>')+'<output class="active-lot" aria-live="polite"></output></figure>';
+  +marks+'<text x="455" y="249" text-anchor="middle">In time (KST)</text></svg><div class="window-key"><span><b style="color:#156ebb">●</b> '+labels.normal+'</span><span><b style="color:#c02d36">●</b> '+labels.own+'</span><span><b style="color:#7147aa">◆</b> '+labels.all+'</span><span><b class="both-dot"></b> 두 기준 모두</span>'+(stats.local?'<span><b style="color:#b26012">○</b> Select 유의차</span>':'')+legend+'</div>'+(trend?'':'<small>전체 고객·동일 고객 비교는 조회 기간 기준입니다. 점선과 그룹 행 평균은 선택한 모 Lot의 작업을 제외합니다.</small>')+'<output class="active-lot" aria-live="polite"></output></figure>';
 }
 
 // Build the process populations from In time, independently of the search sheet's Out-date filters.
@@ -800,7 +868,7 @@ function renderProcessCard(card,rows){
  const records=rows.map(r=>[r.customer,r.lot,r.device||'—',(r.usedMachines.join(' · ')||'—')+(r.machineParent?' (모 Lot '+r.machineParent+')':''),r.start,r.end,r.hours,result(r.all,r.hours),result(r.own,r.hours)]);
  const headers=['Customer','Lot','Device','장비 #','In time','Out time','Window (h)','전체 고객 p','동일 고객 p'];
  card.innerHTML='<h3>'+esc(processLabel(rows[0].process))+'</h3><div class="lot-layout">'+windowPlot(rows,{all:{},own:{}},'',true)+table(headers,records)+'</div>';
- linkLotDetails(card,rows,trendGrade,trendLabels);
+ linkLotDetails(card,rows);
 }
 
 let activeSheet='Commonality',trendRequest=0,trendObserver=null;
