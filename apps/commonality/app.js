@@ -704,33 +704,57 @@ function selectionStats(cohort,members){
 }
 
 const trendLabels={own:'동일 고객 유의차',all:'전체 고객 유의차',both:'두 기준 모두 유의차',normal:'기타 Lot'};
+const comparisonKeys=['all','own','local'];
+const isSignificant=result=>Number.isFinite(result?.p)&&result.p<.05;
 function trendGrade(row){
- const significant=result=>Number.isFinite(result.p)&&result.p<.05;
- return significant(row.own)?(significant(row.all)?'both':'own'):(significant(row.all)?'all':'normal');
+ return isSignificant(row.own)?(isSignificant(row.all)?'both':'own'):(isSignificant(row.all)?'all':'normal');
+}
+function comparisonFill(row){
+ const colors=comparisonKeys.filter(key=>isSignificant(row[key])).map(key=>'var(--'+key+'-tint)');
+ if(colors.length<2)return colors[0]||'white';
+ const stops=colors.map((color,i)=>color+' '+100*i/colors.length+'% '+100*(i+1)/colors.length+'%');
+ return 'linear-gradient(90deg,'+stops.join(',')+')';
 }
 function linkLotDetails(panel,members){
  const gradeFor=trendGrade,labels=trendLabels;
  const scroller=panel.querySelector('.wrap'),rows=scroller.querySelectorAll('tbody tr');
  const caption=panel.querySelector('.active-lot'),halo=panel.querySelector('.lot-halo');
- const points=new Map(Array.from(panel.querySelectorAll('.lot-point'),node=>[
-  Number(node.dataset.member),{node,x:Number(node.dataset.x),y:Number(node.dataset.y)}
- ]));
- const selected=new Set(),order=members.map((_,index)=>index);
+ const windowChart=halo?.ownerSVGElement,yieldChart=panel.querySelector('.yield-trend svg');
+ const yieldScroll=panel.querySelector('.yield-trend-scroll');
+ const yieldLabels=Array.from(panel.querySelectorAll('.yield-lot-label'));
+ const charts=new Map();
+ for(const svg of [windowChart,yieldChart].filter(Boolean)){
+  charts.set(svg,Array.from(svg.querySelectorAll('.lot-point,.yield-point'),node=>({
+   node,index:Number(node.dataset.member),x:Number(node.dataset.x),y:Number(node.dataset.y)
+  })));
+ }
+ const lotIndices=new Map();
+ const keys=members.map((row,index)=>{
+  const lot=JSON.stringify([row.customer,C.norm(row.lot)]);
+  if(!lotIndices.has(lot))lotIndices.set(lot,index);
+  return lotIndices.get(lot);
+ });
+ const selected=new Set(),order=[...lotIndices.values()];
  function paint(){
   const rings=[];
-  for(const i of order){
-   const active=selected.has(i),point=points.get(i);
+  keys.forEach((key,i)=>{
+   const active=selected.has(key);
    rows[i].classList.toggle('active-row',active);
    rows[i].setAttribute('aria-selected',active);
-   if(!point)continue;
-   point.node.setAttribute('aria-pressed',active);
-   if(active)rings.push('M'+(point.x-8)+' '+point.y+'a8 8 0 1 0 16 0a8 8 0 1 0 -16 0');
+  });
+  for(const [svg,points] of charts){
+   for(const {node,index,x,y} of points){
+    const active=selected.has(keys[index]);
+    node.setAttribute('aria-pressed',active);
+    if(active&&svg===windowChart)rings.push('M'+(x-8)+' '+y+'a8 8 0 1 0 16 0a8 8 0 1 0 -16 0');
+   }
   }
+  yieldLabels.forEach((label,i)=>label.setAttribute('aria-pressed',selected.has(keys[i])));
   if(halo)halo.setAttribute('d',rings.join(' '));
   const first=members[selected.values().next().value];
   if(!first)caption.textContent='';
   else if(selected.size===1)caption.textContent=first.lot+' · '+fmt(first.hours)+' h · '+labels[gradeFor(first)];
-  else caption.textContent=selected.size+'개 행 선택 · '+Array.from(selected).slice(0,3).map(i=>members[i].lot).join(', ')+(selected.size>3?' 외 '+(selected.size-3)+'행':'');
+  else caption.textContent=selected.size+'개 Lot 선택 · '+Array.from(selected).slice(0,3).map(i=>members[i].lot).join(', ')+(selected.size>3?' 외 '+(selected.size-3)+'개':'');
  }
  function showRow(row){
   const area=scroller.getBoundingClientRect(),target=row.getBoundingClientRect();
@@ -738,17 +762,24 @@ function linkLotDetails(panel,members){
   if(target.top<top)scroller.scrollTop+=target.top-top;
   else if(target.bottom>area.bottom)scroller.scrollTop+=target.bottom-area.bottom;
  }
+ function showYield(index){
+  const label=yieldLabels[index];
+  if(!label)return;
+  const area=yieldScroll.getBoundingClientRect(),target=label.getBoundingClientRect();
+  if(target.left<area.left)yieldScroll.scrollLeft+=target.left-area.left;
+  else if(target.right>area.right)yieldScroll.scrollLeft+=target.right-area.right;
+ }
  members.forEach((lot,i)=>{
   const row=rows[i],grade=gradeFor(lot);
   row.dataset.member=i;
   row.dataset.grade=grade;
+  if(panel.classList.contains('window-selection'))row.style.setProperty('--comparison-row-fill',comparisonFill(lot));
   row.tabIndex=0;
   row.title=labels[grade];
   row.setAttribute('aria-label',lot.lot+' · '+labels[grade]);
  });
  let suppressClick=false;
- const svg=halo?.ownerSVGElement;
- if(svg){
+ for(const [svg,points] of charts){
   svg.tabIndex=0;
   svg.addEventListener('keydown',event=>{
    if(event.target!==svg)return;
@@ -764,8 +795,9 @@ function linkLotDetails(panel,members){
   }
   svg.addEventListener('pointerdown',event=>{
    suppressClick=false;
-   if(event.button!==0||!(event.ctrlKey||event.metaKey))return;
-   drag={id:event.pointerId,point:position(event),x:event.clientX,y:event.clientY};
+   const extend=event.ctrlKey||event.metaKey;
+   if(event.button!==0||(!extend&&svg!==yieldChart))return;
+   drag={id:event.pointerId,point:position(event),x:event.clientX,y:event.clientY,extend};
   });
   svg.addEventListener('pointermove',event=>{
    if(drag?.id!==event.pointerId)return;
@@ -783,7 +815,13 @@ function linkLotDetails(panel,members){
    if(drag?.id!==event.pointerId)return;
    if(box){
     const area=bounds(drag.point,position(event));
-    for(const [i,p] of points)if(p.x>=area.x&&p.x<=area.x+area.width&&p.y>=area.y&&p.y<=area.y+area.height)selected.add(i);
+    if(!drag.extend){selected.clear();anchors.delete(selected);}
+    const inside=points.filter(p=>p.x>=area.x&&p.x<=area.x+area.width&&p.y>=area.y&&p.y<=area.y+area.height);
+    for(const p of inside)selected.add(keys[p.index]);
+    if(inside.length){
+     const first=inside[0].index;
+     if(svg===windowChart)showYield(first);else showRow(rows[first]);
+    }
     suppressClick=true;setTimeout(()=>{suppressClick=false},0);
     svg.focus({preventScroll:true});paint();
    }
@@ -801,25 +839,25 @@ function linkLotDetails(panel,members){
   event.preventDefault();
   item.focus({preventScroll:true});
   const i=Number(item.dataset.member);
-  const fromChart=item.classList.contains('lot-point');
-  if(fromChart){
-   const point=points.get(i);
+  const svg=item.ownerSVGElement,points=charts.get(svg);
+  const point=points?.find(p=>p.node===item);
+  if(point){
    // Centers under the same marker are indistinguishable at this plot scale.
-   const hits=[];
-   for(const [index,other] of points){
-    if(Math.hypot(point.x-other.x,point.y-other.y)<=5)hits.push(index);
-   }
-   const remove=hits.every(index=>selected.has(index));
+   const hits=new Set(points.filter(other=>Math.hypot(point.x-other.x,point.y-other.y)<=5).map(p=>keys[p.index]));
+   const remove=[...hits].every(key=>selected.has(key));
    if(event.shiftKey&&selected.has(anchors.get(selected))){
-    togglePick(selected,i,order,event);
-    for(const index of hits)selected.add(index);
+    togglePick(selected,keys[i],order,event);
+    for(const key of hits)selected.add(key);
    }else{
     if(!event.ctrlKey&&!event.metaKey)selected.clear();
-    for(const index of hits){if(remove)selected.delete(index);else selected.add(index);}
-    if(remove)anchors.delete(selected);else anchors.set(selected,i);
+    for(const key of hits){if(remove)selected.delete(key);else selected.add(key);}
+    if(remove)anchors.delete(selected);else anchors.set(selected,keys[i]);
    }
-   if(selected.has(i))showRow(rows[hits[0]]);
-  }else togglePick(selected,i,order,event);
+  }else togglePick(selected,keys[i],order,event);
+  if(selected.has(keys[i])){
+   if(svg)showRow(rows[i]);
+   if(svg!==yieldChart)showYield(i);
+  }
   paint();
  }
  panel.addEventListener('click',activate);
@@ -828,9 +866,9 @@ function linkLotDetails(panel,members){
 
 function yieldTrend(rows){
  const series=[
-  {key:'Bump',label:'Bump',color:'#166bb1'},
-  {key:'Assy',label:'Assy',color:'#00796c'},
-  {key:'FT',label:'Test',color:'#83459e'}
+  {key:'Bump',label:'Bump',color:'#166bb1',symbol:'×',shape:'<path d="M-4 -4 4 4 M4 -4 -4 4" fill="none" stroke="currentColor" stroke-width="2.4"/>'},
+  {key:'Assy',label:'Assy',color:'#00796c',symbol:'●',shape:'<circle r="4.5" fill="currentColor" stroke="white"/>'},
+  {key:'FT',label:'Test',color:'#83459e',symbol:'▲',shape:'<path d="M0 -5 5 4 H-5 Z" fill="currentColor" stroke="white"/>'}
  ];
  const heading='<figcaption>Bump · Assy · Test Yield Trend</figcaption>';
  let min=Infinity,max=-Infinity;
@@ -853,9 +891,9 @@ function yieldTrend(rows){
  }).join('');
  const labels=rows.map((row,index)=>{
   const xx=x(index),yy=bottom+14;
-  return '<text x="'+xx+'" y="'+yy+'" text-anchor="end" transform="rotate(-35 '+xx+' '+yy+')">'+esc(row.lot)+'</text>';
+  return '<text class="yield-lot-label" role="button" tabindex="0" aria-pressed="false" aria-label="'+esc(row.customer+' '+row.lot)+'" data-member="'+index+'" x="'+xx+'" y="'+yy+'" text-anchor="end" transform="rotate(-35 '+xx+' '+yy+')">'+esc(row.lot)+'</text>';
  }).join('');
- const lines=series.map(({key,label,color})=>{
+ const lines=series.map(({key,label,color,shape})=>{
   let path='',dots='',previous=false;
   rows.forEach((row,index)=>{
    const value=row.yields[key];
@@ -863,15 +901,16 @@ function yieldTrend(rows){
    const xx=x(index),yy=y(value);
    path+=(previous?' L':' M')+xx+' '+yy;
    const text=label+' Yield · '+row.customer+' '+row.lot+' · '+fmt(value)+'% · '+row.start;
-   dots+='<circle cx="'+xx+'" cy="'+yy+'" r="4" fill="'+color+'" stroke="#fff"><title>'+esc(text)+'</title></circle>';
+   dots+='<g class="yield-point" role="button" tabindex="0" aria-pressed="false" aria-label="'+esc(text)+'" data-member="'+index+'" data-x="'+xx+'" data-y="'+yy+'" transform="translate('+xx+' '+yy+')" style="color:'+color+'"><title>'
+    +esc(text)+'</title><circle r="9" fill="transparent"/><circle class="yield-ring" r="8" fill="none"/>'+shape+'</g>';
    previous=true;
   });
   return '<path d="'+path+'" fill="none" stroke="'+color+'" stroke-width="2"/>'+dots;
  }).join('');
- const legend=series.map(({label,color})=>'<span><i style="color:'+color+'"></i>'+label+' %</span>').join('');
+ const legend=series.map(({label,color,symbol})=>'<span><b class="yield-symbol" style="color:'+color+'">'+symbol+'</b> '+label+' %</span>').join('');
  return '<figure class="yield-trend">'+heading+'<div class="window-key">'+legend+'</div><div class="yield-trend-scroll">'
-  +'<svg role="img" aria-label="표의 Lot 순서별 Bump, Assy, Test 수율" viewBox="0 0 '+width+' 245" style="min-width:'+width+'px" font-size="12" fill="#475b70">'
-  +grid+labels+lines+'</svg></div></figure>';
+  +'<svg role="group" aria-label="표의 Lot 순서별 Bump, Assy, Test 수율" viewBox="0 0 '+width+' 245" style="min-width:'+width+'px" font-size="12" fill="#475b70">'
+  +grid+labels+lines+'</svg></div><small>Ctrl로 개별 선택 · 드래그로 범위 선택 · Esc로 선택 해제</small></figure>';
 }
 
 function selectionPanel(cohort,members,anchors=members,localPeers=null){
@@ -883,7 +922,6 @@ function selectionPanel(cohort,members,anchors=members,localPeers=null){
  const title=[process,machine,stats.customers.join(' · ')].filter(Boolean).join(' / ');
  const reports=[...new Map(anchors.flatMap(row=>row.reports).map(report=>[report.id,report])).values()];
  const headers=['Customer','Lot','장비 #','In time','Window h','AVG All Cust h','AVG Same Cust h'];
- const comparisonKeys=['all','own','local'];
  if(showLocal)headers.push('Select h');
  const localStats=showLocal?selectionStats(localPeers,anchors).all:null;
  const records=members.map(r=>[r.customer,r.lot,r.usedMachines.join(' · ')||'—',r.start,r.hours,r.all.peerMean,r.own.peerMean,
@@ -895,11 +933,12 @@ function selectionPanel(cohort,members,anchors=members,localPeers=null){
   const row=members[index],text=esc(fmt(value));
   if(!row)return text;
   if((column===0||column===2)&&anchorIds.has(row.id))return '<span class="anchor-label">'+text+'</span>';
-  const comparison=column<headers.length?row[comparisonKeys[column-5]]:null;
+  const key=comparisonKeys[column-5];
+  const comparison=column<headers.length?row[key]:null;
   if(!comparison)return text;
-  const {p,peerMean}=comparison,significant=Number.isFinite(p)&&p<.05;
+  const {p,peerMean}=comparison,significant=isSignificant(comparison);
   const verdict=significant?(row.hours>peerMean?' · 장시간':' · 단시간'):'';
-  return text+'<small class="comparison-p'+(significant?' significant':'')+'">p '+esc(printP(p))+verdict+'</small>';
+  return text+'<small class="comparison-p comparison-'+key+(significant?' significant':'')+'">p '+esc(printP(p))+verdict+'</small>';
  };
  return '<section class="window-selection"><h4>'+esc(title)+'</h4>'
   +(showLocal&&!localPeers.some(row=>!anchorIds.has(row.id))?'<p>필터 조건에 맞는 주변 Lot이 없습니다.</p>':'')
@@ -926,7 +965,7 @@ function windowPlot(members,stats,ownLabel,trend=false){
  const y=h=>bounds.bottom-h/yMax*(bounds.bottom-bounds.top);
  const tickTime=t=>new Date(t+9*3600000).toISOString().slice(5,16).replace('T',' ');
  const refs=trend?[]:[
-  {label:'전체 고객',stat:stats.all,color:'#315f96',dash:'9 5'},
+  {label:'전체 고객',stat:stats.all,color:'#7147aa',dash:'9 5'},
   {label:ownLabel,stat:stats.own,color:'#00796c',dash:'3 5'},
   ...(stats.local?[{label:'Select',stat:stats.local,color:'#b26012',dash:'5 4'}]:[])
  ];
