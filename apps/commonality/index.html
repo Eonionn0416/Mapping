@@ -22,6 +22,8 @@
 .lot-layout [data-grade=all] {--dot:#7147aa;--tint:#f3edfa}
 .lot-layout [data-grade=both] {--dot:#bf303d;--tint:#fde9f4}
 .lot-layout tbody tr[data-grade] td {background:var(--tint,white)}
+.window-selection tbody tr:has(.select-p.significant) {background:linear-gradient(90deg,#fde9eb 0 50%,#fff0db 50% 100%)}
+.window-selection tbody tr[data-grade]:has(.select-p.significant) td {background:transparent}
 .lot-layout tbody tr[data-grade] td:first-child {box-shadow:inset 4px 0 var(--dot,transparent)}
 .lot-layout tbody tr[data-grade=both] td:first-child {box-shadow:inset 4px 0 #bf303d,inset 8px 0 #7147aa}
 .lot-layout tbody tr.active-row td {outline:0;border-top:2px solid #163b65;border-bottom:2px solid #163b65;font-weight:700}
