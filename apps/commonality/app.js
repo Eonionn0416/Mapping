@@ -286,7 +286,7 @@ function buildResults(){
 function verdict(r){
  const labels=[];
  for(const [name,result] of [['전체',r.all],['고객',r.own]]){
-  if(result.p!=null&&result.p<.05)labels.push(name+' '+(r.hours>result.peerMean?'장시간':'단시간'));
+  if(result.p!=null&&result.p<.05)labels.push(name+' '+(r.hours>result.peerMean?'오래 걸림':'미리 나옴'));
  }
  return labels.join(' · ')||(r.all.p==null&&r.own.p==null?'계산 불가':'미검출');
 }
@@ -981,7 +981,7 @@ function selectionPanel(cohort,members,anchors=members,localPeers=null){
   const comparison=column<headers.length?row[key]:null;
   if(!comparison)return text;
   const {p,peerMean}=comparison,significant=isSignificant(comparison);
-  const verdict=significant?(row.hours>peerMean?' · 장시간':' · 단시간'):'';
+  const verdict=significant?(row.hours>peerMean?' · 오래 걸림':' · 미리 나옴'):'';
   return text+'<small class="comparison-p comparison-'+key+(significant?' significant':'')+'">p '+esc(printP(p))+verdict+'</small>';
  };
  return '<section class="window-selection"><h4>'+esc(title)+'</h4>'
@@ -1154,7 +1154,7 @@ async function renderTrendSheet(){
    nav.addEventListener('click',()=>empty.hidden=content.childElementCount>0);
   }
   const count=allSheet?' · 유의차 공정 '+autoOpened+'개 자동 선택':'';
-  status.textContent=(cards.size?cards.size+'개 공정'+count+' · 보정 p < 0.05 · ↑ 장시간 / ↓ 단시간':'이 기간에 완료된 공정 Window time이 없습니다.')+(eq.error?' · '+eq.error:'');
+  status.textContent=(cards.size?cards.size+'개 공정'+count+' · 보정 p < 0.05 · ↑ 오래 걸림 / ↓ 미리 나옴':'이 기간에 완료된 공정 Window time이 없습니다.')+(eq.error?' · '+eq.error:'');
  }catch(error){if(seq===trendRequest)status.textContent='공정 이력 조회 실패 · '+error.message;}
 }
 $('trendTabs').onclick=event=>{
