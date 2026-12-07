@@ -1,6 +1,6 @@
 import {history} from '../../shared/report-history.js?v=20261203-fast-progress';
 import {episodes,dateOf} from '../mes-hold/core.js';
-import {mtkLotFamily} from '../../shared/mtk-lot.js';
+import {mtkLotFamily,mtkLotsMatch} from '../../shared/mtk-lot.js';
 import {lotNeighbors} from './lot-neighbors.js?v=20261203';
 import {mergeSandiskRows,sandiskCustomer} from './sandisk-merge.js?v=20261203';
 import {load as loadSan,ingest as ingestSan} from '../cycle-lot/data.js?v=20261203-fast-progress';
@@ -230,6 +230,10 @@ function stageYield(reports){
  if(reports.some(r=>!(r.input>0)))return null;
  return reports.reduce((n,r)=>n+r.input*r.yield,0)/reports.reduce((n,r)=>n+r.input,0);
 }
+function matchesLotQuery(row,query){
+ return C.norm(row.lot+' '+(row.device||'')).includes(query)||
+  (row.customer==='MTK'&&mtkLotsMatch(row.lot,query));
+}
 function buildResults(){
  const equipmentById=new Map(C.latest(equipment).map(r=>[identity(r.customer,r.lot,r.process),r]));
  const index=reportIndex(), groups=new Map();
@@ -274,7 +278,7 @@ function buildResults(){
    r.flag=[r.all,r.own].some(x=>Number.isFinite(x.p)&&x.p<.05);
    if(customer&&!C.norm(r.customer).includes(customer))continue;
    population.push(r);
-   if(C.norm(r.lot+' '+(r.device||'')).includes(lot))visible.push(r);
+   if(matchesLotQuery(r,lot))visible.push(r);
   }
  }
  visible.sort((a,b)=>Number(b.flag)-Number(a.flag)||(Math.min(a.all.p??1,a.own.p??1)-Math.min(b.all.p??1,b.own.p??1))||b.hours-a.hours);
@@ -417,6 +421,14 @@ function neighborRows(source,members,count,customers,machines){
  return lotNeighbors(eligible,members,count,row=>eventTime(row.start));
 }
 
+function timelineRows(matches,anchors){
+ const rows=new Map(matches.map(row=>[row.id,row]));
+ for(const anchor of anchors)if(!rows.has(anchor.id))rows.set(anchor.id,anchor);
+ return [...rows.values()].sort((a,b)=>{
+  const aTime=eventTime(a.start),bTime=eventTime(b.start);
+  return (Number.isFinite(aTime)?aTime:Infinity)-(Number.isFinite(bTime)?bTime:Infinity)||a.lot.localeCompare(b.lot);
+ });
+}
 function checkboxChoices(host,choices,selected,label,onChange){
  const options=[...new Set([...choices,...selected])].sort((a,b)=>label(a).localeCompare(label(b)));
  host.replaceChildren();
@@ -480,7 +492,10 @@ function details(){
    const [customerHeading,machineHeading]=controls.querySelectorAll('summary');
    const render=()=>{
     const neighbors=(cust,tools)=>neighborRows(source,members,neighborCount,cust,tools);
-    const expanded=(neighborsEnabled?neighbors(customers,machines):members).map(row=>({...row}));
+    const matches=neighborsEnabled?neighbors(customers,machines):null;
+    const expanded=(matches?timelineRows(matches,members):members).map(row=>({...row}));
+    const matchingIds=new Set((matches||[]).map(row=>row.id));
+    const peers=expanded.filter(row=>matchingIds.has(row.id));
     const byCustomer=new Map(),targets=new Map();
     for(const row of cohort)add(byCustomer,row.customer,row);
     for(const row of expanded)add(targets,row.customer,row);
@@ -489,15 +504,15 @@ function details(){
      for(const entry of rankLots(byCustomer.get(customer)||[],direction,rows))entry.row.own=entry;
     }
     if(neighborsEnabled){
-     for(const entry of rankLots(expanded,direction))entry.row.local=entry;
-     const customerChoices=customers.size?[...expanded,...neighbors(empty,machines)]:expanded;
-     const machineChoices=machines.size?[...expanded,...neighbors(customers,empty)]:expanded;
+     for(const entry of rankLots(peers,direction,expanded))entry.row.local=entry;
+     const customerChoices=customers.size?[...matches,...neighbors(empty,machines)]:matches;
+     const machineChoices=machines.size?[...matches,...neighbors(customers,empty)]:matches;
      checkboxChoices(customerOptions,customerChoices.map(row=>row.customer),customers,v=>v,render);
      checkboxChoices(machineOptions,machineChoices.flatMap(row=>row.machines.length?row.machines:['']),machines,v=>v||'미기록',render);
      customerHeading.textContent='Customer'+(customers.size?' ('+customers.size+')':'');
      machineHeading.textContent='장비 #'+(machines.size?' ('+machines.size+')':'');
     }
-    block.innerHTML=selectionPanel(cohort,expanded,members,neighborsEnabled);
+    block.innerHTML=selectionPanel(cohort,expanded,members,matches?peers:null);
     if(neighborsEnabled)block.querySelector('h4').after(controls);
     const anchors=new Set(members.map(row=>row.id));
     block.querySelectorAll('tbody tr').forEach((row,index)=>{
@@ -768,7 +783,9 @@ function linkLotDetails(panel,members){
  panel.addEventListener('keydown',activate);
 }
 
-function selectionPanel(cohort,members,anchors=members,showLocal=false){
+function selectionPanel(cohort,members,anchors=members,localPeers=null){
+ const showLocal=localPeers!==null;
+ const anchorIds=new Set(anchors.map(row=>row.id));
  const stats=selectionStats(cohort,anchors),first=anchors[0];
  const process=processLabel(first.process),machine=$('machine').value?first.machines[0]:'';
  const ownLabel=stats.customers.length===1?'동일 고객':'선택 고객';
@@ -777,7 +794,7 @@ function selectionPanel(cohort,members,anchors=members,showLocal=false){
  const headers=['Customer','Lot','장비 #','In time','Window h','AVG All Cust h','AVG Same Cust h'];
  const selectColumn=headers.length;
  if(showLocal)headers.push('Select h');
- const localStats=showLocal?selectionStats(members,anchors).all:null;
+ const localStats=showLocal?selectionStats(localPeers,anchors).all:null;
  const records=members.map(r=>[r.customer,r.lot,r.usedMachines.join(' · ')||'—',r.start,r.hours,r.all.peerMean,r.own.peerMean,
   ...(showLocal?[r.local.peerMean]:[]),...stages.map(stage=>r.yields[stage])]);
  records.push([stats.customers.join(' · '),'선택 그룹 평균 ('+stats.selected.n+' 작업)','—','—',stats.selected.mean,stats.all.mean,stats.own.mean,
@@ -791,7 +808,7 @@ function selectionPanel(cohort,members,anchors=members,showLocal=false){
   return text+'<small class="select-p'+(significant?' significant':'')+'">p '+esc(printP(p))+verdict+'</small>';
  };
  return '<section class="window-selection"><h4>'+esc(title)+'</h4>'
-  +(!members.length?'<p>선택한 조건에 해당하는 전후 Lot이 없습니다.</p>':'')
+  +(showLocal&&!localPeers.some(row=>!anchorIds.has(row.id))?'<p>필터 조건에 맞는 주변 Lot이 없습니다.</p>':'')
   +'<div class="lot-layout">'
   +windowPlot(members,{...stats,local:localStats},ownLabel)
   +table([...headers,...stages.map(x=>x+' %')],records,cellContent)
