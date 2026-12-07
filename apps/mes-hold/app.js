@@ -1,6 +1,6 @@
 import {pickChart,pickTable} from '../../shared/trend-selection.js?v=202612-hold';
 import {publish,history} from '../../shared/report-history.js';
-import {episodes,balances,remaining,age,dateOf} from './core.js';
+import {episodes,balances,remaining,age,dateOf} from './core.js?v=20261207-release-comment';
 const $=s=>document.querySelector(s),collection='qaMesHoldEvents',today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});
 let all=[],chart,customerChart;
 const operationNames = new Map([
@@ -77,7 +77,7 @@ function render(){
   if(matched.size)entries.sort((a,b)=>Number(matched.has(b.row))-Number(matched.has(a.row)));
   $('#detailTitle').textContent='Hold Lot List · '+dates.join(', ');
   const host=$('#detail');
-  table(host,['Customer','Lot','Device','공정','Hold date','Release date','경과일','Unit Qty','Hold 사유','Status'],
+  table(host,['Customer','Lot','Device','공정','Hold date','Release date','경과일','Unit Qty','Hold 사유 & Release Comment','Status'],
    entries.map(({row:r,status})=>[r.customer,r.lot,r.device,operationLabel(r.operation),dateOf(r.start),r.end?dateOf(r.end):'',age(r,r.end&&dateOf(r.end)<=now?dateOf(r.end):now),r.qty,r.reason||r.code,status]),
    entries.map(({row,style})=>'hold-'+style+(matched.has(row)?' chart-selected':'')),{onSelect:indices=>{
     const picked=indices.map(index=>entries[index].row);
@@ -89,9 +89,22 @@ function render(){
 
    }});
   if(matched.size)host.scrollTop=0;
-  for(const cell of host.querySelectorAll('tbody td:nth-last-child(2)')){
-   const reason=document.createElement('span');reason.textContent=cell.textContent;reason.title=reason.textContent;cell.replaceChildren(reason);
-  }
+  host.querySelectorAll('tbody td:nth-last-child(2)').forEach((cell,index)=>{
+   const reason=document.createElement('span');
+   const label=document.createElement('strong');
+   label.textContent=cell.textContent;
+   reason.title=label.textContent;
+   reason.append(label);
+   cell.replaceChildren(reason);
+
+   const {row,style}=entries[index];
+   if(style==='released'&&row.releaseComment){
+    const comment=document.createElement('div');
+    comment.className='release-comment';
+    comment.textContent=row.releaseComment;
+    cell.append(comment);
+   }
+  });
  }
  chart?.destroy();customerChart?.destroy();
  const days=daily.days.map(row=>row.day);

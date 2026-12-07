@@ -7,7 +7,15 @@ export function episodes(events){
  else row.hold=e;
  groups.set(key,row);
  }
- return [...groups.values()].map(({hold,release})=>({...release,...hold,end:release?.end||'',qty:hold?.qty==null||hold.qty===''?null:Number(String(hold.qty).replaceAll(',','')),reason:hold?.reason||'',code:hold?.code||''}));
+ return [...groups.values()].map(({hold,release})=>({
+  ...release,
+  ...hold,
+  end:release?.end||'',
+  qty:hold?.qty==null||hold.qty===''?null:Number(String(hold.qty).replaceAll(',','')),
+  reason:hold?.reason||release?.reason||'',
+  code:hold?.code||release?.code||'',
+  releaseComment:String(release?.comment??'').trim()
+ }));
 }
 export function dateOf(stamp){return stamp.slice(0,4)+'-'+stamp.slice(4,6)+'-'+stamp.slice(6,8)}
 export function age(r,date){return Math.floor((Date.parse(date)-Date.parse(dateOf(r.start)))/86400000)}
