@@ -480,6 +480,14 @@ function closeTimelineFilters(event){
 }
 document.addEventListener('scroll',closeTimelineFilters,true);
 window.addEventListener('resize',closeTimelineFilters);
+document.addEventListener('keydown',event=>{
+ if(event.defaultPrevented||event.isComposing||event.ctrlKey||event.altKey||event.metaKey||event.key.toLowerCase()!=='f')return;
+ if($('searchSheet').hidden||event.target.closest?.('input:not([type=checkbox]),textarea,select,[contenteditable]:not([contenteditable=false])'))return;
+ if(![...timelineFilters.values()].some(({customers,machines})=>customers.size||machines.size))return;
+ event.preventDefault();
+ timelineFilters.clear();
+ details();
+});
 
 function details(){
  const host=$('comparison'),selected=visible.filter(r=>selection.has(r.id));
@@ -504,7 +512,14 @@ function details(){
  const control=document.createElement('label');control.textContent='전후 # Lot ';
  const input=document.createElement('input');input.type='number';input.min='5';input.step='5';input.value=neighborCount;input.disabled=!neighborsEnabled;input.style.width='90px';
  input.onchange=()=>{neighborCount=Math.max(5,Math.round((Number(input.value)||5)/5)*5);details();};
- control.append(input);timelineControls.append(toggle,control);host.append(timelineControls);
+ control.append(input);timelineControls.append(toggle,control);
+ if(neighborsEnabled){
+  const shortcut=document.createElement('small');
+  shortcut.className='timeline-shortcut';
+  shortcut.textContent='F로 필터 초기화';
+  timelineControls.append(shortcut);
+ }
+ host.append(timelineControls);
  const pending=new Map();
  const fragment=document.createDocumentFragment();
  function addDetail(render){
@@ -526,6 +541,7 @@ function details(){
    const anchorMachines=new Set(members.flatMap(row=>row.machines.length?row.machines:['']));
    const empty=new Set(),direction=$('direction').value;
    const customerFilter=timelineFilter('Customer'),machineFilter=timelineFilter('장비 #');
+   machineFilter.options.classList.add('machine-options');
    const render=()=>{
     const openFilter=[customerFilter,machineFilter].find(filter=>filter.options.matches(':popover-open'));
     openFilter?.options.hidePopover();
@@ -881,7 +897,7 @@ function yieldTrend(rows){
  if(min===Infinity)return '<figure class="yield-trend">'+heading+'<p>표시할 Yield 데이터가 없습니다.</p></figure>';
 
  const low=Math.floor(Math.min(99,min)),high=Math.ceil(Math.max(100,max));
- const width=Math.max(650,rows.length*76+92),left=65,right=width-27,top=19,bottom=157;
+ const width=Math.max(650,rows.length*76+109),left=82,right=width-27,top=19,bottom=157;
  const x=index=>left+(index+.5)*(right-left)/rows.length;
  const y=value=>bottom-(value-low)*(bottom-top)/(high-low);
  const grid=Array.from({length:5},(_,i)=>{
@@ -891,7 +907,9 @@ function yieldTrend(rows){
  }).join('');
  const labels=rows.map((row,index)=>{
   const xx=x(index),yy=bottom+14;
-  return '<text class="yield-lot-label" role="button" tabindex="0" aria-pressed="false" aria-label="'+esc(row.customer+' '+row.lot)+'" data-member="'+index+'" x="'+xx+'" y="'+yy+'" text-anchor="end" transform="rotate(-35 '+xx+' '+yy+')">'+esc(row.lot)+'</text>';
+  const inTime=row.start||'—',label=row.customer+' '+row.lot+' · In time '+inTime;
+  return '<text class="yield-lot-label" role="button" tabindex="0" aria-pressed="false" aria-label="'+esc(label)+'" data-member="'+index+'" x="'+xx+'" y="'+yy+'" text-anchor="end" transform="rotate(-35 '+xx+' '+yy+')">'
+   +'<tspan x="'+xx+'">'+esc(row.lot)+'</tspan><tspan class="yield-in-time" x="'+xx+'" dy="13">'+esc(inTime)+'</tspan></text>';
  }).join('');
  const lines=series.map(({key,label,color,shape})=>{
   let path='',dots='',previous=false;
@@ -908,8 +926,8 @@ function yieldTrend(rows){
   return '<path d="'+path+'" fill="none" stroke="'+color+'" stroke-width="2"/>'+dots;
  }).join('');
  const legend=series.map(({label,color,symbol})=>'<span><b class="yield-symbol" style="color:'+color+'">'+symbol+'</b> '+label+' %</span>').join('');
- return '<figure class="yield-trend">'+heading+'<div class="window-key">'+legend+'</div><div class="yield-trend-scroll">'
-  +'<svg role="group" aria-label="표의 Lot 순서별 Bump, Assy, Test 수율" viewBox="0 0 '+width+' 245" style="min-width:'+width+'px" font-size="12" fill="#475b70">'
+ return '<figure class="yield-trend">'+heading+'<div class="window-key">'+legend+'<span>In time (KST)</span></div><div class="yield-trend-scroll">'
+  +'<svg role="group" aria-label="표의 Lot 순서별 Bump, Assy, Test 수율" viewBox="0 0 '+width+' 268" style="min-width:'+width+'px" font-size="12" fill="#475b70">'
   +grid+labels+lines+'</svg></div><small>Ctrl로 개별 선택 · 드래그로 범위 선택 · Esc로 선택 해제</small></figure>';
 }
 
