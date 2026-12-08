@@ -1,4 +1,4 @@
-import * as C from './equipment-core.js?v=118';
+import * as C from './equipment-core.js?v=20261209-blank-machine';
 import {connection,rows,hash} from './qa-cloud.js';
 import {doc,writeBatch,collection,getDocs,query,where} from 'https://www.gstatic.com/firebasejs/10.12.4/firebase-firestore.js';
 let pending=null,cache=[];

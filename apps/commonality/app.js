@@ -5,7 +5,7 @@ import {lotNeighbors} from './lot-neighbors.js?v=20261203';
 import {mergeSandiskRows,sandiskCustomer} from './sandisk-merge.js?v=20261203';
 import {load as loadSan,ingest as ingestSan} from '../cycle-lot/data.js?v=20261203-fast-progress';
 import * as C from '../../shared/equipment-core.js?v=120';
-import * as Store from '../../shared/equipment-store.js?v=20261203-customer-query';
+import * as Store from '../../shared/equipment-store.js?v=20261209-blank-machine';
 import {loadYields} from './yield-sources.js?v=20261203-fast-progress';
 import {toolsIn} from '../dedicated-machine-list/machine-core.js?v=20261208-revision';
 const $=id=>document.getElementById(id),esc=Store.esc,fmt=v=>v==null?'—':typeof v==='number'?v.toLocaleString(undefined,{maximumFractionDigits:4}):String(v);let equipment=[],yieldRecords=[],busy=false;
