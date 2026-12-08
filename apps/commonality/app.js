@@ -7,7 +7,7 @@ import {load as loadSan,ingest as ingestSan} from '../cycle-lot/data.js?v=202612
 import * as C from '../../shared/equipment-core.js?v=120';
 import * as Store from '../../shared/equipment-store.js?v=20261203-customer-query';
 import {loadYields} from './yield-sources.js?v=20261203-fast-progress';
-import {devicePrefix,operationCode,toolsIn} from '../dedicated-machine-list/machine-core.js?v=20261208-revision';
+import {toolsIn} from '../dedicated-machine-list/machine-core.js?v=20261208-revision';
 const $=id=>document.getElementById(id),esc=Store.esc,fmt=v=>v==null?'—':typeof v==='number'?v.toLocaleString(undefined,{maximumFractionDigits:4}):String(v);let equipment=[],yieldRecords=[],busy=false;
 const table=(headers,rows,cellContent=(value)=>esc(fmt(value)))=>'<div class="wrap"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map((r,i)=>'<tr>'+r.map((v,j)=>'<td>'+cellContent(v,i,j)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
 async function ingest(file){
@@ -729,9 +729,6 @@ $('saveSearch').onclick=async()=>{
 function dedicatedModelLookup(sheets){
  const index=new Map();
  for(const sheet of sheets)for(const row of sheet.dedicated||[]){
-  const customer=C.customer(row.customer||sheet.customer);
-  const registeredDevice=String(row.device||'').split(/[,;/]+/).map(devicePrefix);
-  const processes=String(row.fields?.['Oper Code']||'').match(/\b(?:[A-Z]?\d{1,4}[A-Z]?)\b/gi)||[];
   const equipment=[
    {tools:row.qualTools||toolsIn(row.fields?.['Qual Tool']),model:row.fields?.['Machine/Model']},
    ...(row.expansions||[])
@@ -739,24 +736,17 @@ function dedicatedModelLookup(sheets){
   for(const {tools,model} of equipment){
    const label=String(model||'').trim();
    if(!label||/^[-—]+$/.test(label))continue;
-   for(const tool of tools||[])for(const process of processes.length?processes:['']){
-    const key=JSON.stringify([customer,C.norm(tool)]);
-    if(!index.has(key))index.set(key,[]);
-    index.get(key).push({process:operationCode(process),devices:registeredDevice,label});
+   for(const tool of tools||[]){
+    const key=C.norm(tool);
+    if(!index.has(key))index.set(key,new Map());
+    index.get(key).set(C.norm(label),label);
    }
   }
  }
- return row=>{
-  const customer=C.customer(row.customer),process=operationCode(row.process),device=devicePrefix(row.device);
-  return [...new Set(row.machines.flatMap(tool=>{
-   const entries=index.get(JSON.stringify([customer,C.norm(tool)]))||[];
-   const sameProcess=entries.filter(entry=>entry.process===process);
-   const candidates=sameProcess.length?sameProcess:entries.filter(entry=>!entry.process);
-   const exact=candidates.filter(entry=>device&&entry.devices.includes(device));
-   const labels=new Map((exact.length?exact:candidates).map(entry=>[C.norm(entry.label),entry.label]));
-   return labels.size===1?[...labels.values()]:[];
-  }))].join(' / ');
- };
+ return row=>[...new Set(row.machines.flatMap(tool=>{
+  const labels=index.get(C.norm(tool));
+  return labels?.size===1?[...labels.values()]:[];
+ }))].join(' / ');
 }
 $('downloadSearch').onclick=async()=>{
  if(!visible.length||downloadingSearch)return;
