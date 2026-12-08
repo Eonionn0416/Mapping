@@ -1,0 +1,30 @@
+.npi-page[data-view="machines"] .npi-toolbar {
+  align-items: end;
+}
+.npi-page[data-view="machines"] select {
+  max-width: min(75vw, 580px);
+  padding: 8px 10px;
+  border: 1px solid #c7daec;
+  border-radius: 6px;
+  background: #fff;
+  color: #17334d;
+  font: inherit;
+}
+.npi-page[data-view="machines"] h2 {
+  font-size: 1.2rem;
+  margin-top: 26px;
+}
+.machine-status {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: #eaf1fa;
+  color: #244d75;
+  white-space: nowrap;
+}
+.machine-status[data-status="Approved"] { background: #e1f4e8; color: #16603a; }
+.machine-status[data-status="On going"] { background: #fff2d7; color: #764b07; }
+.machine-status[data-status="Rejected"] { background: #fae7e8; color: #922d38; }
+.machine-status + a { display: block; margin-top: 5px; }
+.npi-page[data-view="machines"] details { margin: 12px 0; }
+.npi-page[data-view="machines"] summary { cursor: pointer; }

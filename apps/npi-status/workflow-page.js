@@ -1,4 +1,5 @@
-import {norm,customer,stages,normalizeSheets,groupSheets,deviceGroup,dedicatedRows} from './workflow.js?v=5';
+import {norm,customer,stages,normalizeSheets,groupSheets,deviceGroup} from './workflow.js?v=5';
+import {devicePrefix,leadNumber,operationCode,toolsIn,expansionsFor,parseMachineWorkbook,mergeMachineRows,aiProcessInfo} from '../dedicated-machine-list/machine-core.js?v=20261208';
 import {mtkLotsMatch} from '../../shared/mtk-lot.js?v=20261204-npi';
 import '../daily-tracker/tracker-core.js?v=74';
 
@@ -11,6 +12,9 @@ const standard=['MTK','MNT','PRD','BDR','ION'];
 const api=()=>import('../../shared/qa-cloud.js?v=20261204-npi-reset');
 let sheets=[], records=[], active=customer(url.get('qaCustomer'))||'MTK', plans=[], equipment=[], busy=false, initialized=false;
 let equipmentRequest=0, activeDevice='';
+let aiRecords=[],aiReady=false,activeAi='';
+const aiWorkbooks=new Map();
+const machinePurpose='Dedicated Machine List',evidencePurpose='Dedicated Machine Qual Evidence';
 let dailyBySheet=new Map(),dailyRecords=[];
 if($('query'))$('query').value=url.get('qaLot')||url.get('qaDevice')||'';
 const lotMatches=(a,b,code)=>code==='MTK'?mtkLotsMatch(a,b):Boolean(norm(a)&&norm(a)===norm(b));
@@ -330,72 +334,150 @@ function renderNpi(host){
   host.append(other);
  }
 }
-function expansionCell(fields){
- const entries=Object.entries(fields);
- const qualIndex=entries.findIndex(([name])=>name==='Qual Tool');
- if(qualIndex<0)return '';
- const tools=new Set();
- for(const [name,value] of entries.slice(qualIndex+1)){
-  if(/^Checklist/i.test(name))continue;
-  const text=String(value??'').toUpperCase().replace(/\b\d{2,4}[./-]\d{1,2}[./-]\d{1,2}\b/g,' ');
-  for(const tool of text.match(/\b(?:[A-Z]+\/[A-Z]+|[A-Z]{2,})\d{2,}[A-Z]?\b/g)||[])tools.add(tool);
- }
- return [...tools].join(', ');
-}
-function renderMachines(host){
- const originals=sheets.filter(sheet=>customer(sheet.customer)===active).flatMap(sheet=>sheet.dedicated||[]);
- const deviceKey=value=>deviceGroup(value,active);
+function qualEvidence(code,equipment){
  const byLot=new Map();
+ const family=value=>code==='MTK'?norm(value).split('-')[0]:norm(value);
  for(const row of equipment){
-  const id=norm(row.lot);
+  const id=family(row.lot);
   if(!byLot.has(id))byLot.set(id,[]);
   byLot.get(id).push(row);
  }
  const candidates=new Map();
- for(const row of records.filter(row=>row.customer===active)){
-  if(!['Bump Qual/PCN','Assy Qual/PCN'].includes(row.stage)||!row.device)continue;
+ for(const row of records.filter(row=>row.customer===code)){
+  const title=[row.sheet,row.purpose].join(' ').replace(/_/g,' ');
+  if(!['Bump Qual/PCN','Assy Qual/PCN'].includes(row.stage)||!row.device||!/\bQUAL(?:IFICATION)?\b/i.test(title))continue;
   for(const id of row.ids){
-   for(const exposure of byLot.get(id)||[]){
+   for(const exposure of byLot.get(family(id))||[]){
+    if(!lotMatches(id,exposure.lot,code))continue;
     for(const machine of exposure.machines||[]){
-     const key=JSON.stringify([norm(row.device),exposure.process,machine]);
-     if(!candidates.has(key))candidates.set(key,{row,process:exposure.process,machine,lots:new Set()});
-     candidates.get(key).lots.add(exposure.lot);
+     const process=operationCode(exposure.process),key=JSON.stringify([norm(row.device),process,machine,row.sheet,exposure.lot]);
+     candidates.set(key,{key,device:row.device,process,machine,lot:exposure.lot,sheet:row.sheet});
     }
    }
   }
  }
- const evidence=[...candidates.values()];
- const devices=[...new Set([...originals.map(row=>deviceKey(row.device)),...evidence.map(entry=>deviceKey(entry.row.device))])].filter(Boolean).sort();
+ return [...candidates.values()];
+}
+function aiDevices(record){
+ const values=record.devices?.length?record.devices:String(record.device||'').split(/[,;\r\n]+/);
+ return values.map(devicePrefix).filter(Boolean);
+}
+function workbookFor(record){
+ if(!aiWorkbooks.has(record.id)){
+  const state={};
+  aiWorkbooks.set(record.id,state);
+  api().then(cloud=>cloud.loadDocument(record)).then(
+   book=>{state.info=aiProcessInfo(book,AIBIComparison.sections);},
+   error=>{state.error=error.message;}
+  ).catch(error=>{state.error=error.message;}).finally(()=>{if(activeAi===record.id)render();});
+ }
+ return aiWorkbooks.get(record.id);
+}
+function renderMachines(host){
+ const catalog=aiRecords.filter(r=>customer(r.customer)===active);
+ const devices=[...new Set(catalog.flatMap(aiDevices))].sort();
  if(!devices.includes(activeDevice))activeDevice=devices[0]||'';
  $('devices').replaceChildren(...devices.map(device=>{
   const button=node('button',device);
   button.type='button';button.setAttribute('aria-pressed',String(device===activeDevice));
-  button.onclick=()=>{activeDevice=device;render();};
+  button.onclick=()=>{activeDevice=device;activeAi='';render();};
   return button;
  }));
  $('devices').hidden=!devices.length;
- if(!activeDevice){host.append(node('p','이 고객의 지정 장비 또는 연결된 장비 이력이 없습니다.'));return;}
- const current=originals.filter(row=>deviceKey(row.device)===activeDevice);
- const observed=evidence.filter(entry=>deviceKey(entry.row.device)===activeDevice);
- host.append(node('h2','기존 지정 장비'));
- const columns=['Process','Stage','Machine/Model','Oper Code','Qual Tool'];
- if(current.length)table(host,['Device',...columns,'Expansion Tool'],current.map(r=>[
-  r.device,...columns.map(col=>r.fields[col]),expansionCell(r.fields)
+ if(!activeDevice){if(aiReady)host.append(node('p','이 고객의 AI에서 확인된 Device가 없습니다.'));return;}
+ const choices=catalog.filter(record=>aiDevices(record).includes(activeDevice));
+ if(!choices.some(r=>r.id===activeAi))activeAi=choices[0].id;
+ const record=choices.find(r=>r.id===activeAi),select=node('select');
+ select.setAttribute('aria-label','AI 문서');
+ select.replaceChildren(...choices.map(r=>new Option([r.number,'Rev '+r.revision,r.nickname].filter(Boolean).join(' · '),r.id)));
+ select.value=activeAi;
+ select.onchange=()=>{activeAi=select.value;render();};
+ const toolbar=node('div');
+ toolbar.className='npi-toolbar';
+ const label=node('label','AI 문서');
+ label.append(select);
+ toolbar.append(label,link('AI 원본 보기','../ai-bi-comparison/document-view.html',{id:record.id}));
+ host.append(toolbar);
+ const {info,error}=workbookFor(record);
+ if(!info){host.append(node('p',error?'AI 조회 실패 · '+error:'AI 공정 및 LD 불러오는 중…'));return;}
+ const leads=new Set(info.leads);
+ const aiLead=leadNumber(record.number.split('-')[2]);
+ if(!leads.size&&aiLead)leads.add(aiLead);
+ const catalogLeads=new Set(choices.map(r=>leadNumber(r.number.split('-')[2])).filter(Boolean));
+ for(const ld of leads)catalogLeads.add(ld);
+ host.append(node('p','AI LD · '+([...leads].join(', ')||'미확인')));
+ const source=sheets.filter(sheet=>customer(sheet.customer)===active).flatMap(sheet=>sheet.dedicated||[]);
+ const named=row=>String(row.device).split(/[,;/]+/).some(value=>devicePrefix(value)===activeDevice);
+ const matchingSource=source.filter(row=>{
+  const lead=row.lead||leadNumber(row.device);
+  if(lead&&!leads.has(lead))return false;
+  if(!lead&&catalogLeads.size!==1)return false;
+  return named(row)||Boolean(lead&&/^\s*\d+\s*LD\s*$/i.test(row.device));
+ });
+ const current=matchingSource.filter(row=>row.qualTools||!matchingSource.some(other=>other.qualTools&&
+  other.fields.Process===row.fields.Process&&other.fields.Stage===row.fields.Stage&&other.fields['Oper Code']===row.fields['Oper Code']));
+ const fullDevices=new Set((record.devices||[]).map(norm));
+ const observed=sheets.filter(sheet=>customer(sheet.customer)===active).flatMap(sheet=>sheet.qualEvidence||[])
+  .filter(r=>devicePrefix(r.device)===activeDevice&&(catalogLeads.size===1||fullDevices.has(norm(r.device))));
+ const operationRows=info.operations.map(item=>({...item,registrations:[],evidence:[]}));
+ const processRow=(code,name)=>{
+  const existing=operationRows.find(item=>code?item.code===code:!item.code&&item.name===name);
+  if(existing)return existing;
+  const row={code,name,registrations:[],evidence:[]};
+  operationRows.push(row);
+  return row;
+ };
+ for(const row of current){
+  const raw=String(row.fields['Oper Code']||''),pkg=norm(record.number.split('-')[1]);
+  const packageLine=raw.split(/\r?\n/).find(line=>pkg&&norm(line).includes('FOR'+pkg));
+  const codes=(packageLine||raw).match(/\b(?:[A-Z]?\d{1,4}[A-Z]?)\b/gi)?.map(operationCode)||[];
+  const matching=codes.find(code=>info.operations.some(item=>item.code===code))||codes[0]||'';
+  processRow(matching,row.fields.Process).registrations.push(row);
+ }
+ for(const row of observed)processRow(row.process,'Commonality').evidence.push(row);
+ host.append(node('h2','공정별 지정 장비'));
+ if(!current.length)host.append(node('p','연결된 Excel 장비가 없습니다. Excel Sheet의 Device와 LD를 확인하세요.'));
+ const join=values=>[...new Set(values.filter(Boolean))].join(', ');
+ table(host,['공정 코드','공정 이름','Stage','Machine / Model','Qual Tool','Qual Lot 자동 등록','승인된 Expansion Tool'],operationRows.map(item=>[
+  item.code,item.name,join(item.registrations.map(r=>r.fields.Stage)),join(item.registrations.map(r=>r.fields['Machine/Model'])),
+  join(item.registrations.flatMap(r=>r.qualTools||toolsIn(r.fields['Qual Tool']))),
+  join(item.evidence.map(r=>r.machine)),join(item.registrations.flatMap(r=>(r.expansions||[]).filter(e=>e.status==='Approved').flatMap(e=>e.tools)))
  ]));
- else host.append(node('p','첨부된 지정 장비표에 이 Device가 없습니다.'));
- host.append(node('h2','Qual / PCN Lot에서 확인한 장비'));
- if(!observed.length)host.append(node('p','이 Device의 Lot·Wafer Run으로 연결된 장비 이력이 없습니다.'));
- else table(host,['Device','공정 코드','장비 #','근거 Lot','NPI Sheet'],observed.map(entry=>[
-  entry.row.device,entry.process,entry.machine,[...entry.lots].join(', '),entry.row.sheet
- ]));
+ host.append(node('h2','Tool Expansion PCN 이력'));
+ const historyRows=operationRows.flatMap(item=>item.registrations.flatMap(row=>expansionsFor(row).map(event=>({item,event}))));
+ if(historyRows.length)table(host,['공정','장비 #','Machine / Model','Announce date','Expansion','PCN Level','Status','Status date','변경 이력'],historyRows.map(({item,event:e})=>{
+  const status=node('div'),badge=node('span',e.status);
+  badge.className='machine-status';badge.dataset.status=e.status;
+  status.append(badge);
+  if(['Planned','On going'].includes(e.status)){
+   status.append(link('Daily Tracker','../daily-tracker/',{qaTitle:activeDevice}));
+   status.append(link('NPI Status','../npi-status/',{qaCustomer:active,qaDevice:activeDevice}));
+  }
+  return [[item.code,item.name].filter(Boolean).join(' · '),e.tools.join(', '),e.model,e.announced,e.number?'Exp #'+e.number:'TBD',e.level?'Level '+e.level:'',
+   status,e.date,e.history.map(h=>[h.date,h.note||h.status,(h.tools||[]).join(', ')].filter(Boolean).join(' · ')).join(' / ')];
+ }));
+ else host.append(node('p','등록된 Expansion PCN 이력이 없습니다.'));
+ const previous=current.filter(r=>r.previousQual?.length);
+ if(previous.length){
+  const details=node('details');details.append(node('summary','이전 Qual Tool'));
+  table(details,['공정 코드','공정 이름','장비 #'],previous.map(r=>[r.fields['Oper Code'],r.fields.Process,r.previousQual.join(', ')]));host.append(details);
+ }
+ if(observed.length){
+  const details=node('details');details.append(node('summary','Qual Lot 등록 근거'));
+  table(details,['Device','공정 코드','장비 #','Lot','NPI Sheet'],observed.map(r=>[
+   r.device,r.process,r.machine,r.lot,link(r.sheet,'../npi-status/',{qaCustomer:active,qaLot:r.lot})
+  ]));host.append(details);
+ }
 }
 function render(){
  if(worker)return;
- const customers=[...new Set([...standard,...sheets.map(s=>customer(s.customer)).filter(Boolean)])];
+ const customers=machineView?[...new Set(aiRecords.map(r=>customer(r.customer)))].filter(Boolean).sort():
+  [...new Set([...standard,...sheets.map(s=>customer(s.customer)).filter(Boolean)])];
+ if(machineView&&customers.length&&!customers.includes(active)){active=customers[0];activeDevice='';activeAi='';}
  $('customers').replaceChildren(...customers.map(code=>{
   const button=node('button',code);
   button.type='button';button.setAttribute('aria-pressed',String(code===active));
-  button.onclick=()=>{active=code;activeDevice='';equipment=[];render();if(machineView)loadEquipment();};
+  button.onclick=()=>{active=code;activeDevice='';activeAi='';equipment=[];render();if(machineView)loadEquipment();};
   return button;
  }));
  const host=$('results');host.replaceChildren();
@@ -409,15 +491,54 @@ async function loadEquipment(){
   const result=await store.loadCustomer(code,true);
   if(request!==equipmentRequest)return;
   equipment=result.records;
+  const found=qualEvidence(code,equipment);
+  if(found.length)await saveQualEvidence(code,found);
+  if(request!==equipmentRequest)return;
   $('status').textContent=result.error||code+' 장비 이력 조회 완료';
   render();
  }catch(error){if(request===equipmentRequest)$('status').textContent=error.message;}
+}
+async function saveQualEvidence(code,found){
+ const hasNew=items=>{
+  const prior=new Set(items.filter(s=>customer(s.customer)===code).flatMap(s=>s.qualEvidence||[]).map(r=>r.key));
+  return found.some(r=>!prior.has(r.key));
+ };
+ if(!hasNew(sheets))return;
+ const save=async()=>{
+  const cloud=await api(),latest=await cloud.loadNPI();
+  if(!hasNew(latest)){sheets=latest;currentRecords();return;}
+  const next=merge(latest,[{customer:code,purpose:evidencePurpose,records:[],qualEvidence:found}]);
+  await cloud.saveNPI(next);
+  sheets=next;currentRecords();
+  await QAReportCache.write(cacheKey,next).catch(console.warn);
+ };
+ if(navigator.locks)await navigator.locks.request('npi-workflow-save',save);else await save();
+}
+async function loadMachineAi(){
+ $('aiStatus').textContent='등록된 AI를 불러오는 중…';
+ try{
+  const latest=new Map();
+  for(const record of await (await api()).rows('aibiDocuments')){
+   if(norm(record.kind)!=='AI'||!record.customer||!aiDevices(record).length)continue;
+   const id=JSON.stringify([customer(record.customer),norm(record.number)]),prior=latest.get(id);
+   if(!prior||QACatalog.compareRev(record.revision,prior.revision)>0||
+      (record.revision===prior.revision&&String(record.updatedAtText)>String(prior.updatedAtText)))latest.set(id,record);
+  }
+  aiRecords=[...latest.values()].sort((a,b)=>a.number.localeCompare(b.number));
+  aiReady=true;
+  $('aiStatus').textContent=aiRecords.length?'':'등록된 AI가 없습니다.';
+  render();
+ }catch(error){$('aiStatus').textContent='AI 조회 실패 · '+error.message;}
 }
 function merge(...sets){
  const map=new Map();
  for(const sheet of sets.flat()){
   const id=JSON.stringify([customer(sheet.customer),sheet.purpose]);
-  map.set(id,sheet);
+  const old=map.get(id);
+  if(old?.dedicated&&sheet.dedicated)map.set(id,{...sheet,dedicated:mergeMachineRows(old.dedicated,sheet.dedicated)});
+  else if(old?.qualEvidence&&sheet.qualEvidence){
+   map.set(id,{...sheet,qualEvidence:[...new Map([...old.qualEvidence,...sheet.qualEvidence].map(r=>[r.key,r])).values()]});
+  }else map.set(id,sheet);
  }
  return [...map.values()];
 }
@@ -450,10 +571,11 @@ async function ingestFiles(files){
   const imported=[];
   for(const file of files){
    const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true,cellStyles:true});
-   const dedicated=dedicatedRows(wb,XLSX);
+   const dedicated=parseMachineWorkbook(wb,XLSX);
    if(dedicated.length){
-    const code=/^(MNT|MTK|PRD|AST|ION|BDR)\b/i.exec(file.name)?.[1]||'MTK';
-    imported.push({customer:customer(code),purpose:'Dedicated Machine List',records:[],dedicated,file:file.name});
+    const prefix=/^([A-Z0-9]+)(?=[ _-])/i.exec(file.name)?.[1];
+    const code=prefix&&(!machineView||aiRecords.some(r=>customer(r.customer)===customer(prefix)))?prefix:active;
+    imported.push({customer:customer(code),purpose:machinePurpose,records:[],dedicated,file:file.name});
     continue;
    }
    if(machineView)throw Error('Process / Oper Code / Qual Tool 열이 있는 지정 장비표를 첨부하세요.');
@@ -480,6 +602,19 @@ async function ingestFiles(files){
  }finally{busy=false;}
 }
 for(const id of ['query','sheetQuery','dhlQuery'])if($(id))$(id).oninput=render;
+if(machineView){
+ const input=$('machineWorkbook');
+ input.disabled=true;
+ input.onchange=async()=>{
+  const files=[...input.files];input.value='';
+  if(!files.length)return;
+  input.disabled=true;
+  $('status').textContent='지정 장비 Excel 저장 중…';
+  try{await ingestFiles(files);}
+  catch(error){$('status').textContent='지정 장비 저장 실패 · '+error.message;}
+  finally{input.disabled=false;}
+ };
+}
 QAAutoMail.start('npi',()=>initialized&&!busy,file=>ingestFiles([file]));
 try{
  const cached=await QAReportCache.read(cacheKey);
@@ -509,4 +644,11 @@ try{
   }
  }
 }catch(error){$('status').textContent='조회 실패 · '+error.message;}
-finally{initialized=true;if(machineView)loadEquipment();}
+finally{
+ initialized=true;
+ if(machineView){
+  await loadMachineAi();
+  $('machineWorkbook').disabled=false;
+  if(aiRecords.length)loadEquipment();
+ }
+}
