@@ -64,7 +64,8 @@ async function setFiles(kind,files){
   if(kind==='base'){base=stable[0];$('baseName').textContent=base.name+' · 읽기 완료';}
   else{revisions=stable;$('revNames').textContent=revisions.map(f=>f.name).join(', ')+' · 읽기 완료';}
   $('status').textContent='파일 읽기 완료. 성공한 파일은 메모리에서 유지됩니다.';
-  window.dispatchEvent(new CustomEvent('aibi-files-ready'));
+  const attachments=stable.filter(file=>!file.savedBook);
+  if(attachments.length)window.dispatchEvent(new CustomEvent('aibi-files-ready',{detail:attachments}));
  }catch(e){if(ticket!==selectionVersion[kind])return;failedSelection[kind]=selected;
   $('status').textContent=e.message+' 기존에 읽은 파일은 유지했습니다. 실패한 '+(kind==='base'?'원본':'개정')+'을 다시 선택해 주세요.';
  }finally{pendingSelections--;updateSelectionState();}
@@ -182,7 +183,7 @@ function download(name,content,type){const url=URL.createObjectURL(new Blob([con
 $('reportExport').addEventListener('click',()=>{if(reportMeta)download('AI_BI_Comparison_Report.html',AIBIReport.create(reportMeta,all,groups,blockTable),'text/html;charset=utf-8');});
 $('diagnosticExport').addEventListener('click',()=>download('AI_BI_Diagnostics.txt',JSON.stringify({version:APP_VERSION,time:new Date().toISOString(),browser:navigator.userAgent,page:location.origin+location.pathname,libraryLoaded:typeof XLSX!=='undefined',failedFiles:Object.fromEntries(Object.entries(failedSelection).map(([side,files])=>[side,(files||[]).map(f=>({name:f.name,size:f.size,read:readInfo.get(f)}))])),files:[base,...revisions].filter(Boolean).map(f=>({name:f.name,size:f.size,lastModified:f.lastModified,read:readInfo.get(f)})),status:$('status').textContent,errors:diagnostics},null,2),'text/plain;charset=utf-8'));
 
-window.AIBIWorkspace={compare:runComparison,selected:async()=>Promise.all([base,...revisions].filter(Boolean).map(async f=>({file:f.name,book:await read(f),savedMeta:f.savedRecord}))),use:async(side,record,book)=>setFiles(side,[{name:record.number+' ('+record.revision+').xlsx',savedBook:book,savedRecord:record}])};
+window.AIBIWorkspace={compare:runComparison,attachments:()=>[base,...revisions].filter(file=>file&&!file.savedBook),readAttachment:read,use:async(side,record,book)=>setFiles(side,[{name:record.number+' ('+record.revision+').xlsx',savedBook:book,savedRecord:record}])};
 
 
 document.body.classList.toggle('text-only',$('textOnly').checked);

@@ -4,6 +4,41 @@ const L=window.AIBILibrary;
 const label=L.label;
 async function api(){return cloud||(cloud=await import('../../shared/qa-cloud.js?v=85'));}
 function status(s){$('dbStatus').textContent=s;}
+const attachmentSaves=new WeakMap(),attachmentLines=new WeakMap(),savedRecords=new Map();
+function saveAttachments(files){
+ const result=$('attachmentSaveStatus');
+ for(const file of files){
+  const line=attachmentLines.get(file)||document.createElement('div');
+  attachmentLines.set(file,line);
+  line.textContent=file.name+' · Firestore 저장 중…';
+  let pending=attachmentSaves.get(file);
+  if(!pending){
+   pending=(async()=>{
+    const book=await window.AIBIWorkspace.readAttachment(file);
+    const record=await (await api()).saveDocument({file:file.name},book);
+    savedRecords.set(record.id,record);
+    records=sortRecords([...records.filter(r=>r.id!==record.id),record]);
+    renderList();
+    return record;
+   })();
+   attachmentSaves.set(file,pending);
+   pending.catch(()=>attachmentSaves.delete(file));
+  }
+  pending.then(record=>{
+   line.textContent=file.name+' · Firestore 저장 완료 · '+record.kind+' '+record.number+' (Rev '+record.revision+')';
+  },error=>{
+   line.textContent=file.name+' · 저장 실패 · '+error.message+' · 첨부 문서 다시 저장을 눌러 재시도할 수 있습니다.';
+  });
+ }
+ result.replaceChildren(...window.AIBIWorkspace.attachments().map(file=>attachmentLines.get(file)).filter(Boolean));
+}
+window.addEventListener('aibi-files-ready',event=>saveAttachments(event.detail));
+$('reset').addEventListener('click',()=>$('attachmentSaveStatus').replaceChildren());
+$('prepareSave').onclick=()=>{
+ const files=window.AIBIWorkspace.attachments();
+ if(files.length)saveAttachments(files);
+ else status('저장할 Excel 파일을 먼저 첨부하세요.');
+};
 const groupsBySide={Before:[],After:[]},activeGroup={Before:'',After:''},searched={Before:false,After:false},submitted={Before:{},After:{}};
 function filters(side){return Object.fromEntries(['customer','device','nickname','document'].map(f=>[f,$(f+side).value.trim()]));}
 function renderSide(side){
@@ -22,9 +57,11 @@ function renderRevisions(side){const g=groupsBySide[side].find(g=>g.key===active
 function detail(side){const r=records.find(r=>r.id===$('db'+side).value);$('detail'+side).textContent=r?'선택: '+label(r):'Revision을 선택하세요.';}
 function renderList(){renderSide('Before');renderSide('After');$('libraryList').textContent=records.length+'개 저장 문서 · 검색 → 문서 → Revision 순서로 선택하세요.';}
 function selectRecord(side,r){if(!r)return;searched[side]=true;activeGroup[side]=L.groupKey(r);$('db'+side).value=r.id;renderSide(side);}
+function sortRecords(items){return items.sort((a,b)=>a.number.localeCompare(b.number)||C.compareRev(a.revision,b.revision)||String(a.updatedAtText).localeCompare(String(b.updatedAtText)));}
 async function refresh(){try{
- const service=await api();records=(await service.rows('aibiDocuments')).sort((a,b)=>a.number.localeCompare(b.number)||C.compareRev(a.revision,b.revision)||String(a.updatedAtText).localeCompare(String(b.updatedAtText)));
- let failed=0;for(let i=0;i<records.length;i++)if((records[i].metadataVersion||0)<2){status(`기존 문서 Nickname / Device 갱신 중 (${i+1}/${records.length})`);try{records[i]=await service.refreshDocumentMetadata(records[i],await service.loadDocument(records[i]));}catch(e){failed++;console.warn('AI/BI metadata update failed',records[i].number,e.message);}}
+ const service=await api(),loaded=sortRecords(await service.rows('aibiDocuments'));
+ let failed=0;for(let i=0;i<loaded.length;i++)if((loaded[i].metadataVersion||0)<2){status(`기존 문서 Nickname / Device 갱신 중 (${i+1}/${loaded.length})`);try{loaded[i]=await service.refreshDocumentMetadata(loaded[i],await service.loadDocument(loaded[i]));}catch(e){failed++;console.warn('AI/BI metadata update failed',loaded[i].number,e.message);}}
+ records=sortRecords([...new Map([...loaded.map(r=>[r.id,r]),...savedRecords]).values()]);
  renderList();status(`Firestore DB ${records.length}개 문서를 불러왔습니다.`+(failed?` ${failed}개 문서의 Nickname / Device 갱신 실패 · 새로고침으로 재시도하세요.`:''));return true;
  }catch(e){status('Firestore DB 연결 실패: '+e.message);return false;}}
 const selected=()=>records.find(r=>r.id===($('dbAfter').value||$('dbBefore').value));
