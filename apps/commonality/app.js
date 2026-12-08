@@ -7,6 +7,7 @@ import {load as loadSan,ingest as ingestSan} from '../cycle-lot/data.js?v=202612
 import * as C from '../../shared/equipment-core.js?v=120';
 import * as Store from '../../shared/equipment-store.js?v=20261203-customer-query';
 import {loadYields} from './yield-sources.js?v=20261203-fast-progress';
+import {devicePrefix,operationCode,toolsIn} from '../dedicated-machine-list/machine-core.js?v=20261208-revision';
 const $=id=>document.getElementById(id),esc=Store.esc,fmt=v=>v==null?'—':typeof v==='number'?v.toLocaleString(undefined,{maximumFractionDigits:4}):String(v);let equipment=[],yieldRecords=[],busy=false;
 const table=(headers,rows,cellContent=(value)=>esc(fmt(value)))=>'<div class="wrap"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map((r,i)=>'<tr>'+r.map((v,j)=>'<td>'+cellContent(v,i,j)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
 async function ingest(file){
@@ -31,6 +32,7 @@ function matchesProcess(process, value){
 const mergedWindows=()=>mergeSandiskRows([...windows.values()],Object.fromEntries(operationPairs.map(([id,label])=>[label.replaceAll('/',''),id])));
 const identity=(c,l,p)=>JSON.stringify([C.customer(c),String(l).toUpperCase().trim().replace(/\s+/g,' '),code(p)]);
 let db,windows=new Map(),visible=[],savedRows=[],selection=new Set();
+let downloadingSearch=false;
 const headers=['Customer','Process','Machine','Lot','Device','Bump Yield %','Assy Yield %','FT Yield %','In','Out','Window (h)'];
 const values=r=>[r.customer,processLabel(r.process),r.machines.join(', '),r.lot,r.device,...['Bump','Assy','FT'].map(k=>r.yields[k]),r.start,r.end,r.hours];
 function requestResult(req){return new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
@@ -324,7 +326,7 @@ function bulkSelection(event,selected,order){
 }
 function draw(){
  const host=$('equipment'),order=visible.map(row=>row.id);
- $('downloadSearch').disabled=!visible.length;
+ $('downloadSearch').disabled=downloadingSearch||!visible.length;
  host.innerHTML=table(outputHeaders,visible.map(cells));
  const rows=host.querySelectorAll('tbody tr');
  const summary=visible.length+'행 · 유의 후보 '+visible.filter(row=>row.flag).length+'행';
@@ -724,22 +726,68 @@ $('saveSearch').onclick=async()=>{
  const item={id:new Date().toISOString(),name,headers:outputHeaders,rows:rows.map(cells)};
  await writeRecords('searches',[item]);savedRows.push(item);listSaved();
 };
-$('downloadSearch').onclick=()=>{
- if(!visible.length)return;
+function dedicatedModelLookup(sheets){
+ const index=new Map();
+ for(const sheet of sheets)for(const row of sheet.dedicated||[]){
+  const customer=C.customer(row.customer||sheet.customer);
+  const registeredDevice=String(row.device||'').split(/[,;/]+/).map(devicePrefix);
+  const processes=String(row.fields?.['Oper Code']||'').match(/\b(?:[A-Z]?\d{1,4}[A-Z]?)\b/gi)||[];
+  const equipment=[
+   {tools:row.qualTools||toolsIn(row.fields?.['Qual Tool']),model:row.fields?.['Machine/Model']},
+   ...(row.expansions||[])
+  ];
+  for(const {tools,model} of equipment){
+   const label=String(model||'').trim();
+   if(!label||/^[-—]+$/.test(label))continue;
+   for(const tool of tools||[])for(const process of processes.length?processes:['']){
+    const key=JSON.stringify([customer,C.norm(tool)]);
+    if(!index.has(key))index.set(key,[]);
+    index.get(key).push({process:operationCode(process),devices:registeredDevice,label});
+   }
+  }
+ }
+ return row=>{
+  const customer=C.customer(row.customer),process=operationCode(row.process),device=devicePrefix(row.device);
+  return [...new Set(row.machines.flatMap(tool=>{
+   const entries=index.get(JSON.stringify([customer,C.norm(tool)]))||[];
+   const sameProcess=entries.filter(entry=>entry.process===process);
+   const candidates=sameProcess.length?sameProcess:entries.filter(entry=>!entry.process);
+   const exact=candidates.filter(entry=>device&&entry.devices.includes(device));
+   const labels=new Map((exact.length?exact:candidates).map(entry=>[C.norm(entry.label),entry.label]));
+   return labels.size===1?[...labels.values()]:[];
+  }))].join(' / ');
+ };
+}
+$('downloadSearch').onclick=async()=>{
+ if(!visible.length||downloadingSearch)return;
+ const snapshot=visible.slice(),filename='Commonality_'+$('from').value+'_'+$('to').value+'.xlsx';
+ const button=$('downloadSearch');
+ downloadingSearch=true;button.disabled=true;button.textContent='Excel 준비 중…';
  try{
-  const rows=visible.map(row=>[...values(row),row.all.p,row.own.p,verdict(row)]
-   .map(value=>typeof value==='number'&&!Number.isFinite(value)?null:value));
-  const sheet=XLSX.utils.aoa_to_sheet([outputHeaders,...rows]);
+  const {loadNPI}=await import('../../shared/qa-cloud.js?v=20261204-npi-reset');
+  const modelFor=dedicatedModelLookup(await loadNPI());
+  const rows=snapshot.map(row=>{
+   const fields=values(row);
+   fields.splice(3,0,modelFor(row));
+   return [...fields,row.all.p,row.own.p,verdict(row)].map(value=>typeof value==='number'&&!Number.isFinite(value)?null:value);
+  });
+  const exportHeaders=outputHeaders.slice();
+  exportHeaders.splice(3,0,'Machine/Model');
+  const sheet=XLSX.utils.aoa_to_sheet([exportHeaders,...rows]);
   sheet['!autofilter']={ref:sheet['!ref']};
-  sheet['!cols']=[12,22,20,25,35,14,14,14,22,22,14,14,14,26].map(wch=>({wch}));
-  for(let i=0;i<rows.length;i++)for(const col of [headers.length,headers.length+1]){
+  sheet['!cols']=[12,22,20,32,25,35,14,14,14,22,22,14,14,14,26].map(wch=>({wch}));
+  for(let i=0;i<rows.length;i++)for(const col of [headers.length+1,headers.length+2]){
    const cell=sheet[XLSX.utils.encode_cell({r:i+1,c:col})];
    if(cell?.t==='n')cell.z='[<0.0001]"<0.0001";0.0000';
   }
   const workbook=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook,sheet,'Commonality');
-  XLSX.writeFile(workbook,'Commonality_'+$('from').value+'_'+$('to').value+'.xlsx');
+  XLSX.writeFile(workbook,filename);
  }catch(error){$('status').textContent='Excel 다운로드 실패 · '+error.message;}
+ finally{
+  downloadingSearch=false;
+  button.disabled=!visible.length;button.textContent='Excel 다운로드';
+ }
 };
 $('savedList').parentElement.addEventListener('toggle',e=>{if(e.currentTarget.open)ensureCycle().catch(err=>{$('status').textContent=err.message;});});
 QAAutoMail.startMany(['mclist','cycle'].map(group=>({group,label:group==='cycle'?'Cycle time':'MC List',ready:()=>!busy,importer:ingest})).concat({group:'sanct',label:'SAN2',ready:()=>!busy,importer:async(f,item)=>{await ingestSan(f,item);await refreshSan();loaded=false;lookupData=null;refreshTrendTabs();if(activeSheet!=='Commonality')await renderTrendSheet()}}),{label:'Commonality 자동 가져오기'});
