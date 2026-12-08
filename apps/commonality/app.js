@@ -324,6 +324,7 @@ function bulkSelection(event,selected,order){
 }
 function draw(){
  const host=$('equipment'),order=visible.map(row=>row.id);
+ $('downloadSearch').disabled=!visible.length;
  host.innerHTML=table(outputHeaders,visible.map(cells));
  const rows=host.querySelectorAll('tbody tr');
  const summary=visible.length+'행 · 유의 후보 '+visible.filter(row=>row.flag).length+'행';
@@ -700,6 +701,7 @@ function setLoading(value){
 function clear(){
  detailObserver?.disconnect();
  serial++;visible=[];population=[];selection.clear();anchors.delete(selection);timelineFilters.clear();
+ $('downloadSearch').disabled=true;
  for(const id of ['count','equipment','comparison','snapshot'])$(id).replaceChildren();
 }
 $('lotSearch').onclick=search;
@@ -721,6 +723,23 @@ $('saveSearch').onclick=async()=>{
  const name=['customer','process','machine','query'].map(id=>$(id).value.trim()).filter(Boolean).join(' / ')||'전체 고객 · 전체 공정';
  const item={id:new Date().toISOString(),name,headers:outputHeaders,rows:rows.map(cells)};
  await writeRecords('searches',[item]);savedRows.push(item);listSaved();
+};
+$('downloadSearch').onclick=()=>{
+ if(!visible.length)return;
+ try{
+  const rows=visible.map(row=>[...values(row),row.all.p,row.own.p,verdict(row)]
+   .map(value=>typeof value==='number'&&!Number.isFinite(value)?null:value));
+  const sheet=XLSX.utils.aoa_to_sheet([outputHeaders,...rows]);
+  sheet['!autofilter']={ref:sheet['!ref']};
+  sheet['!cols']=[12,22,20,25,35,14,14,14,22,22,14,14,14,26].map(wch=>({wch}));
+  for(let i=0;i<rows.length;i++)for(const col of [headers.length,headers.length+1]){
+   const cell=sheet[XLSX.utils.encode_cell({r:i+1,c:col})];
+   if(cell?.t==='n')cell.z='[<0.0001]"<0.0001";0.0000';
+  }
+  const workbook=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook,sheet,'Commonality');
+  XLSX.writeFile(workbook,'Commonality_'+$('from').value+'_'+$('to').value+'.xlsx');
+ }catch(error){$('status').textContent='Excel 다운로드 실패 · '+error.message;}
 };
 $('savedList').parentElement.addEventListener('toggle',e=>{if(e.currentTarget.open)ensureCycle().catch(err=>{$('status').textContent=err.message;});});
 QAAutoMail.startMany(['mclist','cycle'].map(group=>({group,label:group==='cycle'?'Cycle time':'MC List',ready:()=>!busy,importer:ingest})).concat({group:'sanct',label:'SAN2',ready:()=>!busy,importer:async(f,item)=>{await ingestSan(f,item);await refreshSan();loaded=false;lookupData=null;refreshTrendTabs();if(activeSheet!=='Commonality')await renderTrendSheet()}}),{label:'Commonality 자동 가져오기'});
