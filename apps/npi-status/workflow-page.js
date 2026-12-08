@@ -567,7 +567,7 @@ function workbookLayout(sheet){
  }
  return {cells,merges,widths,heights,fills};
 }
-async function ingestFiles(files){
+async function ingestFiles(files,{dedicatedOnly=false,sourceDigest=''}={}){
  if(busy)throw Error('NPI 저장 중입니다.');
  busy=true;
  try{
@@ -577,11 +577,11 @@ async function ingestFiles(files){
    const dedicated=parseMachineWorkbook(wb,XLSX);
    if(dedicated.length){
     const prefix=/^([A-Z0-9]+)(?=[ _-])/i.exec(file.name)?.[1];
-    const code=prefix&&(!machineView||aiRecords.some(r=>customer(r.customer)===customer(prefix)))?prefix:active;
-    imported.push({customer:customer(code),purpose:machinePurpose,records:[],dedicated,file:file.name});
+    const code=dedicatedOnly?'MTK':prefix&&(!machineView||aiRecords.some(r=>customer(r.customer)===customer(prefix)))?prefix:active;
+    imported.push({customer:customer(code),purpose:machinePurpose,records:[],dedicated,file:file.name,...(sourceDigest?{sourceDigest}:{})});
     continue;
    }
-   if(machineView)throw Error('Process / Oper Code / Qual Tool 열이 있는 지정 장비표를 첨부하세요.');
+   if(machineView||dedicatedOnly)throw Error('Process / Oper Code / Qual Tool 열이 있는 지정 장비표를 첨부하세요.');
    const matrices=wb.SheetNames.map(name=>XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:null}));
    const code=customer(/^(MNT|MTK|PRD|AST|ION|BDR)\s+NPI\b/i.exec(file.name)?.[1]||NpiCore.inferCustomer(matrices,file.name).code);
    if(!code)throw Error(file.name+'의 고객을 판별할 수 없습니다.');
@@ -592,12 +592,18 @@ async function ingestFiles(files){
   const save=async()=>{
    const cloud=await api();
    const latest=await cloud.loadNPI();
+   if(sourceDigest&&latest.some(s=>s.purpose===machinePurpose&&customer(s.customer)==='MTK'&&s.sourceDigest===sourceDigest&&s.file===imported[0].file)){
+    sheets=latest;
+    return false;
+   }
    const next=merge(latest,imported);
    await cloud.saveNPI(next);
    sheets=next;
    await QAReportCache.write(cacheKey,next).catch(console.warn);
+   return true;
   };
-  if(navigator.locks)await navigator.locks.request('npi-workflow-save',save);else await save();
+  const saved=navigator.locks?await navigator.locks.request('npi-workflow-save',save):await save();
+  if(!saved)return {unchanged:true};
   if(!worker){
    active=customer(imported[0].customer);currentRecords();render();if(machineView)loadEquipment();
   }
@@ -618,7 +624,8 @@ if(machineView){
   finally{input.disabled=false;}
  };
 }
-QAAutoMail.start('npi',()=>initialized&&!busy,file=>ingestFiles([file]));
+if(machineView)QAAutoMail.start('dedicated',()=>initialized&&!busy,(file,item)=>ingestFiles([file],{dedicatedOnly:true,sourceDigest:item.hash}));
+else QAAutoMail.start('npi',()=>initialized&&!busy,file=>ingestFiles([file]));
 try{
  const cached=await QAReportCache.read(cacheKey);
  let legacy=[];
@@ -649,7 +656,7 @@ try{
 }catch(error){$('status').textContent='조회 실패 · '+error.message;}
 finally{
  initialized=true;
- if(machineView){
+ if(machineView&&!worker){
   await loadMachineAi();
   $('machineWorkbook').disabled=false;
   if(aiRecords.length)loadEquipment();

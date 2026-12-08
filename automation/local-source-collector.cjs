@@ -4,8 +4,17 @@ const DEFAULT_REL='C:/Users/seungeon.kim/OneDrive - 江苏长电科技股份有�
 const DEFAULT_HOLD='C:/Users/seungeon.kim/Desktop/MNT Hold list.xlsx';
 const DEFAULT_DAILY='C:/Users/seungeon.kim/Desktop/Daily.xlsx';
 const DEFAULT_NPI='C:/Users/seungeon.kim/OneDrive - 江苏长电科技股份有限公司/문서/SCK/[5] NPI status';
+const DEFAULT_DEDICATED=path.dirname(DEFAULT_NPI);
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 function selectLatest(names){const chosen=new Map();for(const name of names){const m=/^Rel test plan for\s+([A-Z]+)[ _-]?(\d{2})(\d{2})\.xls[xm]$/i.exec(name);if(!m||+m[3]<1||+m[3]>53)continue;const customer=m[1].toUpperCase(),period=+m[2]*100+(+m[3]);const old=chosen.get(customer);if(!old||period>old.period||period===old.period&&name.localeCompare(old.name)>0)chosen.set(customer,{customer,period,name});}return [...chosen.values()].sort((a,b)=>a.customer.localeCompare(b.customer));}
+function latestDedicated(names){
+ return names.flatMap(name=>{
+  const stamp=/^MTK 지정 장비 등록_(\d{6})\.xls[xm]$/i.exec(name)?.[1];
+  if(!stamp)return [];
+  const iso='20'+stamp.slice(0,2)+'-'+stamp.slice(2,4)+'-'+stamp.slice(4),parsed=Date.parse(iso);
+  return Number.isFinite(parsed)&&new Date(parsed).toISOString().startsWith(iso)?[{name,stamp}]:[];
+ }).sort((a,b)=>b.stamp.localeCompare(a.stamp)||a.name.localeCompare(b.name))[0]?.name;
+}
 function writeAtomic(file,bytes,tempDir=path.dirname(file)){const temp=path.join(tempDir,path.basename(file)+'.'+crypto.randomUUID()+'.partial');try{fs.writeFileSync(temp,bytes);fs.renameSync(temp,file);}finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}}
 function collect(options={}){const base=options.base||DEFAULT_BASE,rel=options.rel||DEFAULT_REL,hold=options.hold||DEFAULT_HOLD,manifestFile=path.join(base,'MTK Rel','local-source-manifest.json');fs.mkdirSync(base,{recursive:true});let previous={};try{previous=JSON.parse(fs.readFileSync(manifestFile,'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
  const next={...previous},errors=[];
@@ -17,10 +26,16 @@ function collect(options={}){const base=options.base||DEFAULT_BASE,rel=options.r
   const keys=new Set(names.map(n=>'npi:'+n));for(const key of Object.keys(next))if(key.startsWith('npi:')&&!keys.has(key))delete next[key];
   for(const name of names)copy(path.join(folder,name),'NPI status','npi:'+name);
  }catch(e){errors.push('npi: '+e.message);}
+ try{
+  const folder=options.dedicated||DEFAULT_DEDICATED;
+  const name=latestDedicated(fs.readdirSync(folder,{withFileTypes:true}).filter(entry=>entry.isFile()).map(entry=>entry.name));
+  if(!name)throw Error('MTK 지정 장비 등록_YYMMDD Excel을 찾을 수 없습니다.');
+  copy(path.join(folder,name),'Dedicated machine','dedicated');
+ }catch(e){errors.push('dedicated: '+e.message);}
 
  try{const folder=options.csr||'C:/Users/seungeon.kim/OneDrive - 江苏长电科技股份有限公司/문서/SCK/SPEC/[Customer] MTK',candidates=fs.readdirSync(folder).map(name=>({name,m:/^MTK CSR Gap analysis report (\d{4})_WW(\d{1,2})\.xlsx$/i.exec(name)})).filter(x=>x.m&&+x.m[2]>=1&&+x.m[2]<=53).sort((a,b)=>(+b.m[1]*100+ +b.m[2])-(+a.m[1]*100+ +a.m[2]));if(!candidates.length)throw Error('CSR 원본 Excel이 없습니다.');copy(path.join(folder,candidates[0].name),'CSR','csr');}catch(e){errors.push('csr: '+e.message);}
  for(const folder of ['CSR','MTK Rel' ,'MNT Hold','Daily','NPI status'])fs.mkdirSync(path.join(base,folder),{recursive:true});
  if(JSON.stringify(next)!==JSON.stringify(previous))writeAtomic(manifestFile,JSON.stringify(next,null,2),path.join(base,'MTK Rel'));
  return {entries:next,errors};
 }
-module.exports={collect,selectLatest};
+module.exports={collect,selectLatest,latestDedicated};
