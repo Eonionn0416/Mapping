@@ -1,14 +1,15 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dedicated Machine List</title><link rel="stylesheet" href="../../shared/common.css"><link rel="stylesheet" href="../../shared/qa-navigation.css?v=20261203"><link rel="stylesheet" href="../npi-status/workflow.css?v=15"><link rel="stylesheet" href="machines.css?v=20261208"></head>
+<title>Dedicated Machine List</title><link rel="stylesheet" href="../../shared/common.css"><link rel="stylesheet" href="../../shared/qa-navigation.css?v=20261203"><link rel="stylesheet" href="../npi-status/workflow.css?v=15"><link rel="stylesheet" href="machines.css?v=20261208-revision"></head>
 <body><main class="npi-page" data-view="machines">
 <a class="qa-home-button" href="../../index.html">← QA Page</a><h1>Dedicated Machine List</h1>
-<div class="npi-toolbar"><label class="npi-upload">지정 장비 Excel <input id="machineWorkbook" type="file" accept=".xlsx,.xls,.xlsm"></label></div>
+<div class="npi-toolbar"><button id="machineDownload" class="npi-stage-button" type="button" disabled>New Revision 다운로드</button></div>
 <nav id="customers" aria-label="고객"></nav><nav id="devices" class="npi-device-tabs" aria-label="Device"></nav><p id="status" role="status">이력 불러오는 중…</p>
 <p id="aiStatus" role="status"></p>
 <div id="results"></div>
 </main><script src="../../shared/vendor/xlsx.full.min.js"></script>
-<script src="../../shared/auto-mail-client.js?v=20261208-dedicated-auto"></script>
+<script src="../../shared/auto-mail-client.js?v=20261208-machine-revision"></script>
 <script src="../npi-status/npi-core.js?v=20261204-workflow"></script><script src="../npi-status/reliability-status.js?v=13"></script>
 <script src="../../shared/catalog-core.js?v=51"></script><script src="../ai-bi-comparison/comparison-core.js?v=36"></script>
-<script type="module" src="../npi-status/workflow-page.js?v=20261208-dedicated-auto"></script></body></html>
+<script src="../rel-schedule-alert/vendor/jszip.min.js"></script>
+<script type="module" src="../npi-status/workflow-page.js?v=20261208-machine-revision"></script></body></html>

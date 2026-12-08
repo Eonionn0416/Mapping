@@ -1,5 +1,5 @@
 import {norm,customer,stages,normalizeSheets,groupSheets,deviceGroup} from './workflow.js?v=5';
-import {devicePrefix,leadNumber,operationCode,toolsIn,expansionsFor,parseMachineWorkbook,mergeMachineRows,aiProcessInfo} from '../dedicated-machine-list/machine-core.js?v=20261208';
+import {devicePrefix,leadNumber,operationCode,toolsIn,expansionsFor,parseMachineWorkbook,mergeMachineRows,aiProcessInfo} from '../dedicated-machine-list/machine-core.js?v=20261208-revision';
 import {mtkLotsMatch} from '../../shared/mtk-lot.js?v=20261204-npi';
 import '../daily-tracker/tracker-core.js?v=74';
 
@@ -15,6 +15,10 @@ let equipmentRequest=0, activeDevice='';
 let aiRecords=[],aiReady=false,activeAi='';
 const aiWorkbooks=new Map();
 const machinePurpose='Dedicated Machine List',evidencePurpose='Dedicated Machine Qual Evidence';
+function add(map,key,value){
+ if(!map.has(key))map.set(key,[]);
+ map.get(key).push(value);
+}
 let dailyBySheet=new Map(),dailyRecords=[];
 if($('query'))$('query').value=url.get('qaLot')||url.get('qaDevice')||'';
 const lotMatches=(a,b,code)=>code==='MTK'?mtkLotsMatch(a,b):Boolean(norm(a)&&norm(a)===norm(b));
@@ -111,6 +115,7 @@ function table(host,headers,rows){
   }
  }
  wrap.append(grid);host.append(wrap);
+ return grid;
 }
 function detail(fields){
  const panel=node('details');
@@ -438,14 +443,32 @@ function renderMachines(host){
  host.append(node('h2','공정별 지정 장비'));
  if(!current.length)host.append(node('p','연결된 Excel 장비가 없습니다. Excel Sheet의 Device와 LD를 확인하세요.'));
  const join=values=>[...new Set(values.filter(Boolean))].join(', ');
- table(host,['공정 코드','공정 이름','Stage','Machine / Model','Qual Tool','Qual Lot 자동 등록','승인된 Expansion Tool'],operationRows.map(item=>{
+ const expansionKey=e=>JSON.stringify([e.announced,e.number,e.level,e.number?'':e.slot]);
+ const columns=new Map(operationRows.flatMap(item=>item.registrations.flatMap(r=>expansionsFor(r).map(e=>[expansionKey(e),e]))));
+ if(!columns.size)columns.set('',{status:''});
+ const keys=[...columns.keys()];
+ const header=[...columns.values()].flatMap(e=>['Machine/Model',[e.announced,e.number?'Exp#'+e.number:'TBD',e.level?'LV'+e.level:''].filter(Boolean).join(' · ')]);
+ const grid=table(host,['Process','Stage','Machine/Model','Oper Code','Qual Tool',...header],operationRows.flatMap(item=>{
   const events=item.registrations.flatMap(r=>r.expansions||[]);
   const approved=new Set(events.filter(e=>e.status==='Approved').flatMap(e=>e.tools));
   const awaitingApproval=new Set(events.filter(e=>e.status!=='Approved').flatMap(e=>e.tools));
   const qualified=item.evidence.map(r=>r.machine).filter(tool=>approved.has(norm(tool))||!awaitingApproval.has(norm(tool)));
-  return [item.code,item.name,join(item.registrations.map(r=>r.fields.Stage)),join(item.registrations.map(r=>r.fields['Machine/Model'])),
-   join(item.registrations.flatMap(r=>r.qualTools||toolsIn(r.fields['Qual Tool']))),join(qualified),join([...approved])];
+  return (item.registrations.length?item.registrations:[null]).map(row=>{
+   const history=row?expansionsFor(row):[];
+   return [item.name,row?.fields.Stage,row?.fields['Machine/Model'],item.code,
+    join([...(row?.qualTools||toolsIn(row?.fields['Qual Tool'])),...qualified]),
+    ...keys.flatMap(key=>{const event=history.find(e=>expansionKey(e)===key);return [event?.model,event?.tools.join(', ')];})];
+  });
  }));
+ grid.parentElement.classList.add('machine-excel');
+ if(keys.length){
+  const status=grid.createTFoot().insertRow();
+  const label=status.insertCell();label.colSpan=5;label.textContent='Status';
+  for(const event of columns.values()){
+   status.insertCell();
+   status.insertCell().textContent=[event.date,event.status].filter(Boolean).join(' · ');
+  }
+ }
  host.append(node('h2','Tool Expansion PCN 이력'));
  const historyRows=operationRows.flatMap(item=>item.registrations.flatMap(row=>expansionsFor(row).map(event=>({item,event}))));
  if(historyRows.length)table(host,['공정','장비 #','Machine / Model','Announce date','Expansion','PCN Level','Status','Status date','변경 이력'],historyRows.map(({item,event:e})=>{
@@ -578,7 +601,11 @@ async function ingestFiles(files,{dedicatedOnly=false,sourceDigest=''}={}){
    if(dedicated.length){
     const prefix=/^([A-Z0-9]+)(?=[ _-])/i.exec(file.name)?.[1];
     const code=dedicatedOnly?'MTK':prefix&&(!machineView||aiRecords.some(r=>customer(r.customer)===customer(prefix)))?prefix:active;
-    imported.push({customer:customer(code),purpose:machinePurpose,records:[],dedicated,file:file.name,...(sourceDigest?{sourceDigest}:{})});
+    const groups=new Map();
+    for(const row of dedicated)add(groups,customer(row.customer||code),row);
+    for(const [group,rows] of groups){
+     imported.push({customer:group,purpose:machinePurpose,records:[],dedicated:rows,file:file.name,...(sourceDigest?{sourceDigest}:{})});
+    }
     continue;
    }
    if(machineView||dedicatedOnly)throw Error('Process / Oper Code / Qual Tool 열이 있는 지정 장비표를 첨부하세요.');
@@ -592,7 +619,7 @@ async function ingestFiles(files,{dedicatedOnly=false,sourceDigest=''}={}){
   const save=async()=>{
    const cloud=await api();
    const latest=await cloud.loadNPI();
-   if(sourceDigest&&latest.some(s=>s.purpose===machinePurpose&&customer(s.customer)==='MTK'&&s.sourceDigest===sourceDigest&&s.file===imported[0].file)){
+   if(sourceDigest&&imported.every(incoming=>latest.some(s=>s.purpose===machinePurpose&&customer(s.customer)===incoming.customer&&s.sourceDigest===sourceDigest&&s.file===incoming.file))){
     sheets=latest;
     return false;
    }
@@ -611,19 +638,30 @@ async function ingestFiles(files,{dedicatedOnly=false,sourceDigest=''}={}){
  }finally{busy=false;}
 }
 for(const id of ['query','sheetQuery','dhlQuery'])if($(id))$(id).oninput=render;
-if(machineView){
- const input=$('machineWorkbook');
- input.disabled=true;
- input.onchange=async()=>{
-  const files=[...input.files];input.value='';
-  if(!files.length)return;
-  input.disabled=true;
-  $('status').textContent='지정 장비 Excel 저장 중…';
-  try{await ingestFiles(files);}
-  catch(error){$('status').textContent='지정 장비 저장 실패 · '+error.message;}
-  finally{input.disabled=false;}
- };
-}
+if(machineView&&!worker)$('machineDownload').onclick=async()=>{
+ const button=$('machineDownload'),status=$('aiStatus');
+ button.disabled=true;
+ status.textContent='최신 Excel과 AI 고객 시트를 확인하는 중…';
+ try{
+  const [original,cloud,{revisedWorkbook}]=await Promise.all([
+   QAAutoMail.dedicatedWorkbook(),api(),import('../dedicated-machine-list/machine-revision.js?v=20261208')
+  ]);
+  const catalog=new Map();
+  for(const record of aiRecords){
+   const code=customer(record.customer);
+   if(/^[A-Z0-9-]{1,31}$/.test(code))add(catalog,code,{record,prefixes:aiDevices(record)});
+  }
+  const {added,blob}=await revisedWorkbook(original.bytes,catalog,cloud.loadDocument,AIBIComparison.sections);
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'2-digit',month:'2-digit',day:'2-digit'});
+  const parts=Object.fromEntries(today.formatToParts(new Date()).map(p=>[p.type,p.value]));
+  const date=[original.name.match(/_(\d{6})\.xlsx$/i)[1],parts.year+parts.month+parts.day].sort().at(-1);
+  const url=URL.createObjectURL(blob),link=node('a');
+  link.href=url;link.download='MTK 지정 장비 등록_'+date+'.xlsx';link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+  status.textContent=added.length?'추가한 고객 시트 · '+added.join(', '):'모든 AI 고객 시트가 이미 있습니다. 최신 Excel을 다운로드했습니다.';
+ }catch(error){status.textContent='개정본 다운로드 실패 · '+error.message;}
+ finally{button.disabled=false;}
+};
 if(machineView)QAAutoMail.start('dedicated',()=>initialized&&!busy,(file,item)=>ingestFiles([file],{dedicatedOnly:true,sourceDigest:item.hash}));
 else QAAutoMail.start('npi',()=>initialized&&!busy,file=>ingestFiles([file]));
 try{
@@ -658,7 +696,7 @@ finally{
  initialized=true;
  if(machineView&&!worker){
   await loadMachineAi();
-  $('machineWorkbook').disabled=false;
+  $('machineDownload').disabled=!aiRecords.length;
   if(aiRecords.length)loadEquipment();
  }
 }

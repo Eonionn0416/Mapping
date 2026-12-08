@@ -28,3 +28,18 @@
 .machine-status + a { display: block; margin-top: 5px; }
 .npi-page[data-view="machines"] details { margin: 12px 0; }
 .npi-page[data-view="machines"] summary { cursor: pointer; }
+.machine-excel { border: 1px solid #303030; border-radius: 0; }
+.machine-excel table { min-width: 760px; }
+.machine-excel th, .machine-excel td {
+  border: 1px solid #454545;
+  text-align: center;
+  vertical-align: middle;
+  padding: 5px 9px;
+  color: #171717;
+  white-space: normal;
+}
+.machine-excel th { background: #a6a6a6; font-weight: 700; }
+.machine-excel tbody td:first-child,
+.machine-excel tfoot td:first-child { background: #d9d9d9; font-weight: 700; }
+.machine-excel tbody td:nth-child(3),
+.machine-excel tbody td:nth-child(2n+6) { color: #303bdf; }

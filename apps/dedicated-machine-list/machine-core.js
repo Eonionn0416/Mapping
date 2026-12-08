@@ -52,8 +52,12 @@ export function parseMachineWorkbook(workbook,XLSX){
  const registrations=sheets.flatMap(([source,rows])=>{
   const headers=rows.flatMap((row,i)=>row.some(v=>key(v)==='QUALTOOL')&&row.some(v=>key(v)==='OPERCODE')?[i]:[]);
   const sheetLead=text(source).match(/(?:^|[^\d])(\d{2,5})\s*LD\b/i)?.[1]||'';
-  const devices=source.split(/[,;/]+/).map(v=>devicePrefix(v.replace(/\s+\d+\s*LD\b/i,''))).filter(Boolean);
   return headers.flatMap((index,section)=>{
+   const details=rows[index-1]||[];
+   const customer=text(details[0])==='QA Customer'?text(details[1]).toUpperCase():'';
+   const sectionDevice=customer&&text(details[2])==='Device'?text(details[3]):'';
+   const sectionLead=customer&&text(details[4])==='LD'?leadNumber(details[5]):'';
+   const devices=(sectionDevice||source).split(/[,;/]+/).map(v=>devicePrefix(v.replace(/\s+\d+\s*LD\b/i,''))).filter(Boolean);
    const headings=rows[index],col=name=>headings.findIndex(v=>key(v)===name),qual=col('QUALTOOL');
    const process=col('PROCESS'),stage=col('STAGE'),operation=col('OPERCODE'),model=col('MACHINEMODEL');
    const sectionRows=rows.slice(index+1,headers[section+1]??rows.length);
@@ -69,7 +73,7 @@ export function parseMachineWorkbook(workbook,XLSX){
     const qualTools=toolsIn(row[qual]);
     if(!lastProcess||(!text(row[operation])&&!qualTools.length&&!expansions.length&&!text(row[stage])))return [];
     const fields={'Process':lastProcess,'Stage':text(row[stage]),'Machine/Model':text(row[model]),'Oper Code':text(row[operation]),'Qual Tool':text(row[qual])};
-    return devices.map(device=>({device,source,lead:leadNumber(sheetLead)||([...leads.get(device)||[]].length===1?[...leads.get(device)][0]:''),fields,qualTools,expansions}));
+    return devices.map(device=>({device,source,customer,lead:sectionLead||leadNumber(sheetLead)||([...leads.get(device)||[]].length===1?[...leads.get(device)][0]:''),fields,qualTools,expansions}));
    });
   });
  });
@@ -87,7 +91,7 @@ export function parseMachineWorkbook(workbook,XLSX){
  }
  return [...combined.values()];
 }
-const registrationKey=r=>JSON.stringify([devicePrefix(r.device),r.lead||'',...['Process','Stage','Oper Code'].map(k=>key(r.fields[k]))]);
+const registrationKey=r=>JSON.stringify([r.customer||'',devicePrefix(r.device),r.lead||'',...['Process','Stage','Oper Code'].map(k=>key(r.fields[k]))]);
 export function mergeMachineRows(previous=[],incoming=[]){
  const merged=new Map(previous.map(r=>[registrationKey(r),r]));
  for(const row of incoming){

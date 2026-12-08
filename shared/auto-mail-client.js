@@ -51,6 +51,16 @@ window.QAAutoMail.pending=async group=>{
  const seen=await loadReceipts(receiptKey(group));
  return (await response.json()).some(item=>!seen.has(String(item.id)));
 };
+window.QAAutoMail.dedicatedWorkbook=async()=>{
+ const headers={'X-QA-Token':TOKEN},signal=AbortSignal.timeout(20000);
+ const response=await fetch(BASE+'/api/files?group=dedicated',{headers,signal});
+ if(!response.ok)throw Error('로컬 QA 연결에서 장비 Excel 목록을 읽을 수 없습니다.');
+ const file=(await response.json()).find(item=>/^MTK 지정 장비 등록_\d{6}\.xlsx$/i.test(item.name)&&item.relative==='Dedicated machine/'+item.name);
+ if(!file)throw Error('OneDrive의 최신 .xlsx 장비 등록표를 찾을 수 없습니다.');
+ const original=await fetch(BASE+'/api/file?group=dedicated&path='+encodeURIComponent(file.relative),{headers,signal});
+ if(!original.ok)throw Error('원본 Excel을 불러오지 못했습니다.');
+ return {name:file.name,bytes:await original.arrayBuffer()};
+};
 window.QAAutoMail.startMany=entries=>{
  if(workerMode)for(const entry of entries)QAAutoMail.start(entry.group,entry.ready,entry.importer);
 };
