@@ -438,11 +438,14 @@ function renderMachines(host){
  host.append(node('h2','공정별 지정 장비'));
  if(!current.length)host.append(node('p','연결된 Excel 장비가 없습니다. Excel Sheet의 Device와 LD를 확인하세요.'));
  const join=values=>[...new Set(values.filter(Boolean))].join(', ');
- table(host,['공정 코드','공정 이름','Stage','Machine / Model','Qual Tool','Qual Lot 자동 등록','승인된 Expansion Tool'],operationRows.map(item=>[
-  item.code,item.name,join(item.registrations.map(r=>r.fields.Stage)),join(item.registrations.map(r=>r.fields['Machine/Model'])),
-  join(item.registrations.flatMap(r=>r.qualTools||toolsIn(r.fields['Qual Tool']))),
-  join(item.evidence.map(r=>r.machine)),join(item.registrations.flatMap(r=>(r.expansions||[]).filter(e=>e.status==='Approved').flatMap(e=>e.tools)))
- ]));
+ table(host,['공정 코드','공정 이름','Stage','Machine / Model','Qual Tool','Qual Lot 자동 등록','승인된 Expansion Tool'],operationRows.map(item=>{
+  const events=item.registrations.flatMap(r=>r.expansions||[]);
+  const approved=new Set(events.filter(e=>e.status==='Approved').flatMap(e=>e.tools));
+  const awaitingApproval=new Set(events.filter(e=>e.status!=='Approved').flatMap(e=>e.tools));
+  const qualified=item.evidence.map(r=>r.machine).filter(tool=>approved.has(norm(tool))||!awaitingApproval.has(norm(tool)));
+  return [item.code,item.name,join(item.registrations.map(r=>r.fields.Stage)),join(item.registrations.map(r=>r.fields['Machine/Model'])),
+   join(item.registrations.flatMap(r=>r.qualTools||toolsIn(r.fields['Qual Tool']))),join(qualified),join([...approved])];
+ }));
  host.append(node('h2','Tool Expansion PCN 이력'));
  const historyRows=operationRows.flatMap(item=>item.registrations.flatMap(row=>expansionsFor(row).map(event=>({item,event}))));
  if(historyRows.length)table(host,['공정','장비 #','Machine / Model','Announce date','Expansion','PCN Level','Status','Status date','변경 이력'],historyRows.map(({item,event:e})=>{
