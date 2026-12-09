@@ -39,7 +39,6 @@ import {
   parseSheetMatrix,
   findHeader,
   markOngoing,
-  markSampleReceiptCheck,
   markHandoffCheck,
   shipmentContext,
   isTemplateSheet,
@@ -53,7 +52,7 @@ import {
   normalizeNumber,
   formatDelayValue,
   makeDocId
-} from "./rel-parser.js?v=109";
+} from "./rel-parser.js?v=20261209-shipping";
 
 /* ============================================================
    상수
@@ -827,9 +826,6 @@ function evaluateRows() {
   ui.todayLabel.textContent = today;
   // 현재 진행 단계는 오늘 날짜에 따라 자동으로 다음 단계로 넘어갑니다.
   const ongoingMap = markOngoing(rawRows, statusMap, today);
-  // Sheet(Plan)의 맨 첫 행(T0 SAT 등)의 Remark가 비어 있고 Receive date가 지났으면 확인 알림 대상입니다.
-  const recvMap = markSampleReceiptCheck(rawRows, statusMap, today);
-  // Status 병합 구간(2행 이상)의 맨 마지막 행 Remark가 비어 있고 구간이 끝났으면 to Rel / to FT 확인 대상입니다.
   const handoffMap = markHandoffCheck(rawRows, statusMap, today);
   viewRows = rawRows.filter(row => !isTemplateSheet(row.sheetName) && normalizeText(row.relNo)).map(row => {
     const ongoing = ongoingMap.get(row.dedupeKey) || null;
@@ -841,7 +837,7 @@ function evaluateRows() {
       block: ongoing ? ongoing.block : null,
       state,
       muted: planMuted(row.sheetName),
-      recvCheck: recvMap.get(row.dedupeKey) || null,
+      recvCheck: null,
       handoff: handoffMap.get(row.dedupeKey) || null
     };
   });

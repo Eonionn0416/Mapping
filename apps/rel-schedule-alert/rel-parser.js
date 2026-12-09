@@ -525,55 +525,6 @@ export function shippingSlots(value, referenceYear = new Date().getFullYear()) {
  return slots;
 }
 
-export function markSampleReceiptCheck(records, statusMap = new Map(), today = todayIso()) {
-  const firstBySheet = new Map();
-  records.forEach(record => {
-    if (isTemplateSheet(record.sheetName)) return;
-    const current = firstBySheet.get(record.sheetName);
-    if (!current || (record.rowNumber || 0) < (current.rowNumber || 0)) {
-      firstBySheet.set(record.sheetName, record);
-    }
-  });
-
-  const flagged = new Map();
-  firstBySheet.forEach(record => {
-    const slots=shippingSlots(record.remark,Number(today.slice(0,4))).filter(s=>s.destination==='RECEIVE');
-    if(slots.length?slots.every(s=>s.complete):normalizeText(record.remark))return;
-    if (!record.receiveDate) return;
-    if (dayDiff(today, record.receiveDate) < 0) return;
-    const statusDoc = statusMap.get(record.dedupeKey) || null;
-    if (!slots.length && statusDoc && statusDoc.manualDone === true) return;
-    flagged.set(record.dedupeKey, { receiveDate: record.receiveDate, parenthesized:!!slots.length });
-  });
-  return flagged;
-}
-
-/* ---------------- Rel team ↔ FT 전달(hand-off) 확인 ---------------- */
-
-/** Rel item이 FT 계열(FT(500X), FT(MSL TC) 등)인지 */
-function isFtRelItem(relItem) {
-  return /ft/i.test(normalizeText(relItem));
-}
-
-/**
- * 각 Criteria 안에서 Status 컬럼이 실제로 세로 병합된 구간(예: Bake+Soak+Reflow+Post MSL SAT,
- * 또는 같은 FT(MSL TC)/FT(MSL uHAST)/FT(MSL HTST) 묶음, ET1+ET2를 함께 병합한 구간 등)마다,
- * 그 구간의 **맨 마지막 행** Remark가 비어 있고 그 구간이 이미 끝났으면(Today가 구간의 마지막
- * Date out을 지났으면) 전달 확인 알림 대상으로 표시합니다.
- *
- *  - 대상: ① Status 병합 셀 1개(=병합 행이 2개 이상인 구간)의 맨 마지막 행,
- *    ② 병합되지 않은 단일 행이라도 그 행의 Status가 "Done"(완료) 계열 문구면 그 행 자체.
- *    (ET1 → ET2로 이어지는 시험은 이제 Excel에서 Status 셀 자체를 ET1+ET2 구간 전체로 병합해
- *    두므로, 별도의 ET 번호 판별 없이 그 병합 구간의 마지막 행만 보면 됩니다.)
- *  - 방향 판정: 그 마지막 행의 Rel item에 "FT"가 들어있으면 → FT 시험이 끝난 뒤이므로 "to Rel"
- *    (Rel team에게 돌려보냈는지) 확인, 그 외(Bake/T0 SAT/SAT/Soak/Reflow/Post MSL SAT 등)면
- *    → "to FT" (FT팀에게 넘겼는지) 확인.
- *  - 조건: Remark가 비어 있고, Today() >= 그 구간의 마지막 Date out (Date out을 모르면 판단 보류)
- *  - Remark에 무엇이든 적히면(재업로드 시) 전달 확인이 끝난 것으로 보고 알림에서 빠지고,
- *    Done 체크박스로 수동 처리(manualDone=true)해도 알림에서 빠집니다.
- *
- * @returns {Map<string, {kind:"toRel"|"toFT", dateOut:string}>} dedupeKey -> 알림 정보
- */
 export function shipmentContext(records,row,today=todayIso()){
  if(!/^shipment\b/i.test(normalizeText(row.relItem)))return null;
  const peers=records.filter(r=>r.sourceFileName===row.sourceFileName&&r.sheetName===row.sheetName&&r.criteria===row.criteria).sort((a,b)=>a.rowNumber-b.rowNumber);
@@ -583,51 +534,9 @@ export function shipmentContext(records,row,today=todayIso()){
  const complete=slots.length?slots.every(s=>s.complete):!!legacyDate&&shippingSlots('('+legacyDate[1]+') To Rel',Number(today.slice(0,4)))[0].complete;
  return {label:(parent?parent.relItem+' ':'')+'Shipment',complete,destinations:slots.filter(s=>!s.complete).map(s=>s.destination)};
 }
-function followedByShipment(records,row){return records.filter(r=>r.sourceFileName===row.sourceFileName&&r.sheetName===row.sheetName&&r.criteria===row.criteria&&r.rowNumber>row.rowNumber).sort((a,b)=>a.rowNumber-b.rowNumber).slice(0,1).some(r=>/^shipment\b/i.test(normalizeText(r.relItem)));}
+// Shipping alerts are driven by worksheet Shipment rows and explicit destination slots.
 export function markHandoffCheck(records, statusMap = new Map(), today = todayIso()) {
-  const groups = new Map();
-  records.forEach(record => {
-    if (isTemplateSheet(record.sheetName)) return;
-    const key = `${record.sheetName}|${record.statusBlock ?? record.rowNumber}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(record);
-  });
-
-  const blocks = Array.from(groups.entries())
-    .filter(([, members]) => members.length >= 2 || DONE_STATUS_RE.test(normalizeText(members[0].status)))
-    .map(([key, members]) => {
-      const sorted = members.slice().sort((a, b) => (a.rowNumber || 0) - (b.rowNumber || 0));
-      return { key, sorted, lastRow: sorted[sorted.length - 1] };
-    });
-
   const flagged = new Map();
-  blocks.forEach(({ sorted, lastRow }) => {
-    if (followedByShipment(records,lastRow) || /^shipment\b/i.test(normalizeText(lastRow.relItem)) || shippingSlots(lastRow.remark).length || normalizeText(lastRow.remark)) return;
-
-    const dated = sorted.filter(row => row.dateOut);
-    if (!dated.length) return;
-    const anchorRow = dated[dated.length - 1];
-    const effectiveDateOut = anchorRow.dateOut;
-    if (dayDiff(today, effectiveDateOut) < 0) return;
-
-    const statusDoc = statusMap.get(lastRow.dedupeKey) || null;
-    if (statusDoc && statusDoc.manualDone === true) return;
-
-    const kind = isFtRelItem(lastRow.relItem) ? "toRel" : "toFT";
-    // lastRow(=실제 확인 대상 행)는 병합 구간의 맨 마지막 줄이라 Assy/FT lot·Date in 등이
-    // 비어 있는 "빈 줄"인 경우가 많습니다(예: 여분으로 남겨둔 미사용 행). 표에서 이 행이
-    // 텅 비어 보이지 않도록, 실제 값이 채워진 마지막 행(anchorRow)의 정보를 함께 담아
-    // 표시용 참고 정보로 씁니다.
-    flagged.set(lastRow.dedupeKey, {
-      kind,
-      dateOut: effectiveDateOut,
-      dateIn: anchorRow.dateIn || "",
-      assyLot: anchorRow.assyLot || "",
-      ftLot: anchorRow.ftLot || "",
-      qty: anchorRow.qty ?? null,
-      refRelItem: anchorRow.relItem || lastRow.relItem
-    });
-  });
   records.forEach(row=>{
     if(isTemplateSheet(row.sheetName))return;
     const shipment=shipmentContext(records,row,today);
