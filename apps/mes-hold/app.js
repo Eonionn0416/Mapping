@@ -2,6 +2,7 @@ import {pickChart,pickTable} from '../../shared/trend-selection.js?v=20261207-ho
 import {publish,history} from '../../shared/report-history.js';
 import {episodes,balances,remaining,age,dateOf} from './core.js?v=20261207-release-comment';
 const $=s=>document.querySelector(s),collection='qaMesHoldEvents',today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});
+const importWorker=window.parent!==window&&new URLSearchParams(location.search).has('qaImportWorker');
 let all=[],chart,customerChart,paretoCharts=[];
 const showApl=$('#showApl');
 
@@ -194,7 +195,7 @@ function renderMonthlyPareto(rows,now,onSelect){
       borderColor:'#087d64',backgroundColor:'#087d64',order:0}
     ]},
     options:{
-     indexAxis:'y',maintainAspectRatio:false,
+     indexAxis:'y',maintainAspectRatio:false,animation:false,
      plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>ctx.dataset.xAxisID==='share'?
       '누적 비율 · '+ctx.raw.toFixed(1)+'%':'Hold · '+ctx.raw+'건'}}},
      scales:{
@@ -289,7 +290,7 @@ function render(){
  }
  chart?.destroy();customerChart?.destroy();
  chart=new Chart($('#dailyChart'),{type:'bar',data:{labels:days,datasets:sets},options:{
-  maintainAspectRatio:false,
+  maintainAspectRatio:false,animation:false,
   plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>ctx.dataset.isRate?
    ctx.dataset.label+' · '+ctx.raw.toFixed(1)+'%':ctx.dataset.label+' · '+ctx.raw+' Lot'}}},
   scales:{
@@ -308,7 +309,7 @@ function render(){
    {label:'현재 Hold Lot',data:ranked.map(([,n])=>n),backgroundColor:'#1677bf',order:1},
    {type:'line',label:'누적 비율 %',data:ranked.map(([,n])=>100*(cumulative+=n)/active.length),borderColor:'#09877e',order:0,yAxisID:'share'}
   ]
- },options:{maintainAspectRatio:false,plugins:{tooltip:{callbacks:{label:ctx=>ctx.datasetIndex===0?ctx.raw+' Lot · 전체의 '+(ctx.raw/active.length*100).toFixed(1)+'%':'누적 '+ctx.raw.toFixed(1)+'%'}}},scales:{y:{beginAtZero:true,ticks:{precision:0}},share:{position:'right',min:0,max:100,ticks:{callback:v=>v+'%'},grid:{drawOnChartArea:false}}}}});
+ },options:{maintainAspectRatio:false,animation:false,plugins:{tooltip:{callbacks:{label:ctx=>ctx.datasetIndex===0?ctx.raw+' Lot · 전체의 '+(ctx.raw/active.length*100).toFixed(1)+'%':'누적 '+ctx.raw.toFixed(1)+'%'}}},scales:{y:{beginAtZero:true,ticks:{precision:0}},share:{position:'right',min:0,max:100,ticks:{callback:v=>v+'%'},grid:{drawOnChartArea:false}}}}});
  function selectLots(picked,skip,dates=[]){
   selectedLots=new Set(picked.map(lotKey));
   selectedDates=dates;
@@ -353,14 +354,43 @@ function update(events){
 let events=new Map();const eventKey=r=>JSON.stringify([r.customer,r.lot,r.start,r.kind]);
 const cacheKey='snapshot:qaMesHoldEvents';
 function cacheEvents(){return QAReportCache.write(cacheKey,[...events.values()]).catch(()=>{})}
-const cacheReady=QAReportCache.read(cacheKey).then(saved=>{
- if(!Array.isArray(saved))return;
- for(const r of saved)events.set(eventKey(r),r);
- update([...events.values()]);
-}).catch(()=>{});
-async function refresh(){await cacheReady;const list=await history(collection);for(const r of list)events.set(eventKey(r),r);update([...events.values()]);await cacheEvents()} 
-$('#customers').onchange=render;
-showApl.onchange=refreshView;
-$('#reload').onclick=()=>refresh().catch(e=>$('#status').textContent=e.message);
-let pending;QAAutoMail.start('meshold',()=>true,async f=>{const r=JSON.parse((await f.text()).replace(/^\uFEFF/,''));if(!r.lot||!r.customer||!/^\d{14}$/.test(r.start)||!['release','hold'].includes(r.kind))throw Error('메일 형식 확인 필요');await cacheReady;await publish(collection,eventKey(r),r);events.set(eventKey(r),r);clearTimeout(pending);pending=setTimeout(()=>{update([...events.values()]);cacheEvents()},400)},{label:'Hold / Release 메일 가져오기'});
-refresh().catch(e=>$('#status').textContent=e.message);
+if(importWorker){
+ QAAutoMail.start('meshold',()=>true,async file=>{
+  const row=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
+  if(!row.lot||!row.customer||!/^\d{14}$/.test(row.start)||!['release','hold'].includes(row.kind))throw Error('메일 형식 확인 필요');
+  await publish(collection,eventKey(row),row);
+ });
+}else{
+ let rendered=false,refreshing=false;
+ const cacheReady=QAReportCache.read(cacheKey).then(saved=>{
+  if(!Array.isArray(saved)||!saved.length)return;
+  for(const row of saved)events.set(eventKey(row),row);
+  update([...events.values()]);
+  rendered=true;
+ }).catch(()=>{});
+ const reload=$('#reload');
+ async function refresh(){
+  if(refreshing)return;
+  refreshing=true;
+  reload.disabled=true;
+  try{
+   await cacheReady;
+   const list=await history(collection);
+   let changed=false;
+   for(const row of list){
+    const key=eventKey(row);
+    if(JSON.stringify(events.get(key))===JSON.stringify(row))continue;
+    events.set(key,row);
+    changed=true;
+   }
+   if(changed||!rendered){update([...events.values()]);rendered=true;}
+   else $('#status').textContent=visibleRows().length+'건의 Hold 이력';
+   if(changed)await cacheEvents();
+  }catch(error){$('#status').textContent=error.message;}
+  finally{refreshing=false;reload.disabled=false;}
+ }
+ $('#customers').onchange=render;
+ showApl.onchange=refreshView;
+ reload.onclick=refresh;
+ refresh();
+}
