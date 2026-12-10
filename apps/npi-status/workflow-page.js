@@ -1,7 +1,7 @@
 import {norm,customer,stages,normalizeSheets,groupSheets,deviceGroup} from './workflow.js?v=5';
 import {devicePrefix,leadNumber,operationCode,toolsIn,expansionsFor,parseMachineWorkbook,mergeMachineRows,aiProcessInfo} from '../dedicated-machine-list/machine-core.js?v=20261208-revision';
 import {mtkLotsMatch} from '../../shared/mtk-lot.js?v=20261204-npi';
-import {ownerButton} from './owners.js?v=20261210';
+import {ownerButton,ownerFilter} from './owners.js?v=20261210-multi';
 import '../daily-tracker/tracker-core.js?v=74';
 
 const $=id=>document.getElementById(id);
@@ -369,6 +369,8 @@ function evaluationCell(entries){
 function renderNpi(host){
  const query=norm($('query').value),sheetQuery=norm($('sheetQuery').value);
  const dhlQuery=norm($('dhlQuery').value).replace(/-/g,'');
+ const ownerQuery=$('ownerQuery').value;
+ const matchesOwner=ownerFilter(ownerQuery);
  const groups=groupSheets(records.filter(row=>row.customer===active),active);
  const evaluations=new Map();
  for(const entry of dailyRecords){
@@ -383,13 +385,15 @@ function renderNpi(host){
   }
  }
  const visible=groups
+  .map(group=>({...group,ownerDevices:group.keys.size?[...group.keys].sort():[...new Set(group.rows.map(row=>row.sheet))].sort(),ownerEvaluations:evaluations.get(group)||[]}))
+  .filter(group=>matchesOwner(active,group.ownerDevices))
   .filter(group=>!query||[...group.keys].some(key=>key.includes(query))||
    group.rows.some(row=>norm(row.device).includes(query)||matchesLotQuery(row,query))||
-   [...(evaluations.get(group)||[])].some(entry=>entry.devices.some(device=>norm(device).includes(query))))
+   [...group.ownerEvaluations].some(entry=>entry.devices.some(device=>norm(device).includes(query))))
   .map(group=>({...group,
    rows:group.rows.filter(row=>(!sheetQuery||norm(row.sheet).includes(sheetQuery))&&
     (!dhlQuery||row.tracking.some(number=>norm(number).replace(/-/g,'').includes(dhlQuery)))),
-   evaluations:dhlQuery?[]:[...(evaluations.get(group)||[])].filter(entry=>!sheetQuery||norm(entry.title).includes(sheetQuery))
+   evaluations:dhlQuery?[]:[...group.ownerEvaluations].filter(entry=>!sheetQuery||norm(entry.title).includes(sheetQuery))
   }))
   .filter(group=>group.rows.length||group.evaluations.length);
  if(!visible.length){host.append(node('p','표시할 NPI 또는 Evaluation 항목이 없습니다.'));return;}
@@ -397,7 +401,7 @@ function renderNpi(host){
   [...group.keys].sort().join(' / ')||'Device 미기재',
   evaluationCell(group.evaluations),
   ...stages.map(stage=>stageCell(group.rows.filter(row=>row.stage===stage),stage)),
-  ownerButton(active,group.keys.size?[...group.keys].sort():[...new Set(group.rows.map(row=>row.sheet))].sort())
+  ownerButton(active,group.ownerDevices,()=>{if($('ownerQuery').value.trim())render();})
  ]));
  const unclassified=visible.flatMap(group=>group.rows.filter(row=>!row.stage));
  if(unclassified.length){
@@ -705,7 +709,7 @@ async function ingestFiles(files,{dedicatedOnly=false,sourceDigest=''}={}){
   $('status').textContent=files.length+'개 파일 반영 완료';
  }finally{busy=false;}
 }
-for(const id of ['query','sheetQuery','dhlQuery'])if($(id))$(id).oninput=render;
+for(const id of ['query','sheetQuery','dhlQuery','ownerQuery'])if($(id))$(id).oninput=render;
 if(machineView&&!worker)$('machineDownload').onclick=async()=>{
  const button=$('machineDownload'),status=$('aiStatus');
  button.disabled=true;

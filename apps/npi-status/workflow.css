@@ -29,7 +29,9 @@
 .npi-excel-table .npi-ai-link{color:#075cb5;text-decoration:underline;font-weight:600}
 .npi-owner-dialog{width:min(760px,94vw)}
 .npi-owner-dialog form{display:grid;gap:10px;margin-top:12px}
-.npi-owner-dialog fieldset{min-width:0;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px;border:1px solid #d0deec;border-radius:7px;margin:0}
+.npi-owner-dialog fieldset{min-width:0;border:1px solid #d0deec;border-radius:7px;margin:0}
+.owner-contact-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:10px;margin-bottom:8px}
+.owner-add{margin-top:3px}
 .npi-owner-dialog legend{padding:0 5px;font-weight:600}
 .npi-owner-dialog input{box-sizing:border-box;width:100%;min-width:0;border:1px solid #bbd4ec;border-radius:6px;padding:9px;color:#17334d;font:inherit}
 .npi-owner-dialog button[type=submit]{justify-self:start}
