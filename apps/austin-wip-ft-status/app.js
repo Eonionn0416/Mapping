@@ -174,6 +174,8 @@ function renderFtMerge(){
  const reports=snapshots.filter(s=>s.type==='ftMerge'&&inRange(s.date)).sort((a,b)=>b.stamp.localeCompare(a.stamp));
  $('note').textContent='보고일별 MERGE REPORT 원본입니다. Lot / Marking으로 검색할 수 있습니다.';
  const sections=reports.map(report=>({report,rows:report.rows.filter(matches)}));
+ columns=['보고일','원본 파일',...new Set(reports.flatMap(report=>report.headers))];
+ shown=sections.flatMap(({report,rows})=>rows.map(row=>[report.date,report.file,...columns.slice(2).map(header=>row.cells[report.headers.indexOf(header)]??'')]));
  metric([['보고서',reports.length],['조회 행',sections.reduce((sum,section)=>sum+section.rows.length,0)]]);
  $('content').innerHTML=sections.map(({report,rows})=>'<section><h2>'+esc(report.date+' · '+report.file)+'</h2>'+table(report.headers,rows.map(row=>row.cells))+'</section>').join('')||'<p>조회 기간에 FT Merge Completion 보고서가 없습니다.</p>';
 }
