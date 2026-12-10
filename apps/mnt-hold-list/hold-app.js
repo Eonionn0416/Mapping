@@ -69,7 +69,7 @@ await (await cloud()).save(added);localStorage.setItem(RULE_STORE,JSON.stringify
 $('applyMail').onclick=applyVerifiedMail;
 showRules();
 
-window.addEventListener('storage',e=>{if(e.key===FAStore.KEY){try{FAStore.reload();render();}catch{}}});
+window.addEventListener('storage',async e=>{if(e.key===FAStore.CHANGE_KEY){try{await FAStore.reload();render();}catch{}}});
 window.FAHold?.load().then(render).catch(()=>{});
 
 let folderImportBusy=false;

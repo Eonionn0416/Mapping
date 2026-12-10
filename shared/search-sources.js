@@ -56,7 +56,7 @@ await run('Machine List',async()=>{
 });
 await run('MNT Yield',async()=>{const core=await import('../apps/mnt-yield-trend/core.js?v=95');let rr=store('qa-mnt-yield-v1');if(cloud)rr=core.merge(rr,await cloud.rows('mntYieldRecords'));return rr.map(r=>row('MNT Yield',r.id,{customer:'MNT',devices:r.device,lots:[r.lot],date:r.date,status:'Yield',summary:`${r.device} · PK ${r.pk} · LEAD ${r.lead} · INV.Q ${r.invQty??'—'} · ACT.Q ${r.actQty??'—'} · C/V.Q ${r.cvQty??'—'} · `+core.stages.map(([k,label])=>`${label}: ${r.rates[k]??'—'} / Qty ${r.qty[k]??'—'}`).join(' · '),raw:r}));});
 await run('MNT PO',async()=>{await import('../apps/mnt-po-history/po-core.js?v=85');await import('../apps/mnt-po-history/initial-data.js?v=85');let rr=MNTPO.merge(MNTPOInitial,store('qa-mnt-po-v1'));if(cloud){try{rr=MNTPO.merge(rr,await cloud.rows('mntPORecords'));}catch(e){states.push({source:'MNT PO Firestore',status:'조회 실패: '+e.message,count:null});}}return rr.map(r=>row('MNT PO',r.id,{customer:'MNT',devices:r.device,lots:[r.lot,r.waferLot],date:r.date,status:r.process,summary:`${r.wo} · ${r.po} · ${r.quantity} ${r.quantityUnit} · ${r.file}`,raw:r}));});
-await run('FA History (local)',async()=>{await import('../apps/fa-history/fa-core.js?v=38');await import('./fa-store.js?v=43');await import('../apps/fa-history/initial-data.js?v=38');FAStore.init(globalThis.FAInitial||[]);return FAStore.latest().map(faRow);});
+await run('FA History (local)',async()=>{await import('../apps/fa-history/fa-core.js?v=38');await import('./fa-store.js?v=20261210-idb');await import('../apps/fa-history/initial-data.js?v=38');await FAStore.init(globalThis.FAInitial||[]);return FAStore.latest().map(faRow);});
 await run('Austin',async()=>{const snaps=await localDB('AustinWipFtStatus','snapshots'),groups=new Map();
  if(cloud)try{
   const remote=await readHistory('qaAustinSnapshots'),versions=new Map(snaps.map(s=>[s.id,s]));
@@ -76,7 +76,7 @@ if(cloud){
    customer:g.customer,devices:r.device,lots:r.lot,status:r.status,summary:g.purpose,raw:r
   })));
  });
- await run('FA History (Firestore)',async()=>{const service=await import('./fa-service.js?v=43');const result=await service.load();if(result.failed)throw Error(result.failed+'개 FA Revision 조회 실패');for(let i=all.length-1;i>=0;i--)if(all[i].source==='FA History')all.splice(i,1);return FAStore.latest().map(faRow);});
+ await run('FA History (Firestore)',async()=>{const service=await import('./fa-service.js?v=20261210-idb');const result=await service.load();if(result.failed)throw Error(result.failed+'개 FA Revision 조회 실패');for(let i=all.length-1;i>=0;i--)if(all[i].source==='FA History')all.splice(i,1);return FAStore.latest().map(faRow);});
  for(const [name,col]of [['MTK Assy','yieldSummaryTapRaw'],['MTK OS','osComparisonRaw'],['MTK Bin','binInformationRaw']])await run(name,async()=>(await cloud.rows(col)).map(r=>row(name,r.id,{customer:'MTK',devices:[r.device,r.lead,r.leadId],lots:[r.sckInputLotNo,r.lotId,r.mtkMoLot,r.ftLotNo,r.batchNo1,r.batchNo2,r.batchNo3],date:r.sod||r.inputDate||r.reportMonth,summary:`In ${r.inQty??r.osInQty??''} / Out ${r.outQty??r.osOutQty??''}`,raw:r})));
  await run('MNT VM',async()=>(await cloud.rows('mntVMYieldRecords')).map(r=>row('MNT VM',r.id,{
   customer:'MNT',devices:r.device,lots:[r.lot,r.custLot,r.waferLot],date:r.date,status:'VM Yield',
