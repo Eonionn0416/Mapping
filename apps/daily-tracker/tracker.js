@@ -51,3 +51,11 @@ async function importDailyFromFolder(file){
  }catch(e){$('status').textContent='Daily 자동 가져오기 / Firestore 저장 실패: '+e.message;throw e;}finally{busy=false;}
 }
 QAAutoMail.start('daily',()=>!!db&&!busy&&!pending,importDailyFromFolder,{label:'Daily 폴더 자동 가져오기 · Firestore',forceOnClick:true});
+
+if(window.parent===window){
+ let date=DailyDueOrder.day();
+ setInterval(()=>{
+  const current=DailyDueOrder.day();
+  if(current!==date){date=current;render();}
+ },60000);
+}
