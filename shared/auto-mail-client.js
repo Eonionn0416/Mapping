@@ -31,7 +31,7 @@ async function loadReceipts(key) {
 }
 
 const BASE='http://127.0.0.1:8790',TOKEN='c87aaf758f523e6df3729188e617089f0b2b45547ad1c6a0649017aec04a365b';window.QAReportCache={read:key=>stored('readonly',s=>s.get(key)),write:(key,value)=>stored('readwrite',s=>s.put(value,key))};// Reimport NPI workbooks once when the stored worksheet format changes.
-const receiptKey=group=>'qa-automail-'+group+(group==='npi'?'-v3':'-v1');
+const receiptKey=(group,path=location.pathname)=>group==='sanct'&&/(?:^|\/)cycle-lot\/$/.test(path)?'qa-automail-cycle-lot-v1':'qa-automail-'+group+(group==='npi'?'-v3':'-v1');
 const workerMode=window.parent!==window&&new URLSearchParams(location.search).has('qaImportWorker');
 window.QAAutoMail={start(group,ready,importer){
  if(!workerMode)return;
@@ -43,12 +43,12 @@ window.QAAutoMail={start(group,ready,importer){
  parent.QAImportHub?.register(window,group,worker,ready);
  return worker;
 }};
-window.QAAutoMail.pending=async group=>{
+window.QAAutoMail.pending=async (group,path)=>{
  const response=await fetch(BASE+'/api/files?group='+encodeURIComponent(group),{
   headers:{'X-QA-Token':TOKEN},signal:AbortSignal.timeout(12000)
  });
  if(!response.ok)throw Error('로컬 연결 오류 '+response.status);
- const seen=await loadReceipts(receiptKey(group));
+ const seen=await loadReceipts(receiptKey(group,path));
  return (await response.json()).some(item=>!seen.has(String(item.id)));
 };
 window.QAAutoMail.dedicatedWorkbook=async()=>{

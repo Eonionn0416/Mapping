@@ -2,6 +2,7 @@
  const routes = [
   ['Daily Tracker','daily-tracker/',['daily']],
   ['Commonality','commonality/',['mclist','cycle','sanct']],
+  ['Cycle Time','cycle-lot/',['sanct']],
   ['Customer Hold','mes-hold/',['meshold']],
   ['NPI Status','npi-status/',['npi']],
   ['Dedicated Machine','dedicated-machine-list/',['dedicated']],
@@ -34,7 +35,6 @@
  const systems = routes.map(([name,path])=>({
   name, links:[path], paths:[path]
  })).filter(system=>!system.name.startsWith('MNT ')||system.name==='MNT Hold');
- systems.find(system=>system.name==='Commonality').links.push('cycle-lot/');
  systems.splice(systems.findIndex(system=>system.name==='MNT Hold'),0,{
   name:'MNT Trend',links:['mnt-trend/'],paths:['mnt-yield-trend/','mnt-cpk-trend/','mnt-po-history/']
  });
@@ -143,7 +143,7 @@
    for(const [name,path,groups] of routes){
     status.textContent = name+' 확인 중…';
     setRoute(path,15,'신규 파일 확인 중…');
-    const result = await Promise.allSettled(groups.map(group=>QAAutoMail.pending(group)));
+    const result = await Promise.allSettled(groups.map(group=>QAAutoMail.pending(group,path)));
     const pending = groups.filter((_,i)=>result[i].status==='fulfilled'&&result[i].value);
     const failures = result.flatMap((r,i)=>r.status==='rejected'?[groups[i]+' · '+r.reason.message]:[]);
     if(result.every(r=>r.status==='rejected') && name===routes[0][0] && result.every(r=>r.reason instanceof TypeError)){
