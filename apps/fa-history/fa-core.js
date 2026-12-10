@@ -2,7 +2,12 @@
 'use strict';
 const text=v=>String(v??'').replace(/\u00a0/g,' ').trim(),norm=v=>text(v).toUpperCase().replace(/\s+/g,''),key=v=>norm(v).replace(/[^A-Z0-9가-힣]/g,''),clone=v=>JSON.parse(JSON.stringify(v));
 const TESTS=['Visual inspection','X-Ray','3D X-Ray','IV Curve Trace','SAT','P-Lap(SEM)','Decap(SEM)','X-section(SEM)','EDX','Die level Visual','Die level IV','RC','CA'];
-const lots=v=>[...new Set((text(v).match(/\b[A-Z][A-Z0-9_-]*\d[A-Z0-9_-]*\.\d+(?:[-_][A-Z0-9]+|[A-Z]+)*(?:\s+[A-Z0-9]+(?:[-_][A-Z0-9]+)*(?=\s*(?:[,;\r\n()]|$)))?/gi)||[]).map(norm))];
+function lots(value){
+ const source=text(value);
+ const legacy=source.match(/\b[A-Z][A-Z0-9_-]*\d[A-Z0-9_-]*\.\d+(?:[-_][A-Z0-9]+|[A-Z]+)*(?:\s+[A-Z0-9]+(?:[-_][A-Z0-9]+)*(?=\s*(?:[,;\r\n()]|$)))?/gi)||[];
+ const numeric=source.split(/[,;\r\n]+/).map(text).filter(part=>/^\d{7,8}$/.test(part));
+ return [...new Set([...legacy,...numeric].map(norm))];
+}
 const binKey=v=>{const m=norm(v).match(/^(?:HBIN|BIN|B)(\d+)$/);return m?'B'+Number(m[1]):norm(v)==='JAM'?'JAM':'';};
 function excelDate(v,X){if(typeof v==='number'){const d=X.SSF.parse_date_code(v);return d?`${d.y}-${String(d.m).padStart(2,'0')}-${String(d.d).padStart(2,'0')}`:'';}return text(v).slice(0,10);}
 function summaryValues(s){const number=v=>v!==''&&v!=null&&Number.isFinite(Number(v));if(!number(s.input)||!number(s.fail))return s;const good=Number(s.input)-Number(s.fail);return {...s,good,yield:Number(s.input)>0?good/Number(s.input):''};}
