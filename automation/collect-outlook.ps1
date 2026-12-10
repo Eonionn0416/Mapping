@@ -66,12 +66,16 @@ function SaveYieldMail($mail,$kind){
 
 
 function SaveCSRMail($mail){
- if($mail.Class -ne 43 -or (SenderSmtp $mail) -ne 'mol_dcc_noreply@mediatek.com' -or $mail.Subject -notmatch '^\[MediaTek Online\]\s*\[DCC\]\s*Notification of Document Release'){return}
+ if($mail.Class -ne 43){return}
+ $sender=SenderSmtp $mail
+ $dcc=$sender -eq 'mol_dcc_noreply@mediatek.com' -and $mail.Subject -match '^\[MediaTek Online\]\s*\[DCC\]\s*Notification of Document Release'
+ $ecsr=$sender -eq 'notesadmin@jcetglobal.com' -and $mail.Subject -match '^eCSR\s+\[SCK-CSR-\d+\]\s*-\s*Pending Parties Review Notification\s*$'
+ if(!$dcc -and !$ecsr){return}
  $folder=Join-Path $base 'CSR\DCC';[IO.Directory]::CreateDirectory($folder)|Out-Null
  $body=[string]$mail.Body;$sha=[Security.Cryptography.SHA256]::Create()
  try{$digest=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($body)))).Replace('-','').ToLower()}finally{$sha.Dispose()}
  $file=Join-Path $folder ('dcc-'+$digest+'.json');if(Test-Path -LiteralPath $file){return}
- $data=@{sender='mol_dcc_noreply@mediatek.com';subject=[string]$mail.Subject;body=$body;receivedAt=$mail.ReceivedTime.ToUniversalTime().ToString('o')}
+ $data=@{sender=$sender;subject=[string]$mail.Subject;body=$body;receivedAt=$mail.ReceivedTime.ToUniversalTime().ToString('o')}
  $temp=$file+'.partial';try{$data|ConvertTo-Json -Depth 4|Set-Content -LiteralPath $temp -Encoding UTF8;[IO.File]::Move($temp,$file)}finally{if(Test-Path -LiteralPath $temp){Remove-Item -LiteralPath $temp}}
  Add-Content -LiteralPath (Join-Path $base 'collector.log') -Value ((Get-Date -Format o)+' SAVED CSR DCC / '+[IO.Path]::GetFileName($file))
 }
