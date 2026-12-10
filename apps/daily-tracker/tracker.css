@@ -3,3 +3,5 @@
 .filters{row-gap:16px;column-gap:16px}.delete-actions{margin-top:22px;padding-top:18px;border-top:1px solid #e4edf4}.delete-actions button{background:#fff;color:#a23131;border-color:#e3baba}input[type=file]{max-width:100%;min-height:42px}button{min-height:42px}.filters label{min-width:0}input[type=file]::file-selector-button{margin-right:10px;padding:5px 10px;border:1px solid #cbd7e3;border-radius:4px;background:#edf4f9}
 
 td.identifiers{white-space:pre-line;min-width:170px;max-width:280px;overflow-wrap:anywhere}
+
+.badge.soon{color:#783700;background:#ffd49e}.badge.overdue{color:#8d1620;background:#ffd4d8}
