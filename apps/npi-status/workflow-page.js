@@ -165,7 +165,43 @@ function stageIdentifiers(row){
  return [...new Set([...row.ids.filter(id=>id!==norm(row.lot)),...markings])].join(' / ');
 }
 let stageDialog;
-function renderWorkbookTable(host,source){
+let npiAiCatalog;
+function loadNpiAiCatalog(){
+ if(!npiAiCatalog)npiAiCatalog=api().then(cloud=>cloud.rows('aibiDocuments')).catch(error=>{
+  npiAiCatalog=null;
+  throw error;
+ });
+ return npiAiCatalog;
+}
+const aiHeader=value=>norm(value).replace(/[^A-Z]/g,'');
+const aiColumnNames=new Set(['AI','BI','AINO','BINO','AIBI','AIBINO','AINUMBER','BINUMBER','AIBINUMBER']);
+const deviceColumnNames=new Set(['DEVICE','DEVICENO','DEVICENUMBER','DEVICEREV','CUSTDEVICE','CUSTOMERDEVICE','CTMDEVICENAME','PRODUCT','PRODUCTNO','CHIPPRODUCTNO','ASSYPRODUCTNO']);
+function npiDocumentMatches(records,reference,device,code){
+ const compare=(a,b)=>QACatalog.compareRev(b.revision,a.revision)||String(b.updatedAtText||'').localeCompare(String(a.updatedAtText||''));
+ const numberKey=value=>norm(String(value||'').trim().replace(/^(?:AI|BI)(?=[\s:])[\s:]*/i,''));
+ if(reference)return [...new Map(String(reference).split(/[,;\r\n]+/).map(value=>{
+  const clean=value.trim().replace(/©/g,'(C)').replace(/®/g,'(R)').replace(/（/g,'(').replace(/）/g,')');
+  const kind=clean.match(/^(AI|BI)(?=[\s:])[\s:]*/i);
+  const info=QACatalog.revisionInfo(kind?clean.slice(kind[0].length):clean);
+  const matches=records.filter(record=>numberKey(record.number)===numberKey(info.number)&&
+   (!kind||norm(record.kind)===norm(kind[1]))&&(!info.revision||norm(record.revision)===norm(info.revision)));
+  const preferred=matches.filter(record=>customer(record.customer)===customer(code));
+  const record=(preferred.length?preferred:matches).sort(compare)[0];
+  return record?[record.id,{record,label:value.trim()}]:[];
+ }).filter(item=>item.length)).values()];
+ const matches=records.filter(record=>norm(record.kind)==='AI'&&aiDevicesForNpi(record).some(value=>norm(value)===norm(device)));
+ const preferred=matches.filter(record=>customer(record.customer)===customer(code));
+ const latest=new Map();
+ for(const record of (preferred.length?preferred:matches).sort(compare)){
+  if(!latest.has(numberKey(record.number)))latest.set(numberKey(record.number),record);
+ }
+ const record=[...latest.values()].sort((a,b)=>String(b.updatedAtText||'').localeCompare(String(a.updatedAtText||''))||compare(a,b))[0];
+ return record?[{record,label:device}]:[];
+}
+function aiDevicesForNpi(record){
+ return record.devices?.length?record.devices:String(record.device||'').split(/[,;\r\n]+/);
+}
+function renderWorkbookTable(host,source,catalog=[]){
  const matrix=source?.layout?.cells||source?.rows||[];
  if(!matrix.length){host.append(node('p','저장된 원본 셀 데이터가 없습니다.'));return;}
  const wrap=node('div');wrap.className='npi-table npi-excel-table';
@@ -179,7 +215,18 @@ function renderWorkbookTable(host,source){
   }
  }
  const width=Math.min(256,Math.max(...matrix.map(row=>row.length),...Array.from(anchors,([key,span])=>Number(key.split(':')[1])+span.cols)));
+ let aiCol=-1,deviceCol=-1;
  matrix.forEach((row,r)=>{
+  const keys=row.map(aiHeader);
+  const header=keys.some(key=>deviceColumnNames.has(key))&&keys.some(key=>/^(?:SCK|CUST(?:OMER)?)?LOT(?:NO|ID|NUMBER)?$|^WAFERLOT(?:NO|ID)?$/.test(key));
+  if(header){
+   aiCol=keys.findIndex(key=>aiColumnNames.has(key));
+   deviceCol=keys.findLastIndex(key=>deviceColumnNames.has(key));
+  }
+  const reference=aiCol>=0&&hasIdentifier(row[aiCol])?String(row[aiCol]).trim():'';
+  const device=deviceCol>=0&&hasIdentifier(row[deviceCol])?String(row[deviceCol]).trim():'';
+  const linked=!header&&(reference||device)?npiDocumentMatches(catalog,reference,device,source.customer):[];
+  const linkCol=reference?aiCol:deviceCol;
   const tr=body.insertRow();
   const originalHeight=source.layout?.heights?.[r];
   if(originalHeight)tr.style.height=originalHeight+'px';
@@ -188,6 +235,16 @@ function renderWorkbookTable(host,source){
    if(covered.has(id))continue;
    const cell=tr.insertCell(),span=anchors.get(id);
    cell.textContent=row[c]??'';
+   if(c===linkCol&&linked.length){
+    cell.replaceChildren();
+    linked.forEach(({record,label},i)=>{
+     if(i)cell.append(' / ');
+     const anchor=link(label,'../ai-bi-comparison/document-view.html',{id:record.id});
+     anchor.target='_blank';anchor.rel='noopener';anchor.className='npi-ai-link';
+     anchor.title=[record.kind,record.number,'Rev '+record.revision].join(' ');
+     cell.append(anchor);
+    });
+   }
    if(span){cell.rowSpan=span.rows;cell.colSpan=span.cols;}
    const originalWidth=source.layout?.widths?.[c];
    if(originalWidth)cell.style.minWidth=Math.min(400,originalWidth)+'px';
@@ -212,7 +269,16 @@ function showStage(rows,stage){
  header.append(title,close);
  stageDialog.replaceChildren(header,node('p',stage+' · '+stageSummary(rows)));
  const source=sheets.find(item=>customer(item.customer)===active&&item.purpose===sheet);
- renderWorkbookTable(stageDialog,source);
+ const workbookHost=node('div');
+ stageDialog.append(workbookHost);
+ renderWorkbookTable(workbookHost,source);
+ if(source)loadNpiAiCatalog().then(catalog=>{
+  if(!workbookHost.isConnected)return;
+  workbookHost.replaceChildren();
+  renderWorkbookTable(workbookHost,source,catalog);
+ }).catch(error=>{
+  if(workbookHost.isConnected)workbookHost.append(node('p','AI/BI 문서 목록 조회 실패 · '+error.message));
+ });
  const linked=rows.filter(row=>row.tracking.length||relLinks(row) instanceof Node);
  if(linked.length){
   const details=node('details');
