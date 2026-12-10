@@ -27,6 +27,16 @@
 .npi-stage-buttons{display:grid;gap:6px;justify-items:start}
 .npi-stage-buttons button{text-align:left;overflow-wrap:anywhere}
 .npi-excel-table .npi-ai-link{color:#075cb5;text-decoration:underline;font-weight:600}
+.npi-owner-dialog{width:min(760px,94vw)}
+.npi-owner-dialog form{display:grid;gap:10px;margin-top:12px}
+.npi-owner-dialog fieldset{min-width:0;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px;border:1px solid #d0deec;border-radius:7px;margin:0}
+.npi-owner-dialog legend{padding:0 5px;font-weight:600}
+.npi-owner-dialog input{box-sizing:border-box;width:100%;min-width:0;border:1px solid #bbd4ec;border-radius:6px;padding:9px;color:#17334d;font:inherit}
+.npi-owner-dialog button[type=submit]{justify-self:start}
+.owner-lookup{position:relative;min-width:0}
+.owner-options{position:absolute;z-index:2;inset:calc(100% + 4px) 0 auto;max-height:160px;overflow:auto;border:1px solid #bbd4ec;border-radius:6px;background:white;box-shadow:0 4px 12px #17334d22}
+.owner-options button{display:block;width:100%;padding:8px 10px;border:0;background:white;color:#17334d;text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.owner-options button:hover,.owner-options button:focus-visible{background:#eaf2fc}
 .npi-excel-table td{white-space:pre-wrap;min-width:35px;border:1px solid #dce5ef;padding:5px 8px}
 .npi-excel-table table{width:max-content;min-width:100%}
 .npi-stage-button[data-rel-status=ongoing]{background:#fff3be;border-color:#dfba49;color:#694b00}

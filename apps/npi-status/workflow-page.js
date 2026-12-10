@@ -1,6 +1,7 @@
 import {norm,customer,stages,normalizeSheets,groupSheets,deviceGroup} from './workflow.js?v=5';
 import {devicePrefix,leadNumber,operationCode,toolsIn,expansionsFor,parseMachineWorkbook,mergeMachineRows,aiProcessInfo} from '../dedicated-machine-list/machine-core.js?v=20261208-revision';
 import {mtkLotsMatch} from '../../shared/mtk-lot.js?v=20261204-npi';
+import {ownerButton} from './owners.js?v=20261210';
 import '../daily-tracker/tracker-core.js?v=74';
 
 const $=id=>document.getElementById(id);
@@ -392,10 +393,11 @@ function renderNpi(host){
   }))
   .filter(group=>group.rows.length||group.evaluations.length);
  if(!visible.length){host.append(node('p','표시할 NPI 또는 Evaluation 항목이 없습니다.'));return;}
- table(host,['Device','Evaluation',...stages],visible.map(group=>[
+ table(host,['Device','Evaluation',...stages,'Owner'],visible.map(group=>[
   [...group.keys].sort().join(' / ')||'Device 미기재',
   evaluationCell(group.evaluations),
-  ...stages.map(stage=>stageCell(group.rows.filter(row=>row.stage===stage),stage))
+  ...stages.map(stage=>stageCell(group.rows.filter(row=>row.stage===stage),stage)),
+  ownerButton(active,group.keys.size?[...group.keys].sort():[...new Set(group.rows.map(row=>row.sheet))].sort())
  ]));
  const unclassified=visible.flatMap(group=>group.rows.filter(row=>!row.stage));
  if(unclassified.length){
