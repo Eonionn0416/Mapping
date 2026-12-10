@@ -11,6 +11,16 @@ const specs={DieBank:'bank',Bump_Bank:'bumpBank',Test_WIP:'test',Assy_WIP:'assy'
 function parseWorkbook(w,X,name){
  const m=name.match(/_(20\d{6})(\d{2})?(?:\D|$)/);if(!m)throw Error('파일명에 보고일 YYYYMMDD가 필요합니다: '+name);
  const stamp=date(`${m[1].slice(0,4)}-${m[1].slice(4,6)}-${m[1].slice(6,8)}`)+(m[2]||'00');
+ if(/^FT_MERGE_COMPLETION_/i.test(name)){
+  const sheet='MERGE REPORT';
+  if(!w.Sheets[sheet])throw Error('MERGE REPORT 시트가 없습니다.');
+  const [headers=[],...data]=X.utils.sheet_to_json(w.Sheets[sheet],{header:1,defval:'',raw:false,blankrows:false});
+  const deviceIndex=headers.findIndex(col=>norm(col)==='DEV');
+  const lotIndex=headers.indexOf('原批号'),markIndex=headers.indexOf('合批Marking');
+  if([deviceIndex,lotIndex,markIndex].includes(-1))throw Error('MERGE REPORT의 Device / Lot / Marking 열을 확인하세요.');
+  const rows=data.map((cells,i)=>({id:key(stamp,i),device:norm(cells[deviceIndex]),lot:norm(cells[lotIndex]),mark:norm(cells[markIndex]),cells}));
+  return [{id:key('ftMerge',stamp),type:'ftMerge',date:stamp.slice(0,10),stamp,file:name,sheet,headers,rows,processes:[]}];
+ }
  const result=[];
  for(const sheet of w.SheetNames){let type=specs[sheet];if(sheet==='Raw data')type=/BUMP_YIELD/i.test(name)?'bumpYield':/ASSY_YIELD/i.test(name)?'assyYield':/FT_YIELD/i.test(name)?'ftYield':null;if(!type)continue;
   const a=X.utils.sheet_to_json(w.Sheets[sheet],{header:1,defval:null});if(!a.length)throw Error(sheet+': 헤더가 없습니다.');

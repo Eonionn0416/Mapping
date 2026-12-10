@@ -170,11 +170,18 @@ function renderYield(){const rows=C.yieldRows(snapshots,type,'9999-12-31').filte
  $('yieldSheetReset').onclick=()=>resets.forEach(f=>f());
 
 }
+function renderFtMerge(){
+ const reports=snapshots.filter(s=>s.type==='ftMerge'&&inRange(s.date)).sort((a,b)=>b.stamp.localeCompare(a.stamp));
+ $('note').textContent='보고일별 MERGE REPORT 원본입니다. Lot / Marking으로 검색할 수 있습니다.';
+ const sections=reports.map(report=>({report,rows:report.rows.filter(matches)}));
+ metric([['보고서',reports.length],['조회 행',sections.reduce((sum,section)=>sum+section.rows.length,0)]]);
+ $('content').innerHTML=sections.map(({report,rows})=>'<section><h2>'+esc(report.date+' · '+report.file)+'</h2>'+table(report.headers,rows.map(row=>row.cells))+'</section>').join('')||'<p>조회 기간에 FT Merge Completion 보고서가 없습니다.</p>';
+}
 function render(){AustinSelection.reset();exportYield=null;fixedPeriod();if(!$('from').value||!$('to').value)return;if($('from').value>$('to').value){$('status').textContent='From은 To보다 늦을 수 없습니다.';return;}const prior=$('device').value,devices=[...new Set(snapshots.filter(s=>(type==='lotOverview'||s.type===type)).flatMap(s=>s.rows.map(r=>r.device)))].sort();$('device').innerHTML='<option value="">All devices</option>'+devices.map(d=>`<option value="${esc(d)}">${esc(d)}</option>`).join('');$('device').value=devices.includes(prior)?prior:'';
- $('lookupLot').hidden=type!=='lotOverview';$('overviewDeviceLabel').hidden=type!=='lotOverview';const y=type.endsWith('Yield');$('modeLabel').hidden=!y;$('topLabel').hidden=!y||type==='ftYield';if(type==='lotOverview')renderLotOverview();else if(type==='bank'||type==='bumpBank')renderBank();else if(['test','assy','bump'].includes(type))renderWip();else if(type==='chip')renderChip();else if(type==='top7')renderTop7();else renderYield();$('historyCount').textContent=`${snapshots.length}개 시트 스냅샷 · ${snapshots.reduce((s,x)=>s+x.rows.length,0).toLocaleString()}개 원본 기록`;$('uploads').innerHTML=table(['파일','시트','보고 시각','행'],snapshots.map(s=>[s.file,s.sheet,s.stamp,s.rows.length]));wire();}
+ $('lookupLot').hidden=type!=='lotOverview';$('overviewDeviceLabel').hidden=type!=='lotOverview';const y=type.endsWith('Yield');$('modeLabel').hidden=!y;$('topLabel').hidden=!y||type==='ftYield';if(type==='lotOverview')renderLotOverview();else if(type==='bank'||type==='bumpBank')renderBank();else if(['test','assy','bump'].includes(type))renderWip();else if(type==='chip')renderChip();else if(type==='top7')renderTop7();else if(type==='ftMerge')renderFtMerge();else renderYield();$('historyCount').textContent=`${snapshots.length}개 시트 스냅샷 · ${snapshots.reduce((s,x)=>s+x.rows.length,0).toLocaleString()}개 원본 기록`;$('uploads').innerHTML=table(['파일','시트','보고 시각','행'],snapshots.map(s=>[s.file,s.sheet,s.stamp,s.rows.length]));wire();}
 async function openDB(){return new Promise((resolve,reject)=>{const r=indexedDB.open('AustinWipFtStatus',1);r.onupgradeneeded=()=>r.result.createObjectStore('snapshots',{keyPath:'id'});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
 async function load(){return new Promise((resolve,reject)=>{const t=db.transaction('snapshots'),r=t.objectStore('snapshots').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
-const sharedAustin=new Set(['bumpBank','bump','bumpYield','ftYield','top7']);
+const sharedAustin=new Set(['bumpBank','bump','bumpYield','ftYield','top7','ftMerge']);
 async function save(items){
  const {publish}=await import('../../shared/report-history.js');
  for(const item of items.filter(s=>sharedAustin.has(s.type)))await publish('qaAustinSnapshots',item.id,item);
