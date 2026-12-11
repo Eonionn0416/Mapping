@@ -8,18 +8,19 @@ function lots(value){
  const compactIds=source.split(/[,;\r\n]+/).map(text).filter(part=>/^(?:[A-Z]\d{7,8}|\d{7,8})$/i.test(part));
  return [...new Set([...legacy,...compactIds].map(norm))];
 }
+const explicitLots=value=>[...new Set(text(value).split(/[,;\r\n]+/).map(norm).filter(Boolean))];
 const binKey=v=>{const m=norm(v).match(/^(?:HBIN|BIN|B)(\d+)$/);return m?'B'+Number(m[1]):norm(v)==='JAM'?'JAM':'';};
 function excelDate(v,X){if(typeof v==='number'){const d=X.SSF.parse_date_code(v);return d?`${d.y}-${String(d.m).padStart(2,'0')}-${String(d.d).padStart(2,'0')}`:'';}return text(v).slice(0,10);}
 function summaryValues(s){const number=v=>v!==''&&v!=null&&Number.isFinite(Number(v));if(!number(s.input)||!number(s.fail))return s;const good=Number(s.input)-Number(s.fail);return {...s,good,yield:Number(s.input)>0?good/Number(s.input):''};}
 function read(w,X,file){
  const name=w.SheetNames.find(n=>!/예시|example/i.test(n)&&/FA|분석/i.test(n))||w.SheetNames[0],s=w.Sheets[name],rows=X.utils.sheet_to_json(s,{header:1,defval:'',blankrows:true}),v=a=>s[a]?.v??'',warnings=[];
  const fields={department:text(v('I3')),requester:text(v('I4')),sampleDate:excelDate(v('I6'),X),background:text(v('E10')),relCondition:text(v('E11')),failureOrigin:text(v('E14')),failMode:text(v('E15')),pinInformation:text(v('E16')),pcbVendor:text(v('E17')),shipping:text(v('E18')),failRate:text(v('E19')),processIssue:text(v('E26')),remark:text(v('E27'))};
- const record={schema:1,customer:text(v('E9')),devices:text(v('E12')).split(/[,;\r\n]+/).map(text).filter(Boolean),lots:lots(v('E13')),date:excelDate(v('I2'),X),sampleQtyText:text(v('I5')),mode:/\bNDFA\b/i.test(fields.remark)?'NDFA':/\bDFA\b/i.test(fields.remark)?'DFA':/\bNDFA\b/i.test(file)?'NDFA':/\bDFA\b/i.test(file)?'DFA':'',status:'Requested',fields,summaries:[],units:[],warnings,sourceFile:file,sourceSheet:name,sourceCells:Object.fromEntries(Object.entries(s).filter(([a,c])=>!a.startsWith('!')&&(c.v!==undefined||c.f)).map(([a,c])=>[a,c.f?'='+c.f:c.v]))};
+ const record={schema:1,customer:text(v('E9')),devices:text(v('E12')).split(/[,;\r\n]+/).map(text).filter(Boolean),lots:explicitLots(v('E13')),date:excelDate(v('I2'),X),sampleQtyText:text(v('I5')),mode:/\bNDFA\b/i.test(fields.remark)?'NDFA':/\bDFA\b/i.test(fields.remark)?'DFA':/\bNDFA\b/i.test(file)?'NDFA':/\bDFA\b/i.test(file)?'DFA':'',status:'Requested',fields,summaries:[],units:[],warnings,sourceFile:file,sourceSheet:name,sourceCells:Object.fromEntries(Object.entries(s).filter(([a,c])=>!a.startsWith('!')&&(c.v!==undefined||c.f)).map(([a,c])=>[a,c.f?'='+c.f:c.v]))};
  for(let r=0;r<rows.length;r++){
   const a=rows[r],k=a.map(key),lotCol=k.findIndex(x=>['LOTID','LOTNO','LOT','LOTNUMBER'].includes(x)),inputCol=k.findIndex(x=>['INQTY','QTYIN','RCVQTY','INPUTQTY'].includes(x));
   if(lotCol<0||inputCol<0)continue;
   for(let j=r+1;j<rows.length;j++){
-   const b=rows[j],id=lots(b[lotCol])[0];if(!id){if(b.some(x=>text(x)))break;continue;}
+   const b=rows[j],id=explicitLots(b[lotCol])[0];if(!id){if(b.some(x=>text(x)))break;continue;}
    const result={device:'',lot:id,flow:'',des:'',retest:'',input:'',good:'',fail:'',yield:'',bins:{},extra:{}};
    a.forEach((h,c)=>{if(!text(h))return;const z=key(h),value=b[c]??'',bin=binKey(h);if(bin)result.bins[bin]=value;else if(['DEVICE','CUSTDEVICE','DEVICENO'].includes(z))result.device=text(value);else if(['FLOW','PROCESS','공정'].includes(z))result.flow=text(value);else if(['DES','DESCRIPTION'].includes(z))result.des=text(value);else if(z==='RETEST')result.retest=text(value);else if(c===inputCol)result.input=value;else if(z==='GOOD')result.good=value;else if(z==='FAIL')result.fail=value;else if(z==='YIELD')result.yield=value;else if(c!==lotCol)result.extra[text(h)]=value;});
    if(result.good===''&&result.bins.B1!==undefined)result.good=result.bins.B1;
@@ -31,7 +32,7 @@ function read(w,X,file){
   const a=rows[r],k=a.map(key),uc=k.indexOf('UNIT'),pc=k.indexOf('FAILPIN'),mc=k.indexOf('FAILMODE');if(pc<0)continue;
   if(uc>=0){for(let j=r+1;j<rows.length;j++){const b=rows[j],label=text(b[uc]);if(!/^UNIT\s*#?\s*\d+$/i.test(label)){if(label)break;continue;}const results={};a.forEach((h,c)=>{if(c!==uc&&c!==pc&&c!==mc&&text(h)&&text(b[c]))results[TESTS.find(t=>key(t)===key(h))||text(h)]=text(b[c]);});record.units.push({id:'source-'+(j+1),sourceUnit:label,lot:record.lots.length===1?record.lots[0]:'',failPin:text(b[pc]),failMode:mc>=0?text(b[mc]):'',results});}}
   else {const lc=k.findIndex(x=>['LOT','LOTID','LOTNO'].includes(x)),qc=k.findIndex(x=>['수량','QTY','QUANTITY'].includes(x));if(lc<0)continue;
-   for(let j=r+1;j<rows.length;j++){const b=rows[j],id=lots(b[lc])[0];if(!id){if(b.some((x,c)=>c<pc&&text(x)))break;continue;}const qty=Math.max(1,Number(b[qc])||1);for(let q=0;q<qty;q++)record.units.push({id:'source-'+(j+1)+'-'+q,sourceUnit:'UNIT#'+(q+1),lot:id,failPin:text(rows[j+q]?.[pc]).replace(/^\d+\.\s*/,''),results:{}});}
+   for(let j=r+1;j<rows.length;j++){const b=rows[j],id=explicitLots(b[lc])[0];if(!id){if(b.some((x,c)=>c<pc&&text(x)))break;continue;}const qty=Math.max(1,Number(b[qc])||1);for(let q=0;q<qty;q++)record.units.push({id:'source-'+(j+1)+'-'+q,sourceUnit:'UNIT#'+(q+1),lot:id,failPin:text(rows[j+q]?.[pc]).replace(/^\d+\.\s*/,''),results:{}});}
   }
  }
  if(w.Sheets['FA Unit Link']){const link=X.utils.sheet_to_json(w.Sheets['FA Unit Link'],{header:1,defval:''});for(const r of link.slice(1)){const u=record.units.find(u=>norm(u.sourceUnit)===norm(r[0]));if(!u)continue;u.lot=norm(r[1]);if(text(r[13])){try{const p=JSON.parse(r[13]);if(p.manual&&p.rule?.x?.includes(p.x)&&p.rule?.y?.includes(p.y))u.manualPosition={...p,unit:u.id};}catch{}}if(text(r[2]))u.mapping={historyId:text(r[3]),historyTitle:'저장된 Unit 연결',sourceIndex:Number(r[4])-1,lot:u.lot,unitId:text(r[2]),stripId:text(r[5]),x:r[6],y:r[7],waferId:text(r[8]),waferX:r[9],waferY:r[10]};}}
