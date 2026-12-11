@@ -30,7 +30,7 @@ function read(w,X,file){
  // Historical unit tables: keep pins and all existing analysis columns; never infer FA conclusions.
  for(let r=0;r<rows.length;r++){
   const a=rows[r],k=a.map(key),uc=k.indexOf('UNIT'),pc=k.indexOf('FAILPIN'),mc=k.indexOf('FAILMODE');if(pc<0)continue;
-  if(uc>=0){for(let j=r+1;j<rows.length;j++){const b=rows[j],label=text(b[uc]);if(!/^UNIT\s*#?\s*\d+$/i.test(label)){if(label)break;continue;}const results={};a.forEach((h,c)=>{if(c!==uc&&c!==pc&&c!==mc&&text(h)&&text(b[c]))results[TESTS.find(t=>key(t)===key(h))||text(h)]=text(b[c]);});record.units.push({id:'source-'+(j+1),sourceUnit:label,lot:record.lots.length===1?record.lots[0]:'',failPin:text(b[pc]),failMode:mc>=0?text(b[mc]):'',results});}}
+  if(uc>=0){for(let j=r+1;j<rows.length;j++){const b=rows[j],label=text(b[uc]);if(!/^UNIT\s*#?\s*\d+$/i.test(label)){if(label)break;continue;}const results={};a.forEach((h,c)=>{if(c>uc&&c!==pc&&c!==mc&&text(h)&&text(b[c]))results[TESTS.find(t=>key(t)===key(h))||text(h)]=text(b[c]);});record.units.push({id:'source-'+(j+1),sourceUnit:label,lot:record.lots.length===1?record.lots[0]:'',failPin:text(b[pc]),failMode:mc>=0?text(b[mc]):'',results});}}
   else {const lc=k.findIndex(x=>['LOT','LOTID','LOTNO'].includes(x)),qc=k.findIndex(x=>['수량','QTY','QUANTITY'].includes(x));if(lc<0)continue;
    for(let j=r+1;j<rows.length;j++){const b=rows[j],id=explicitLots(b[lc])[0];if(!id){if(b.some((x,c)=>c<pc&&text(x)))break;continue;}const qty=Math.max(1,Number(b[qc])||1);for(let q=0;q<qty;q++)record.units.push({id:'source-'+(j+1)+'-'+q,sourceUnit:'UNIT#'+(q+1),lot:id,failPin:text(rows[j+q]?.[pc]).replace(/^\d+\.\s*/,''),results:{}});}
   }
@@ -54,9 +54,28 @@ function read(w,X,file){
  if(!record.devices.length||!record.lots.length)throw Error(file+': Device / Lot을 찾지 못했습니다. 기본양식은 이력으로 등록하지 않습니다.');
  return record;
 }
+function requestColumns(sourceCells){
+ const cells=Object.entries(sourceCells||{});
+ const unitHeader=cells.find(([address,value])=>{
+  const match=address.match(/^([A-Z]+)(\d+)$/);
+  return match&&key(value)==='UNIT'&&cells.some(([a,v])=>a.endsWith(match[2])&&a.match(/\d+$/)?.[0]===match[2]&&key(v)==='FAILPIN');
+ });
+ if(!unitHeader)return new Set();
+ const [,col,row]=unitHeader[0].match(/^([A-Z]+)(\d+)$/);
+ return new Set(cells.flatMap(([address,value])=>{
+  const m=address.match(/^([A-Z]+)(\d+)$/);
+  return m&&m[2]===row&&(m[1].length<col.length||m[1].length===col.length&&m[1]<col)?[key(value)]:[];
+ }));
+}
+function stripAxis(value){
+ const end=norm(value);
+ if(/^\d+$/.test(end)&&Number(end)>=1&&Number(end)<=100)return Array.from({length:Number(end)},(_,i)=>String(i+1));
+ if(/^[A-Z]$/.test(end))return Array.from({length:end.charCodeAt(0)-64},(_,i)=>String.fromCharCode(65+i));
+ throw Error('X / Y는 1~100 또는 A~Z의 마지막 값을 입력하세요.');
+}
 function orderedUnits(units){return units.map((u,i)=>({...u,number:Number((String(u.sourceUnit||'').match(/\d+/)||[])[0])||u.number||i+1}));}
 function mappings(rows,history,requestedLots,query=''){const wanted=requestedLots.map(norm),q=norm(query),seen=new Set();return rows.map((r,i)=>({historyId:history.id,historyTitle:history.title||history.id,sourceIndex:Number.isFinite(Number(r.__idx))?Number(r.__idx):i,lot:norm(r['LOT ID']),unitId:text(r['UNIT ID']),sourceNumber:Number(r['#'])||null,stripId:text(r['STRIP ID']),x:r.X??'',y:r.Y??'',waferId:text(r['WAFER ID']),waferX:r['WAFER COL']??'',waferY:r['WAFER ROW']??'',fail:Number(r.Fail)||0})).filter(r=>{const k=JSON.stringify([r.historyId,r.sourceIndex,r.unitId]);if(!r.unitId||seen.has(k))return false;seen.add(k);return wanted.includes(r.lot)&&(!q||norm(r.unitId).includes(q));}).sort((a,b)=>a.sourceIndex-b.sourceIndex);}
 const bins=record=>[...new Set(record.summaries.flatMap(s=>Object.keys(s.bins||{})))].sort((a,b)=>(Number(a.slice(1))||Infinity)-(Number(b.slice(1))||Infinity));
 const matches=(r,q)=>!q||norm([r.customer,r.devices.join(' '),r.lots.join(' '),r.sourceFile,r.mode,r.status,r.fields?.background].join(' ')).includes(norm(q));
-const api={text,norm,key,lots,binKey,read,orderedUnits,mappings,bins,matches,TESTS,summaryValues,clone};root.FACore=api;if(typeof module!=='undefined')module.exports=api;
+const api={text,norm,key,lots,binKey,read,requestColumns,stripAxis,orderedUnits,mappings,bins,matches,TESTS,summaryValues,clone};root.FACore=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
