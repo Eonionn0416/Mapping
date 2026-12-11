@@ -27,6 +27,17 @@ export function processTrend(points){
   return {...d,yield:d.input?100*d.output/d.input:null,min:d.mlt.length?Math.min(...d.mlt):null,max:d.mlt.length?Math.max(...d.mlt):null,avg,std:avg===null?null:Math.sqrt(mean(d.mlt.map(v=>(v-avg)**2))),windowAvg:Array.from(d.windows,values=>values?.length?mean(values):null)};
  });
 }
+function spacedProcessDates(times,min,max,width){
+ const values=[...new Set(times.filter(Number.isFinite))].sort((a,b)=>a-b);
+ if(values.length<2)return values;
+ const spacing=(max-min)*84/Math.max(1,width-110);
+ const last=values.at(-1),chosen=[values[0]];
+ for(const value of values.slice(1,-1)){
+  if(value-chosen.at(-1)>=spacing&&last-value>=spacing)chosen.push(value);
+ }
+ if(last-chosen.at(-1)>=spacing)chosen.push(last);
+ return chosen;
+}
 export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickChart}){
  if(tab==='lotcommon'&&!query){make('p',host,'Lot / WO#를 입력한 뒤 조회하세요.');return;}
  const all=latestLots(reports).filter(l=>(!query||(tab==='lotcommon'?lotAliases(l.wo).includes(query):l.wo.toUpperCase().includes(query)))&&(['ctq','lotcommon'].includes(tab)||((!from||l.dbIn.slice(0,10)>=from)&&(!to||l.dbIn.slice(0,10)<=to))));
@@ -42,7 +53,7 @@ export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickC
  }
  function table(parent,headers,rows){const wrap=make('div',parent);wrap.className='scroll';const t=make('table',wrap),head=t.createTHead().insertRow(),body=t.createTBody();headers.forEach(h=>make('th',head,h));rows.forEach(row=>{const tr=body.insertRow();row.forEach(v=>make('td',tr,fmt(v)));});return t;}
  function plot(box,title,labels,sets,unit,details,headers,rows,{combined=false,yieldOnly=false,category=false,secondaryUnit='시간 (h)',processAxis=false}={}){
-  make('h3',box,title);const pair=make('div',box);pair.className='nbm-pair';const left=make('div',pair);left.className='plot';const canvas=make('canvas',left),right=make('div',pair);
+  make('h3',box,title);const pair=make('div',box);pair.className=processAxis?'nbm-pair nbm-process-pair':'nbm-pair';const left=make('div',pair);left.className='plot';const canvas=make('canvas',left),right=make('div',pair);
   const t=table(right,headers,rows);
   const dates=labels.map(label=>category?String(label):String(label).slice(0,10)),times=dates.map(day=>Date.parse(day+'T00:00:00Z'));
   const yields=sets.filter(s=>s.yAxisID==='yield'||yieldOnly).flatMap(s=>s.data).filter(Number.isFinite);
@@ -55,7 +66,13 @@ export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickC
   }
   const minimum=Math.min(...times),maximum=Math.max(...times);
   scales.x={type:'linear',min:minimum===maximum?minimum-43200000:minimum,max:minimum===maximum?maximum+43200000:maximum,afterBuildTicks:scale=>{scale.ticks=[...new Set(times)].sort((a,b)=>a-b).map(value=>({value}));},ticks:{maxRotation:35,maxTicksLimit:6,callback:v=>new Date(v).toISOString().slice(0,10)},title:{display:true,text:processAxis?'Load In / Load Out date':tab==='ctq'?'공정 Out date':'D/B In date'}};
-  if(processAxis){scales.x.min=minimum-43200000;scales.x.max=maximum+43200000;}
+  if(processAxis){
+   Object.assign(scales.x,{
+    min:minimum-43200000,max:maximum+43200000,
+    afterBuildTicks:scale=>{scale.ticks=spacedProcessDates(times,scale.min,scale.max,scale.width).map(value=>({value}));},
+    ticks:{autoSkip:false,minRotation:0,maxRotation:0,callback:scales.x.ticks.callback}
+   });
+  }
   if(category)scales.x={type:'category',ticks:{maxRotation:45},title:{display:true,text:'공정 / 불량 항목'}};
   const references={id:'nbmReferenceLines',afterDatasetsDraw(chart){const {ctx,chartArea:a}=chart;ctx.save();sets.forEach((set,j)=>{if(!set.reference||!chart.isDatasetVisible(j))return;const value=set.data.find(Number.isFinite),scale=chart.scales[set.yAxisID||'y'];if(!scale||value==null)return;const y=scale.getPixelForValue(value);ctx.strokeStyle=set.borderColor;ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo(a.left,y);ctx.lineTo(a.right,y);ctx.stroke();});ctx.restore();}};
   const yieldLabels={id:'nbmYieldLabels',afterDatasetsDraw(chart){
