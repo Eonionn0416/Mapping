@@ -15,9 +15,7 @@ function badge(items,now=new Date()){
   const weekday=String(item.dueDate||'').trim().toLowerCase().replace(/\.$/,'');
   const target=dayNames.findIndex(name=>weekday===name||weekday===name.slice(0,3));
   if(target>=0){
-   const until=(target-new Date(current).getUTCDay()+7)%7;
-   if(until>2)return 'overdue';
-   soon=true;
+   if(target===new Date(current).getUTCDay())return 'overdue';
    continue;
   }
   const [,stamp]=key(item.dueDate,now);
