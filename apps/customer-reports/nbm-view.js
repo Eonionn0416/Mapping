@@ -1,13 +1,25 @@
+import {beta,describe} from '../../shared/equipment-core.js?v=120';
 import {latestLots,dailyYield,specBounds,lotAliases} from './nbm-core.js?v=20261203-lot-commonality';
 const colors=['#1878b7','#8a35b5','#de6c24','#168775','#cf386a'];
 const fmt=v=>v==null?'—':typeof v==='number'?v.toLocaleString(undefined,{maximumFractionDigits:4}):v;
 const make=(tag,parent,value)=>{const e=document.createElement(tag);if(value!=null)e.textContent=value;parent.append(e);return e;};
+export function mltComparisons(points){
+ const measured=points.filter(p=>Number.isFinite(p.mlt));
+ const tests=new Set(measured.map(p=>p.wo)).size;
+ return new Map(measured.map(point=>{
+  const peers=describe(measured.filter(p=>p.wo!==point.wo).map(p=>p.mlt));
+  if(peers.n<2||!peers.sd)return [point,null];
+  const df=peers.n-1,t=(point.mlt-peers.mean)/(peers.sd*Math.sqrt(1+1/peers.n));
+  const p=Math.min(1,tests*beta(df/(df+t*t),df/2,0.5));
+  return [point,Number.isFinite(p)?{p,longer:point.mlt>peers.mean}:null];
+ }));
+}
 export function processTrend(points){
  const days=new Map();
  const mark=(stamp,index)=>{
   const date=String(stamp||'').slice(0,10);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return null;
-  if(!days.has(date))days.set(date,{date,inQty:null,outQty:null,input:0,output:0,mlt:[],windows:[],indices:new Set()});
+  if(!days.has(date))days.set(date,{date,inQty:null,outQty:null,input:0,output:0,mlt:[],significantMlt:[],windows:[],indices:new Set()});
   const day=days.get(date);
   day.indices.add(index);
   return day;
@@ -19,23 +31,27 @@ export function processTrend(points){
   if(Number.isFinite(p.output))end.outQty=(end.outQty||0)+p.output;
   if(p.input>0&&Number.isFinite(p.output)){end.input+=p.input;end.output+=p.output;}
   if(Number.isFinite(p.mlt))end.mlt.push(p.mlt);
+  if(p.mltComparison?.p<.05)end.significantMlt.push(p.mlt);
   p.windows.forEach((v,j)=>{if(Number.isFinite(v))(end.windows[j]??=[]).push(v);});
  });
  const mean=values=>values.reduce((sum,v)=>sum+v,0)/values.length;
  return [...days.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(d=>{
   const avg=d.mlt.length?mean(d.mlt):null;
-  return {...d,yield:d.input?100*d.output/d.input:null,min:d.mlt.length?Math.min(...d.mlt):null,max:d.mlt.length?Math.max(...d.mlt):null,avg,std:avg===null?null:Math.sqrt(mean(d.mlt.map(v=>(v-avg)**2))),windowAvg:Array.from(d.windows,values=>values?.length?mean(values):null)};
+  return {...d,significantAvg:d.significantMlt.length?mean(d.significantMlt):null,yield:d.input?100*d.output/d.input:null,min:d.mlt.length?Math.min(...d.mlt):null,max:d.mlt.length?Math.max(...d.mlt):null,avg,std:avg===null?null:Math.sqrt(mean(d.mlt.map(v=>(v-avg)**2))),windowAvg:Array.from(d.windows,values=>values?.length?mean(values):null)};
  });
 }
 export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickChart}){
  if(tab==='lotcommon'&&!query){make('p',host,'Lot / WO#를 입력한 뒤 조회하세요.');return;}
- const matched=latestLots(reports).filter(l=>!query||(tab==='lotcommon'?lotAliases(l.wo).includes(query):l.wo.toUpperCase().includes(query)));
+ const lots=latestLots(reports);
+ const matched=lots.filter(l=>!query||(tab==='lotcommon'?lotAliases(l.wo).includes(query):l.wo.toUpperCase().includes(query)));
  const withinPeriod=stamp=>{
   const date=String(stamp||'').slice(0,10);
   return date&&(!from||date>=from)&&(!to||date<=to);
  };
  const all=['ctq','lotcommon'].includes(tab)?matched:matched.filter(l=>withinPeriod(l.dbIn));
- const completed=tab==='trend'?matched.flatMap(lot=>lot.processes.filter(p=>withinPeriod(p.end)).map(p=>({...p,wo:lot.wo,dbIn:lot.dbIn}))):[];
+ const cohort=tab==='trend'?lots.flatMap(lot=>lot.processes.filter(p=>withinPeriod(p.end)).map(p=>({...p,wo:lot.wo,dbIn:lot.dbIn}))):[];
+ const matchesQuery=new Set(matched.map(l=>l.wo));
+ const completed=cohort.filter(p=>matchesQuery.has(p.wo));
  if(!all.length&&!completed.length){make('p',host,'조회 조건에 해당하는 NBM 보고서가 없습니다.');return;}
 
  const panel=title=>{const box=make('section',host);box.className='panel';make('h2',box,title);return box;};
@@ -48,9 +64,10 @@ export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickC
   };
  }
  function table(parent,headers,rows){const wrap=make('div',parent);wrap.className='scroll';const t=make('table',wrap),head=t.createTHead().insertRow(),body=t.createTBody();headers.forEach(h=>make('th',head,h));rows.forEach(row=>{const tr=body.insertRow();row.forEach(v=>make('td',tr,fmt(v)));});return t;}
- function plot(box,title,labels,sets,unit,details,headers,rows,{combined=false,yieldOnly=false,category=false,secondaryUnit='시간 (h)',processAxis=false}={}){
+ function plot(box,title,labels,sets,unit,details,headers,rows,{combined=false,yieldOnly=false,category=false,secondaryUnit='시간 (h)',processAxis=false,markedRows=[]}={}){
   make('h3',box,title);const pair=make('div',box);pair.className=processAxis?'nbm-pair nbm-process-pair':'nbm-pair';const left=make('div',pair);left.className='plot';const canvas=make('canvas',left),right=make('div',pair);
   const t=table(right,headers,rows);
+  markedRows.forEach((marked,i)=>{if(marked)t.tBodies[0].rows[i].classList.add('nbm-mlt-significant');});
   const categorical=category||processAxis;
   const dates=labels.map(label=>categorical?String(label):String(label).slice(0,10)),times=dates.map(day=>Date.parse(day+'T00:00:00Z'));
   const yields=sets.filter(s=>s.yAxisID==='yield'||yieldOnly).flatMap(s=>s.data).filter(Number.isFinite);
@@ -80,7 +97,7 @@ export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickC
     });
    });ctx.restore();
   }};
-  const chart=new Chart(canvas,{type:'line',data:{labels:categorical?labels:undefined,datasets:sets.map((set,i)=>({...set,type:set.type||'line',data:categorical?set.data:set.data.map((value,index)=>({x:times[index],y:value})),borderColor:set.borderColor||colors[i%colors.length],backgroundColor:set.borderColor||colors[i%colors.length],borderWidth:2,pointRadius:set.pointRadius??4,spanGaps:set.spanGaps??false,tension:0}))},plugins:processAxis||yieldOnly?[references,yieldLabels]:[references],options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'nearest',intersect:false},plugins:{legend:{position:'bottom'},tooltip:{callbacks:{title:items=>items.length?dates[items[0].dataIndex]:''}}},scales}});charts.push(chart);
+  const chart=new Chart(canvas,{type:'line',data:{labels:categorical?labels:undefined,datasets:sets.map((set,i)=>({...set,type:set.type||'line',data:categorical?set.data:set.data.map((value,index)=>({x:times[index],y:value})),borderColor:set.borderColor||colors[i%colors.length],backgroundColor:set.borderColor||colors[i%colors.length],borderWidth:2,pointRadius:set.pointRadius??4,spanGaps:set.spanGaps??false,tension:0}))},plugins:processAxis||yieldOnly?[references,yieldLabels]:[references],options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'nearest',intersect:false},plugins:{legend:{position:'bottom'},tooltip:{callbacks:{title:items=>items.length?dates[items[0].dataIndex]:'',afterLabel:ctx=>sets[ctx.datasetIndex].significantCounts?.[ctx.dataIndex]?sets[ctx.datasetIndex].significantCounts[ctx.dataIndex]+' Lot · MLT 평균':''}}},scales}});charts.push(chart);
   const selectable=(i,j)=>!sets[j].reference&&Number.isFinite(sets[j].data[i]);
   const control=pickChart(chart,keys=>{
    const selectedDates=new Set(keys.map(([i])=>dates[i]));
@@ -143,14 +160,18 @@ export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickC
  const totals=panel('WO별 TTL Yield · Assy / Test');
  table(totals,['WO#','D/B In','Total Assy Yield %','Test In','Test Out','Test Yield %','최종 공정','TTL Yield %'],all.map(l=>{const test=l.processes.find(p=>p.process==='F/T'),last=[...l.processes].reverse().find(p=>p.output!==null);return [l.wo,l.dbIn,l.totalYield,test?.input,test?.output,test?.yield,last?.process,l.input>0&&last?.output!=null?100*last.output/l.input:null];}));
  const processes=new Map();
- for(const point of completed){
+ for(const point of cohort){
   if(!processes.has(point.process))processes.set(point.process,[]);
   processes.get(point.process).push(point);
  }
 
  for(const [name,records] of processes){
-  const points=records.filter(p=>p.end).sort((a,b)=>a.dbIn.localeCompare(b.dbIn)||a.wo.localeCompare(b.wo));if(!points.length)continue;
+  const comparisons=mltComparisons(records);
+  const points=records.filter(p=>matchesQuery.has(p.wo)).map(p=>({...p,mltComparison:comparisons.get(p)}))
+   .sort((a,b)=>a.end.localeCompare(b.end)||a.wo.localeCompare(b.wo));
+  if(!points.length)continue;
   const box=panel(name+' · '+points[0].label);
+  make('p',box,'MLT 유의 · 조회 기간 내 동일 공정의 다른 완료 Lot과 양방향 비교 · 보정 p < 0.05');
   const trend=processTrend(points),indices=points.map((_,i)=>trend.flatMap((day,j)=>day.indices.has(i)?[j]:[]));
   const count=Math.max(0,...trend.map(d=>d.windowAvg.length));
   const sets=[
@@ -160,7 +181,11 @@ export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickC
    ...[['min','Min','#168775'],['max','Max','#cf386a'],['avg','AVG','#8a35b5'],['std','STD','#de6c24']].map(([key,label,borderColor])=>({label:'MLT '+label+' h',yAxisID:'time',borderColor,spanGaps:true,data:trend.map(d=>d[key])})),
    ...Array.from({length:count},(_,i)=>({label:'Window Time '+(i+1)+' AVG h',yAxisID:'time',spanGaps:true,data:trend.map(d=>d.windowAvg[i]??null)}))
   ];
-  plot(box,'In / Out · Yield · MLT / Window Time',trend.map(d=>d.date),sets,'시간 (h)',i=>indices[i],['WO#','D/B In','Load In','Load Out','In Qty','Out Qty','Yield %','Defect Qty','MLT h','Window Time h'],points.map(p=>[p.wo,p.dbIn,p.start,p.end,p.input,p.output,p.yield,p.input!==null&&p.output!==null?Math.max(0,p.input-p.output):null,p.mlt,p.windowRaw]),{combined:true,processAxis:true});
+  if(trend.some(d=>d.significantAvg!==null)){
+   sets.push({label:'MLT 유의',yAxisID:'time',borderColor:'#ee7d12',pointStyle:'rectRot',pointRadius:7,pointHoverRadius:9,spanGaps:true,data:trend.map(d=>d.significantAvg),significantCounts:trend.map(d=>d.significantMlt.length)});
+  }
+  plot(box,'In / Out · Yield · MLT / Window Time',trend.map(d=>d.date),sets,'시간 (h)',i=>indices[i],['WO#','D/B In','Load In','Load Out','In Qty','Out Qty','Yield %','Defect Qty','MLT h','MLT 보정 p','Window Time h'],points.map(p=>[p.wo,p.dbIn,p.start,p.end,p.input,p.output,p.yield,p.input!==null&&p.output!==null?Math.max(0,p.input-p.output):null,p.mlt,p.mltComparison?
+   (p.mltComparison.p<.0001?'<0.0001':p.mltComparison.p.toFixed(4))+(p.mltComparison.p<.05?(p.mltComparison.longer?' · 오래 걸림':' · 미리 나옴'):''):null,p.windowRaw]),{combined:true,processAxis:true,markedRows:points.map(p=>p.mltComparison?.p<.05)});
 
  }
  const specs=panel('Window Time Spec');table(specs,['Process','From','To','Spec'],reports.filter(r=>r.kind==='nbm').sort((a,b)=>b.date.localeCompare(a.date))[0]?.windowSpecs||[]);
