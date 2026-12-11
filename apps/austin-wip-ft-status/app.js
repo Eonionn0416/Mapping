@@ -193,8 +193,11 @@ function renderFtMerge(){
  shown=[...groups.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.order.localeCompare(b.order)).map(r=>[r.date,r.order,r.qty]);
  const dates=[...daily.keys()].sort();
  metric([['날짜별 작업지시',shown.length],['Merge Qty',shown.reduce((sum,row)=>sum+row[2],0)]]);
- $('note').textContent='Merge 일자는 时间 열 기준입니다. Lot Count는 날짜별 원본 Lot의 중복을 제외합니다.';
- $('content').innerHTML='<div class="split"><section class="panel"><h2>일별 Merge Lot Count</h2>'+chart(dates,[{name:'Lot Count',values:dates.map(d=>daily.get(d).size)}])+'</section><section class="panel"><h2>날짜 · 工单号별 Merge Qty</h2>'+table(columns,shown)+'</section></div>';
+ $('note').textContent='Merge 일자는 时间 열 기준입니다. Lot Count는 날짜별 원본 Lot의 중복을 제외합니다. Ctrl+클릭 / 드래그로 다중 선택 · Esc로 해제';
+ $('content').innerHTML='<div class="split"><section class="panel"><h2>일별 Merge Lot Count</h2>'+chart(dates,[{name:'Lot Count',values:dates.map(d=>daily.get(d).size)}],{fan:true})+'</section><section class="panel"><h2>날짜 · 工单号별 Merge Qty</h2><div id="ftMergeRows"></div></section></div>';
+ const rows=shown;
+ const matchesMark=(mark,row)=>dates[Number(mark.dataset.fanIndex)]===row[0];
+ AustinSelection.connect($('content'),$('ftMergeRows'),columns,selected=>selected.size?rows.filter(row=>[...selected].some(mark=>matchesMark(mark,row))):rows,records=>records,matchesMark);
 }
 function renderFtOut(){
  const unique=new Map();
@@ -220,12 +223,11 @@ function renderFtOut(){
   for(const row of detail){const key=row.date+'|'+row.bin;totals.set(key,(totals.get(key)||0)+row.good);}
   return {po,detail,dates,bins,series:bins.map(bin=>({name:'BIN '+bin,values:dates.map(date=>totals.get(date+'|'+bin)||0)}))};
  });
- $('content').innerHTML=panels.map(({po,dates,series})=>'<div class="split ft-out-panel"><section class="panel"><h2>PO '+esc(po)+'</h2>'+chart(dates,series,{stack:true,fan:true,unit:'Good Chip Qty'})+'</section><section class="panel"><h2>FT Out 상세</h2><button type="button" class="ft-out-reset">선택 해제</button><div class="ft-out-rows"></div></section></div>').join('')||'<p>조회 기간에 FT Out 데이터가 없습니다.</p>';
+ $('content').innerHTML=panels.map(({po,dates,series})=>'<div class="split ft-out-panel"><section class="panel"><h2>PO '+esc(po)+'</h2>'+chart(dates,series,{stack:true,fan:true,unit:'Good Chip Qty'})+'</section><section class="panel"><h2>FT Out 상세</h2><div class="ft-out-rows"></div></section></div>').join('')||'<p>조회 기간에 FT Out 데이터가 없습니다.</p>';
  $('content').querySelectorAll('.ft-out-panel').forEach((panel,i)=>{
   const {dates,bins,detail}=panels[i];
   const matchesMark=(mark,row)=>dates[Number(mark.dataset.fanIndex)]===row.date&&bins[Number(mark.dataset.fanSeries)]===row.bin;
-  const selection=AustinSelection.connect(panel,panel.querySelector('.ft-out-rows'),columns,selected=>selected.size?detail.filter(row=>[...selected].some(mark=>matchesMark(mark,row))):detail,format,matchesMark);
-  panel.querySelector('.ft-out-reset').onclick=selection.clear;
+  AustinSelection.connect(panel,panel.querySelector('.ft-out-rows'),columns,selected=>selected.size?detail.filter(row=>[...selected].some(mark=>matchesMark(mark,row))):detail,format,matchesMark);
  });
 }
 function render(){AustinSelection.reset();exportYield=null;fixedPeriod();if(!$('from').value||!$('to').value)return;if($('from').value>$('to').value){$('status').textContent='From은 To보다 늦을 수 없습니다.';return;}const prior=$('device').value,devices=[...new Set(snapshots.filter(s=>(type==='lotOverview'||s.type===type)).flatMap(s=>s.rows.map(r=>r.device)))].sort();$('device').innerHTML='<option value="">All devices</option>'+devices.map(d=>`<option value="${esc(d)}">${esc(d)}</option>`).join('');$('device').value=devices.includes(prior)?prior:'';
