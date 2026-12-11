@@ -12,6 +12,11 @@ const explicitLots=value=>[...new Set(text(value).split(/[,;\r\n]+/).map(norm).f
 const binKey=v=>{const m=norm(v).match(/^(?:HBIN|BIN|B)(\d+)$/);return m?'B'+Number(m[1]):norm(v)==='JAM'?'JAM':'';};
 function excelDate(v,X){if(typeof v==='number'){const d=X.SSF.parse_date_code(v);return d?`${d.y}-${String(d.m).padStart(2,'0')}-${String(d.d).padStart(2,'0')}`:'';}return text(v).slice(0,10);}
 function summaryValues(s){const number=v=>v!==''&&v!=null&&Number.isFinite(Number(v));if(!number(s.input)||!number(s.fail))return s;const good=Number(s.input)-Number(s.fail);return {...s,good,yield:Number(s.input)>0?good/Number(s.input):''};}
+function requestFilename(record,extension='xlsx'){
+ const date=/^20(\d{2})-(\d{2})-(\d{2})$/.exec(record.date||'');
+ const qty=text(record.sampleQtyText).match(/\d+/)?.[0]||record.units.length;
+ return `FA Req_${date?date.slice(1).join(''):'YYMMDD'}_${record.devices[0]||'Device'}_lot.${record.lots[0]||'Lot'}(${record.mode||'FA'})_${qty}ea.${extension}`.replace(/[\\/:*?"<>|]/g,'_');
+}
 function read(w,X,file){
  const name=w.SheetNames.find(n=>!/예시|example/i.test(n)&&/FA|분석/i.test(n))||w.SheetNames[0],s=w.Sheets[name],rows=X.utils.sheet_to_json(s,{header:1,defval:'',blankrows:true}),v=a=>s[a]?.v??'',warnings=[];
  const fields={department:text(v('I3')),requester:text(v('I4')),sampleDate:excelDate(v('I6'),X),background:text(v('E10')),relCondition:text(v('E11')),failureOrigin:text(v('E14')),failMode:text(v('E15')),pinInformation:text(v('E16')),pcbVendor:text(v('E17')),shipping:text(v('E18')),failRate:text(v('E19')),processIssue:text(v('E26')),remark:text(v('E27'))};
@@ -50,8 +55,13 @@ function read(w,X,file){
  if(record.lots.length===1)record.units.forEach(u=>{if(!u.lot)u.lot=record.lots[0];});
  const qty=Number((record.sampleQtyText.match(/\d+/)||[])[0]);if(qty&&record.units.length!==qty)warnings.push(`의뢰 수량 ${qty}개 / 대상 Unit 표 ${record.units.length}개: 원본 확인 필요`);
  const filenameQty=file.match(/(\d+)\s*ea/i);if(filenameQty&&qty&&Number(filenameQty[1])!==qty)warnings.push(`파일명 ${filenameQty[1]}ea / 문서 내부 ${qty}ea: 대상 Unit 확인 필요. 원본 표를 보존했습니다.`);
- const filenameDate=file.match(/(20\d{2})[_-](\d{2})[_-](\d{2})/);if(filenameDate&&record.date&&filenameDate.slice(1).join('-')!==record.date)warnings.push('파일명 날짜와 문서 내부 요청 일자가 다릅니다. 문서 내부 날짜를 저장했습니다.');
+ const filenameDate=file.match(/(?:^|_)(20\d{2})[_-](\d{2})[_-](\d{2})(?=_)/);
+ const shortDate=file.match(/^FA Req_(\d{2})(\d{2})(\d{2})(?=_)/i);
+ const namedDate=filenameDate?filenameDate.slice(1).join('-'):shortDate?'20'+shortDate.slice(1).join('-'):'';
+ if(namedDate&&record.date&&namedDate!==record.date)warnings.push('파일명 날짜와 문서 내부 요청 일자가 다릅니다. 문서 내부 날짜를 저장했습니다.');
  if(!record.devices.length||!record.lots.length)throw Error(file+': Device / Lot을 찾지 못했습니다. 기본양식은 이력으로 등록하지 않습니다.');
+ record.originalFile=file;
+ record.sourceFile=requestFilename(record,file.toLowerCase().endsWith('.xls')?'xls':'xlsx');
  return record;
 }
 function requestColumns(sourceCells){
@@ -77,5 +87,5 @@ function orderedUnits(units){return units.map((u,i)=>({...u,number:Number((Strin
 function mappings(rows,history,requestedLots,query=''){const wanted=requestedLots.map(norm),q=norm(query),seen=new Set();return rows.map((r,i)=>({historyId:history.id,historyTitle:history.title||history.id,sourceIndex:Number.isFinite(Number(r.__idx))?Number(r.__idx):i,lot:norm(r['LOT ID']),unitId:text(r['UNIT ID']),sourceNumber:Number(r['#'])||null,stripId:text(r['STRIP ID']),x:r.X??'',y:r.Y??'',waferId:text(r['WAFER ID']),waferX:r['WAFER COL']??'',waferY:r['WAFER ROW']??'',fail:Number(r.Fail)||0})).filter(r=>{const k=JSON.stringify([r.historyId,r.sourceIndex,r.unitId]);if(!r.unitId||seen.has(k))return false;seen.add(k);return wanted.includes(r.lot)&&(!q||norm(r.unitId).includes(q));}).sort((a,b)=>a.sourceIndex-b.sourceIndex);}
 const bins=record=>[...new Set(record.summaries.flatMap(s=>Object.keys(s.bins||{})))].sort((a,b)=>(Number(a.slice(1))||Infinity)-(Number(b.slice(1))||Infinity));
 const matches=(r,q)=>!q||norm([r.customer,r.devices.join(' '),r.lots.join(' '),r.sourceFile,r.mode,r.status,r.fields?.background].join(' ')).includes(norm(q));
-const api={text,norm,key,lots,binKey,read,requestColumns,stripAxis,orderedUnits,mappings,bins,matches,TESTS,summaryValues,clone};root.FACore=api;if(typeof module!=='undefined')module.exports=api;
+const api={text,norm,key,lots,binKey,read,requestFilename,requestColumns,stripAxis,orderedUnits,mappings,bins,matches,TESTS,summaryValues,clone};root.FACore=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
