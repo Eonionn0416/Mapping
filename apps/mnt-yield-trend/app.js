@@ -47,7 +47,7 @@ function render(){
    const stageFor=j=>panel.stages[j]?.[0]||(j<panel.stages.length+quantity.length?'assy':null);
    const chart=new Chart(box.querySelectorAll('canvas')[p],{
     type:'line',
-    data:{labels:ww.map(w=>w.start+' ~ '+w.end),datasets:panel.stages.map(([k,label],i)=>({label,showYieldValue:['evi','assy'].includes(k),data:ww.map((w,index)=>({x:index+(p===0?(i-1)*0.22:0),y:w.rates[k]})),borderColor:panel.colors[i],backgroundColor:panel.colors[i],tension:0,spanGaps:true,pointRadius:4,pointHoverRadius:6,borderWidth:2,fill:false})).concat(quantity,yieldReferences(ww.length))},
+    data:{labels:ww.map(w=>w.start+' ~ '+w.end),datasets:panel.stages.map(([k,label],i)=>({label,yAxisID:'y',showYieldValue:['evi','assy'].includes(k),data:ww.map((w,index)=>({x:index+(p===0?(i-1)*0.22:0),y:w.rates[k]})),borderColor:panel.colors[i],backgroundColor:panel.colors[i],tension:0,spanGaps:true,pointRadius:4,pointHoverRadius:6,borderWidth:2,fill:false})).concat(quantity,yieldReferences(ww.length).map(set=>({...set,yAxisID:'y'})))},
     plugins:[referenceLines,yieldNumbers(fmt)],
     options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom'},tooltip:{callbacks:{afterLabel:ctx=>{
      if(ctx.dataset.referenceValue!==undefined)return '';
