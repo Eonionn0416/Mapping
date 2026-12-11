@@ -29,8 +29,15 @@ export function processTrend(points){
 }
 export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickChart}){
  if(tab==='lotcommon'&&!query){make('p',host,'Lot / WO#를 입력한 뒤 조회하세요.');return;}
- const all=latestLots(reports).filter(l=>(!query||(tab==='lotcommon'?lotAliases(l.wo).includes(query):l.wo.toUpperCase().includes(query)))&&(['ctq','lotcommon'].includes(tab)||((!from||l.dbIn.slice(0,10)>=from)&&(!to||l.dbIn.slice(0,10)<=to))));
- if(!all.length){make('p',host,'조회 조건에 해당하는 NBM 보고서가 없습니다.');return;}
+ const matched=latestLots(reports).filter(l=>!query||(tab==='lotcommon'?lotAliases(l.wo).includes(query):l.wo.toUpperCase().includes(query)));
+ const withinPeriod=stamp=>{
+  const date=String(stamp||'').slice(0,10);
+  return date&&(!from||date>=from)&&(!to||date<=to);
+ };
+ const all=['ctq','lotcommon'].includes(tab)?matched:matched.filter(l=>withinPeriod(l.dbIn));
+ const completed=tab==='trend'?matched.flatMap(lot=>lot.processes.filter(p=>withinPeriod(p.end)).map(p=>({...p,wo:lot.wo,dbIn:lot.dbIn}))):[];
+ if(!all.length&&!completed.length){make('p',host,'조회 조건에 해당하는 NBM 보고서가 없습니다.');return;}
+
  const panel=title=>{const box=make('section',host);box.className='panel';make('h2',box,title);return box;};
  const modeListeners=[];
  const archive=make('details',host);make('summary',archive,'NBM 원본 보고서 다운로드');
@@ -135,7 +142,12 @@ export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickC
  make('p',trend,'불량은 보고서에 제공된 Top Three 항목 기준입니다. 동일 불량명은 합산하며 DPPM은 D/B 투입 수량으로 가중 집계합니다.');
  const totals=panel('WO별 TTL Yield · Assy / Test');
  table(totals,['WO#','D/B In','Total Assy Yield %','Test In','Test Out','Test Yield %','최종 공정','TTL Yield %'],all.map(l=>{const test=l.processes.find(p=>p.process==='F/T'),last=[...l.processes].reverse().find(p=>p.output!==null);return [l.wo,l.dbIn,l.totalYield,test?.input,test?.output,test?.yield,last?.process,l.input>0&&last?.output!=null?100*last.output/l.input:null];}));
- const processes=new Map();for(const lot of all)for(const p of lot.processes){if(!processes.has(p.process))processes.set(p.process,[]);processes.get(p.process).push({...p,wo:lot.wo,dbIn:lot.dbIn});}
+ const processes=new Map();
+ for(const point of completed){
+  if(!processes.has(point.process))processes.set(point.process,[]);
+  processes.get(point.process).push(point);
+ }
+
  for(const [name,records] of processes){
   const points=records.filter(p=>p.end).sort((a,b)=>a.dbIn.localeCompare(b.dbIn)||a.wo.localeCompare(b.wo));if(!points.length)continue;
   const box=panel(name+' · '+points[0].label);
