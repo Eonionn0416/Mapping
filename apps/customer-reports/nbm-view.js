@@ -13,9 +13,9 @@ export function processTrend(points){
   return day;
  };
  points.forEach((p,i)=>{
-  const start=mark(p.start,i),end=mark(p.end,i);
-  if(start&&Number.isFinite(p.input))start.inQty=(start.inQty||0)+p.input;
+  const end=mark(p.end,i);
   if(!end)return;
+  if(Number.isFinite(p.input))end.inQty=(end.inQty||0)+p.input;
   if(Number.isFinite(p.output))end.outQty=(end.outQty||0)+p.output;
   if(p.input>0&&Number.isFinite(p.output)){end.input+=p.input;end.output+=p.output;}
   if(Number.isFinite(p.mlt))end.mlt.push(p.mlt);
@@ -26,17 +26,6 @@ export function processTrend(points){
   const avg=d.mlt.length?mean(d.mlt):null;
   return {...d,yield:d.input?100*d.output/d.input:null,min:d.mlt.length?Math.min(...d.mlt):null,max:d.mlt.length?Math.max(...d.mlt):null,avg,std:avg===null?null:Math.sqrt(mean(d.mlt.map(v=>(v-avg)**2))),windowAvg:Array.from(d.windows,values=>values?.length?mean(values):null)};
  });
-}
-function spacedProcessDates(times,min,max,width){
- const values=[...new Set(times.filter(Number.isFinite))].sort((a,b)=>a-b);
- if(values.length<2)return values;
- const spacing=(max-min)*84/Math.max(1,width-110);
- const last=values.at(-1),chosen=[values[0]];
- for(const value of values.slice(1,-1)){
-  if(value-chosen.at(-1)>=spacing&&last-value>=spacing)chosen.push(value);
- }
- if(last-chosen.at(-1)>=spacing)chosen.push(last);
- return chosen;
 }
 export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickChart}){
  if(tab==='lotcommon'&&!query){make('p',host,'Lot / WO#를 입력한 뒤 조회하세요.');return;}
@@ -55,7 +44,8 @@ export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickC
  function plot(box,title,labels,sets,unit,details,headers,rows,{combined=false,yieldOnly=false,category=false,secondaryUnit='시간 (h)',processAxis=false}={}){
   make('h3',box,title);const pair=make('div',box);pair.className=processAxis?'nbm-pair nbm-process-pair':'nbm-pair';const left=make('div',pair);left.className='plot';const canvas=make('canvas',left),right=make('div',pair);
   const t=table(right,headers,rows);
-  const dates=labels.map(label=>category?String(label):String(label).slice(0,10)),times=dates.map(day=>Date.parse(day+'T00:00:00Z'));
+  const categorical=category||processAxis;
+  const dates=labels.map(label=>categorical?String(label):String(label).slice(0,10)),times=dates.map(day=>Date.parse(day+'T00:00:00Z'));
   const yields=sets.filter(s=>s.yAxisID==='yield'||yieldOnly).flatMap(s=>s.data).filter(Number.isFinite);
   const yieldScale={position:'left',min:yields.length?Math.min(...yields)===100?99.99:Math.min(...yields):0,max:100,title:{display:true,text:'Yield %'},ticks:{callback:v=>fmt(v)+'%'}};
   const scales=combined?{yield:yieldScale,time:{position:'right',title:{display:true,text:secondaryUnit},grid:{drawOnChartArea:false}}}: {y:yieldOnly?yieldScale:{title:{display:true,text:unit}}};
@@ -65,15 +55,8 @@ export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickC
    scales.yield.grid={drawOnChartArea:false};
   }
   const minimum=Math.min(...times),maximum=Math.max(...times);
-  scales.x={type:'linear',min:minimum===maximum?minimum-43200000:minimum,max:minimum===maximum?maximum+43200000:maximum,afterBuildTicks:scale=>{scale.ticks=[...new Set(times)].sort((a,b)=>a-b).map(value=>({value}));},ticks:{maxRotation:35,maxTicksLimit:6,callback:v=>new Date(v).toISOString().slice(0,10)},title:{display:true,text:processAxis?'Load In / Load Out date':tab==='ctq'?'공정 Out date':'D/B In date'}};
-  if(processAxis){
-   Object.assign(scales.x,{
-    min:minimum-43200000,max:maximum+43200000,
-    afterBuildTicks:scale=>{scale.ticks=spacedProcessDates(times,scale.min,scale.max,scale.width).map(value=>({value}));},
-    ticks:{autoSkip:false,minRotation:0,maxRotation:0,callback:scales.x.ticks.callback}
-   });
-  }
-  if(category)scales.x={type:'category',ticks:{maxRotation:45},title:{display:true,text:'공정 / 불량 항목'}};
+  scales.x={type:'linear',min:minimum===maximum?minimum-43200000:minimum,max:minimum===maximum?maximum+43200000:maximum,afterBuildTicks:scale=>{scale.ticks=[...new Set(times)].sort((a,b)=>a-b).map(value=>({value}));},ticks:{maxRotation:35,maxTicksLimit:6,callback:v=>new Date(v).toISOString().slice(0,10)},title:{display:true,text:tab==='ctq'?'공정 Out date':'D/B In date'}};
+  if(categorical)scales.x={type:'category',offset:processAxis,ticks:{autoSkip:true,maxRotation:processAxis?0:45},title:{display:true,text:processAxis?'Load Out date':'공정 / 불량 항목'}};
   const references={id:'nbmReferenceLines',afterDatasetsDraw(chart){const {ctx,chartArea:a}=chart;ctx.save();sets.forEach((set,j)=>{if(!set.reference||!chart.isDatasetVisible(j))return;const value=set.data.find(Number.isFinite),scale=chart.scales[set.yAxisID||'y'];if(!scale||value==null)return;const y=scale.getPixelForValue(value);ctx.strokeStyle=set.borderColor;ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo(a.left,y);ctx.lineTo(a.right,y);ctx.stroke();});ctx.restore();}};
   const yieldLabels={id:'nbmYieldLabels',afterDatasetsDraw(chart){
    const {ctx,chartArea:a}=chart;
@@ -90,7 +73,7 @@ export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickC
     });
    });ctx.restore();
   }};
-  const chart=new Chart(canvas,{type:'line',data:{labels:category?labels:undefined,datasets:sets.map((set,i)=>({...set,type:set.type||'line',data:category?set.data:set.data.map((value,index)=>({x:times[index],y:value})),borderColor:set.borderColor||colors[i%colors.length],backgroundColor:set.borderColor||colors[i%colors.length],borderWidth:2,pointRadius:set.pointRadius??4,spanGaps:set.spanGaps??false,tension:0}))},plugins:processAxis||yieldOnly?[references,yieldLabels]:[references],options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'nearest',intersect:false},plugins:{legend:{position:'bottom'},tooltip:{callbacks:{title:items=>items.length?dates[items[0].dataIndex]:''}}},scales}});charts.push(chart);
+  const chart=new Chart(canvas,{type:'line',data:{labels:categorical?labels:undefined,datasets:sets.map((set,i)=>({...set,type:set.type||'line',data:categorical?set.data:set.data.map((value,index)=>({x:times[index],y:value})),borderColor:set.borderColor||colors[i%colors.length],backgroundColor:set.borderColor||colors[i%colors.length],borderWidth:2,pointRadius:set.pointRadius??4,spanGaps:set.spanGaps??false,tension:0}))},plugins:processAxis||yieldOnly?[references,yieldLabels]:[references],options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'nearest',intersect:false},plugins:{legend:{position:'bottom'},tooltip:{callbacks:{title:items=>items.length?dates[items[0].dataIndex]:''}}},scales}});charts.push(chart);
   const selectable=(i,j)=>!sets[j].reference&&Number.isFinite(sets[j].data[i]);
   const control=pickChart(chart,keys=>{
    const selectedDates=new Set(keys.map(([i])=>dates[i]));
@@ -154,13 +137,13 @@ export function renderNBM(host,reports,{tab,query,from,to,charts,pickTable,pickC
  table(totals,['WO#','D/B In','Total Assy Yield %','Test In','Test Out','Test Yield %','최종 공정','TTL Yield %'],all.map(l=>{const test=l.processes.find(p=>p.process==='F/T'),last=[...l.processes].reverse().find(p=>p.output!==null);return [l.wo,l.dbIn,l.totalYield,test?.input,test?.output,test?.yield,last?.process,l.input>0&&last?.output!=null?100*last.output/l.input:null];}));
  const processes=new Map();for(const lot of all)for(const p of lot.processes){if(!processes.has(p.process))processes.set(p.process,[]);processes.get(p.process).push({...p,wo:lot.wo,dbIn:lot.dbIn});}
  for(const [name,records] of processes){
-  const points=records.filter(p=>p.start||p.end).sort((a,b)=>a.dbIn.localeCompare(b.dbIn)||a.wo.localeCompare(b.wo));if(!points.length)continue;
+  const points=records.filter(p=>p.end).sort((a,b)=>a.dbIn.localeCompare(b.dbIn)||a.wo.localeCompare(b.wo));if(!points.length)continue;
   const box=panel(name+' · '+points[0].label);
   const trend=processTrend(points),indices=points.map((_,i)=>trend.flatMap((day,j)=>day.indices.has(i)?[j]:[]));
   const count=Math.max(0,...trend.map(d=>d.windowAvg.length));
   const sets=[
-   {type:'bar',label:'In Total',yAxisID:'qty',borderColor:'#4e9fc8',maxBarThickness:22,order:2,data:trend.map(d=>d.inQty)},
-   {type:'bar',label:'Out Total',yAxisID:'qty',borderColor:'#76b99c',maxBarThickness:22,order:2,data:trend.map(d=>d.outQty)},
+   {type:'bar',label:'In Total',yAxisID:'qty',borderColor:'#4e9fc8',maxBarThickness:32,categoryPercentage:0.72,barPercentage:0.85,order:2,data:trend.map(d=>d.inQty)},
+   {type:'bar',label:'Out Total',yAxisID:'qty',borderColor:'#76b99c',maxBarThickness:32,categoryPercentage:0.72,barPercentage:0.85,order:2,data:trend.map(d=>d.outQty)},
    {label:'Yield %',yAxisID:'yield',borderColor:'#13aaba',spanGaps:true,data:trend.map(d=>d.yield)},
    ...[['min','Min','#168775'],['max','Max','#cf386a'],['avg','AVG','#8a35b5'],['std','STD','#de6c24']].map(([key,label,borderColor])=>({label:'MLT '+label+' h',yAxisID:'time',borderColor,spanGaps:true,data:trend.map(d=>d[key])})),
    ...Array.from({length:count},(_,i)=>({label:'Window Time '+(i+1)+' AVG h',yAxisID:'time',spanGaps:true,data:trend.map(d=>d.windowAvg[i]??null)}))
