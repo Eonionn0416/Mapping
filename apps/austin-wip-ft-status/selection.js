@@ -29,7 +29,7 @@ const AustinSelection = (() => {
    const scroll = wrap?.scrollTop || 0;
    const extra = [...selected].flatMap(extraRows);
    hasExtraRows = extra.length > 0;
-   const base = baseRows(), keys = new Set(base.map(row => JSON.stringify(row)));
+   const base = baseRows(selected), keys = new Set(base.map(row => JSON.stringify(row)));
    rows = base.concat(extra.filter(row => {
     const key = JSON.stringify(row);
     if (keys.has(key)) return false;

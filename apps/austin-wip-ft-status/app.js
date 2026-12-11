@@ -170,20 +170,69 @@ function renderYield(){const rows=C.yieldRows(snapshots,type,'9999-12-31').filte
  $('yieldSheetReset').onclick=()=>resets.forEach(f=>f());
 
 }
+function mergeDay(value,fallback){
+ const m=String(value).match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
+ if(m)return (m[3].length===2?'20':'')+m[3]+'-'+m[1].padStart(2,'0')+'-'+m[2].padStart(2,'0');
+ return /^\d{4}-\d{2}-\d{2}/.test(String(value))?String(value).slice(0,10):fallback;
+}
 function renderFtMerge(){
- const reports=snapshots.filter(s=>s.type==='ftMerge'&&inRange(s.date)).sort((a,b)=>b.stamp.localeCompare(a.stamp));
- $('note').textContent='보고일별 MERGE REPORT 원본입니다. Lot / Marking으로 검색할 수 있습니다.';
- const sections=reports.map(report=>({report,rows:report.rows.filter(matches)}));
- columns=['보고일','원본 파일',...new Set(reports.flatMap(report=>report.headers))];
- shown=sections.flatMap(({report,rows})=>rows.map(row=>[report.date,report.file,...columns.slice(2).map(header=>row.cells[report.headers.indexOf(header)]??'')]));
- metric([['보고서',reports.length],['조회 행',sections.reduce((sum,section)=>sum+section.rows.length,0)]]);
- $('content').innerHTML=sections.map(({report,rows})=>'<section><h2>'+esc(report.date+' · '+report.file)+'</h2>'+table(report.headers,rows.map(row=>row.cells))+'</section>').join('')||'<p>조회 기간에 FT Merge Completion 보고서가 없습니다.</p>';
+ const groups=new Map(),daily=new Map();
+ for(const report of snapshots.filter(s=>s.type==='ftMerge')){
+  const index=label=>report.headers.indexOf(label);
+  for(const row of report.rows.filter(matches)){
+   const date=mergeDay(row.cells[index('时间')],report.date),order=String(row.cells[index('工单号')]||'').trim();
+   if(!order||!inRange(date))continue;
+   const key=JSON.stringify([date,order]),item=groups.get(key)||{date,order,qty:0};
+   item.qty+=Number(String(row.cells[index('数量')]??'').replace(/,/g,''))||0;
+   groups.set(key,item);
+   if(!daily.has(date))daily.set(date,new Set());
+   if(row.lot)daily.get(date).add(row.lot);
+  }
+ }
+ columns=['Merge date','工单号','Merge Qty'];
+ shown=[...groups.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.order.localeCompare(b.order)).map(r=>[r.date,r.order,r.qty]);
+ const dates=[...daily.keys()].sort();
+ metric([['날짜별 작업지시',shown.length],['Merge Qty',shown.reduce((sum,row)=>sum+row[2],0)]]);
+ $('note').textContent='Merge 일자는 时间 열 기준입니다. Lot Count는 날짜별 원본 Lot의 중복을 제외합니다.';
+ $('content').innerHTML='<div class="split"><section class="panel"><h2>일별 Merge Lot Count</h2>'+chart(dates,[{name:'Lot Count',values:dates.map(d=>daily.get(d).size)}])+'</section><section class="panel"><h2>날짜 · 工单号별 Merge Qty</h2>'+table(columns,shown)+'</section></div>';
+}
+function renderFtOut(){
+ const unique=new Map();
+ for(const report of snapshots.filter(s=>s.type==='ftOut').sort((a,b)=>a.id.localeCompare(b.id))){
+  const occurrences=new Map();
+  for(const row of report.rows){
+   const subLot=row.cells[report.headers.indexOf('Sub Lot')],program=row.cells[report.headers.indexOf('Test Program')];
+   const key=JSON.stringify([row.date,row.po,row.device,row.lot,subLot,row.mark,program,row.bin]);
+   const n=(occurrences.get(key)||0)+1;
+   occurrences.set(key,n);
+   unique.set(key+'|'+n,{...row,subLot,program});
+  }
+ }
+ const rows=[...unique.values()].filter(r=>inRange(r.date)&&matches(r)).sort((a,b)=>a.date.localeCompare(b.date)||a.bin.localeCompare(b.bin,undefined,{numeric:true}));
+ columns=['FT Out date','PO No','BIN','Good Chip Qty','Device','Lot','Sub Lot','Marking','Test Program'];
+ const format=records=>records.map(r=>[r.date,r.po,r.bin,r.good,r.device,r.lot,r.subLot,r.mark,r.program]);
+ shown=format(rows);
+ metric([['PO',new Set(rows.map(r=>r.po)).size],['Good Chip Qty',rows.reduce((sum,r)=>sum+r.good,0)]]);
+ $('note').textContent='원본 Date 기준 · PO별 BIN 수량 · Ctrl+클릭 / 드래그로 다중 선택 · Esc로 해제';
+ const panels=[...new Set(rows.map(r=>r.po))].sort().map(po=>{
+  const detail=rows.filter(r=>r.po===po),dates=[...new Set(detail.map(r=>r.date))],bins=[...new Set(detail.map(r=>r.bin))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+  const totals=new Map();
+  for(const row of detail){const key=row.date+'|'+row.bin;totals.set(key,(totals.get(key)||0)+row.good);}
+  return {po,detail,dates,bins,series:bins.map(bin=>({name:'BIN '+bin,values:dates.map(date=>totals.get(date+'|'+bin)||0)}))};
+ });
+ $('content').innerHTML=panels.map(({po,dates,series})=>'<div class="split ft-out-panel"><section class="panel"><h2>PO '+esc(po)+'</h2>'+chart(dates,series,{stack:true,fan:true,unit:'Good Chip Qty'})+'</section><section class="panel"><h2>FT Out 상세</h2><button type="button" class="ft-out-reset">선택 해제</button><div class="ft-out-rows"></div></section></div>').join('')||'<p>조회 기간에 FT Out 데이터가 없습니다.</p>';
+ $('content').querySelectorAll('.ft-out-panel').forEach((panel,i)=>{
+  const {dates,bins,detail}=panels[i];
+  const matchesMark=(mark,row)=>dates[Number(mark.dataset.fanIndex)]===row.date&&bins[Number(mark.dataset.fanSeries)]===row.bin;
+  const selection=AustinSelection.connect(panel,panel.querySelector('.ft-out-rows'),columns,selected=>selected.size?detail.filter(row=>[...selected].some(mark=>matchesMark(mark,row))):detail,format,matchesMark);
+  panel.querySelector('.ft-out-reset').onclick=selection.clear;
+ });
 }
 function render(){AustinSelection.reset();exportYield=null;fixedPeriod();if(!$('from').value||!$('to').value)return;if($('from').value>$('to').value){$('status').textContent='From은 To보다 늦을 수 없습니다.';return;}const prior=$('device').value,devices=[...new Set(snapshots.filter(s=>(type==='lotOverview'||s.type===type)).flatMap(s=>s.rows.map(r=>r.device)))].sort();$('device').innerHTML='<option value="">All devices</option>'+devices.map(d=>`<option value="${esc(d)}">${esc(d)}</option>`).join('');$('device').value=devices.includes(prior)?prior:'';
- $('lookupLot').hidden=type!=='lotOverview';$('overviewDeviceLabel').hidden=type!=='lotOverview';const y=type.endsWith('Yield');$('modeLabel').hidden=!y;$('topLabel').hidden=!y||type==='ftYield';if(type==='lotOverview')renderLotOverview();else if(type==='bank'||type==='bumpBank')renderBank();else if(['test','assy','bump'].includes(type))renderWip();else if(type==='chip')renderChip();else if(type==='top7')renderTop7();else if(type==='ftMerge')renderFtMerge();else renderYield();$('historyCount').textContent=`${snapshots.length}개 시트 스냅샷 · ${snapshots.reduce((s,x)=>s+x.rows.length,0).toLocaleString()}개 원본 기록`;$('uploads').innerHTML=table(['파일','시트','보고 시각','행'],snapshots.map(s=>[s.file,s.sheet,s.stamp,s.rows.length]));wire();}
+ $('lookupLot').hidden=type!=='lotOverview';$('overviewDeviceLabel').hidden=type!=='lotOverview';const y=type.endsWith('Yield');$('modeLabel').hidden=!y;$('topLabel').hidden=!y||type==='ftYield';if(type==='lotOverview')renderLotOverview();else if(type==='bank'||type==='bumpBank')renderBank();else if(['test','assy','bump'].includes(type))renderWip();else if(type==='chip')renderChip();else if(type==='top7')renderTop7();else if(type==='ftMerge')renderFtMerge();else if(type==='ftOut')renderFtOut();else renderYield();$('historyCount').textContent=`${snapshots.length}개 시트 스냅샷 · ${snapshots.reduce((s,x)=>s+x.rows.length,0).toLocaleString()}개 원본 기록`;$('uploads').innerHTML=table(['파일','시트','보고 시각','행'],snapshots.map(s=>[s.file,s.sheet,s.stamp,s.rows.length]));wire();}
 async function openDB(){return new Promise((resolve,reject)=>{const r=indexedDB.open('AustinWipFtStatus',1);r.onupgradeneeded=()=>r.result.createObjectStore('snapshots',{keyPath:'id'});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
 async function load(){return new Promise((resolve,reject)=>{const t=db.transaction('snapshots'),r=t.objectStore('snapshots').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
-const sharedAustin=new Set(['bumpBank','bump','bumpYield','ftYield','top7','ftMerge']);
+const sharedAustin=new Set(['bumpBank','bump','bumpYield','ftYield','top7','ftMerge','ftOut']);
 async function save(items){
  const {publish}=await import('../../shared/report-history.js');
  for(const item of items.filter(s=>sharedAustin.has(s.type)))await publish('qaAustinSnapshots',item.id,item);

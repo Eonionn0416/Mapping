@@ -9,6 +9,25 @@ const addDays=(s,n)=>iso(new Date(new Date(s+'T00:00:00Z').getTime()+n*86400000)
 function week(s,thu=false){let d=new Date(s+'T00:00:00Z');if(thu)d=new Date(addDays(s,(3-d.getUTCDay()+7)%7)+'T00:00:00Z');const end=iso(d);d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));const year=d.getUTCFullYear(),w=Math.ceil((((d-new Date(Date.UTC(year,0,1)))/86400000)+1)/7);return {label:`${year}-WW${String(w).padStart(2,'0')}`,end:thu?end:addDays(s,(7-new Date(s+'T00:00:00Z').getUTCDay())%7),start:thu?addDays(end,-6):'',presentation:thu?addDays(end,6):''};}
 const specs={DieBank:'bank',Bump_Bank:'bumpBank',Test_WIP:'test',Assy_WIP:'assy',Bump_WIP:'bump', 'Chip Bank':'chip'};
 function parseWorkbook(w,X,name){
+ if(/^completion-FT-/i.test(name)){
+  const stampMatch=name.match(/^completion-FT-(20\d{6})(\d{4})?(?:_[a-f0-9]+)?\.xlsx$/i);
+  if(!stampMatch)throw Error('FT Out 파일명에서 보고일을 찾지 못했습니다.');
+  const reportDay=stampMatch[1].replace(/^(....)(..)(..)$/,'$1-$2-$3');
+  const sheet=w.SheetNames[0], [headers=[],...data]=X.utils.sheet_to_json(w.Sheets[sheet],{header:1,defval:'',blankrows:false});
+  const col=label=>headers.findIndex(v=>norm(v)===norm(label));
+  const fields=['Process','Date','PO NO','CUST Device','CUST Lot ID','Marking','BIN','Good Chip QTY'];
+  const indices=fields.map(col);
+  if(indices.includes(-1))throw Error('FT Out 필수 열 누락: '+fields.filter((_,i)=>indices[i]<0).join(', '));
+  const rows=data.filter(cells=>norm(cells[indices[0]])==='FT').map((cells,i)=>{
+   const [,out,po,device,lot,mark,bin,good]=indices.map(index=>cells[index]);
+   const outDate=date(typeof out==='number'&&w.Workbook?.WBProps?.date1904?out+1462:out);
+   if(!outDate||!norm(po)||!norm(device)||!norm(lot)||!norm(bin)||String(good).trim()==='')throw Error('FT Out 필수 값 누락 · '+(i+2)+'행');
+   return {id:key(i),date:outDate,po:norm(po),device:norm(device),lot:norm(lot),mark:norm(mark),bin:norm(bin),good:num(good),cells};
+  });
+  if(!rows.length)throw Error('FT Out 공정 기록이 없습니다.');
+  const stamp=reportDay+((stampMatch[2]||'0000').slice(0,2));
+  return [{id:key('ftOut',reportDay,stampMatch[2]||'0000'),type:'ftOut',date:reportDay,stamp,file:name,sheet,headers,rows,processes:[]}];
+ }
  const m=name.match(/_(20\d{6})(\d{2})?(?:\D|$)/);if(!m)throw Error('파일명에 보고일 YYYYMMDD가 필요합니다: '+name);
  const stamp=date(`${m[1].slice(0,4)}-${m[1].slice(4,6)}-${m[1].slice(6,8)}`)+(m[2]||'00');
  if(/^FT_MERGE_COMPLETION_/i.test(name)){
