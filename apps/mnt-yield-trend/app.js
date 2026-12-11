@@ -1,8 +1,8 @@
 import {pickChart,pickTable} from '../../shared/trend-selection.js?v=20261202-mnt';
 import {show as showEquipment,ingest as ingestEquipment} from '../../shared/equipment-store.js?v=118';
 import * as Archive from './report-archive.js?v=109';
-import {mountVM} from './vm.js?v=20261202-selection';
-import {yieldAxis,yieldReferences,referenceLines} from './yield-chart.js?v=103';
+import {mountVM} from './vm.js?v=20261211-weekly-qty';
+import {yieldAxis,yieldReferences,referenceLines,yieldNumbers} from './yield-chart.js?v=20261211-weekly-qty';
 import * as C from './core.js?v=102';
 import {connection,rows as cloudRows,hash} from '../../shared/qa-cloud.js?v=85';
 import {doc,writeBatch} from 'https://www.gstatic.com/firebasejs/10.12.4/firebase-firestore.js';
@@ -25,7 +25,7 @@ function render(){
  for(const w of C.weekly(selected,$('trendGroup').value)){if(!groups.has(w.groupKey))groups.set(w.groupKey,[]);groups.get(w.groupKey).push(w);}
  for(const ww of groups.values()){
   const r=ww[0],box=document.createElement('article');box.className='card per-trend-pair';
-  box.innerHTML='<div class="trend-left"><h2>'+esc($('trendGroup').value==='ld'?'LD '+r.lead:r.device+' · PK '+r.pk+' · LEAD '+r.lead)+'</h2><h3>공정 수율 · 2nd / 3rd / EVI</h3><div class="chart"><canvas></canvas></div><h3>Assy %</h3><div class="chart"><canvas></canvas></div>'+table(['Week (목~수)',...C.stages.map(s=>s[1])],[...ww].reverse().map(w=>[w.start+' ~ '+w.end,...C.stages.map(([k])=>w.rates[k])]))+'</div>';
+  box.innerHTML='<div class="trend-left"><h2>'+esc($('trendGroup').value==='ld'?'LD '+r.lead:r.device+' · PK '+r.pk+' · LEAD '+r.lead)+'</h2><h3>공정 수율 · 2nd / 3rd / EVI</h3><div class="chart"><canvas></canvas></div><h3>Assy %</h3><div class="chart"><canvas></canvas></div>'+table(['Week (목~수)','In Qty','Out Qty',...C.stages.map(s=>s[1])],[...ww].reverse().map(w=>[w.start+' ~ '+w.end,w.flows.assy.input,w.flows.assy.output,...C.stages.map(([k])=>w.rates[k])]))+'</div>';
   const detail=document.createElement('div');detail.className='trend-detail';box.append(detail);$('charts').append(box);
   const allWeek={...ww[0],end:ww.at(-1).end,rows:ww.flatMap(w=>w.rows),flows:Object.fromEntries(C.stages.map(([k])=>[k,{count:ww.reduce((n,w)=>n+w.flows[k].count,0)}]))};
   const panels=[{stages:C.stages.slice(0,3),colors:['#1498e4','#13b8ca','#891ec5']},{stages:C.stages.filter(([k])=>k==='assy'),colors:['#e02aae']}];
@@ -34,42 +34,35 @@ function render(){
    const rows=showWeeklyLots(week,stage,detail);
    pickTable(detail.querySelector('table'),{onSelect:indices=>{
     const lots=new Set(indices.map(i=>rows[i]));
-    controls.forEach((control,p)=>control.selectWhere((i,j)=>j<panels[p].stages.length&&ww[i].rows.some(row=>lots.has(row))));
+    controls.forEach((control,p)=>control.selectWhere((i,j)=>ww[i].rows.some(row=>lots.has(row))));
     if(!indices.length){draw(allWeek,'evi');detail.querySelector('table')?.focus({preventScroll:true});}
    }});
   }
   panels.forEach((panel,p)=>{
-   const yieldNumbers={id:'weeklyYieldNumbers',afterDatasetsDraw(chart){
-    const ctx=chart.ctx;ctx.save();ctx.font='600 12px sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';
-    panel.stages.forEach(([key],j)=>{
-     if(!['evi','assy'].includes(key)||!chart.isDatasetVisible(j))return;
-     chart.getDatasetMeta(j).data.forEach((point,i)=>{
-      const value=ww[i].rates[key];if(!Number.isFinite(value))return;
-      const text=fmt(value)+'%',width=ctx.measureText(text).width;
-      const x=Math.max(chart.chartArea.left+width/2,Math.min(chart.chartArea.right-width/2,point.x));
-      const y=Math.max(chart.chartArea.top+16,point.y-8);
-      ctx.lineWidth=4;ctx.strokeStyle='white';ctx.strokeText(text,x,y);ctx.fillStyle=panel.colors[j];ctx.fillText(text,x,y);
-     });
-    });ctx.restore();
-   }};
+   const quantityFields=['input','output'],quantity=p===0?quantityFields.map((field,i)=>({
+    type:'bar',label:i===0?'In Qty':'Out Qty',yAxisID:'qty',order:2,maxBarThickness:30,
+    categoryPercentage:0.65,barPercentage:0.88,backgroundColor:i===0?'#8bbaddaa':'#73c5b6aa',
+    data:ww.map((w,x)=>({x,y:w.flows.assy[field]}))
+   })):[];
+   const stageFor=j=>panel.stages[j]?.[0]||(j<panel.stages.length+quantity.length?'assy':null);
    const chart=new Chart(box.querySelectorAll('canvas')[p],{
     type:'line',
-    data:{labels:ww.map(w=>w.start+' ~ '+w.end),datasets:panel.stages.map(([k,label],i)=>({label,data:ww.map((w,index)=>({x:index+(p===0?(i-1)*0.22:0),y:w.rates[k]})),borderColor:panel.colors[i],backgroundColor:panel.colors[i],tension:0,spanGaps:true,pointRadius:4,pointHoverRadius:6,borderWidth:2,fill:false})).concat(yieldReferences(ww.length))},
-    plugins:[referenceLines,yieldNumbers],
+    data:{labels:ww.map(w=>w.start+' ~ '+w.end),datasets:panel.stages.map(([k,label],i)=>({label,showYieldValue:['evi','assy'].includes(k),data:ww.map((w,index)=>({x:index+(p===0?(i-1)*0.22:0),y:w.rates[k]})),borderColor:panel.colors[i],backgroundColor:panel.colors[i],tension:0,spanGaps:true,pointRadius:4,pointHoverRadius:6,borderWidth:2,fill:false})).concat(quantity,yieldReferences(ww.length))},
+    plugins:[referenceLines,yieldNumbers(fmt)],
     options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom'},tooltip:{callbacks:{afterLabel:ctx=>{
      if(ctx.dataset.referenceValue!==undefined)return '';
-     const f=ww[ctx.dataIndex].flows[panel.stages[ctx.datasetIndex][0]];
+     const f=ww[ctx.dataIndex].flows[stageFor(ctx.datasetIndex)];
      return ['In: '+fmt(f.input),'Out: '+fmt(f.output),f.count+' Lot'+(f.missing?' · 수량 미기재 '+f.missing+' Lot 제외':'')];
-    },title:items=>items.length?ww[items[0].dataIndex].start+' ~ '+ww[items[0].dataIndex].end:''}}},scales:{y:yieldAxis(ww.flatMap(w=>panel.stages.map(([k])=>w.rates[k])),$('minScale').value),x:{type:'linear',min:-0.5,max:ww.length-0.5,afterBuildTicks:scale=>{scale.ticks=ww.map((_,value)=>({value}));},ticks:{autoSkip:true,maxRotation:0,callback:value=>ww[value]?[ww[value].start,'~ '+ww[value].end]:''}}}}
+    },title:items=>items.length?ww[items[0].dataIndex].start+' ~ '+ww[items[0].dataIndex].end:''}}},scales:{...(quantity.length?{qty:{position:'right',beginAtZero:true,title:{display:true,text:'Qty'},grid:{drawOnChartArea:false}}}:{}),y:yieldAxis(ww.flatMap(w=>panel.stages.map(([k])=>w.rates[k])),$('minScale').value),x:{type:'linear',min:-0.5,max:ww.length-0.5,afterBuildTicks:scale=>{scale.ticks=ww.map((_,value)=>({value}));},ticks:{autoSkip:true,maxRotation:0,callback:value=>ww[value]?[ww[value].start,'~ '+ww[value].end]:''}}}}
    });
    charts.push(chart);
    controls.push(pickChart(chart,keys=>{
     controls.forEach((control,i)=>{if(i!==p)control.selectWhere(()=>false);});
     if(!keys.length){draw(allWeek,'evi');return;}
     const selectedWeeks=[...new Set(keys.map(([i])=>ww[i]))].sort((a,b)=>a.start.localeCompare(b.start));
-    const stage=panel.stages[keys[0][1]][0],rows=[...new Set(selectedWeeks.flatMap(w=>w.rows))];
+    const stage=stageFor(keys[0][1]),rows=[...new Set(selectedWeeks.flatMap(w=>w.rows))];
     draw({...selectedWeeks[0],end:selectedWeeks.at(-1).end,rows,flows:{[stage]:{count:selectedWeeks.reduce((n,w)=>n+w.flows[stage].count,0)}}},stage);
-   },{dragSelection:true,isSelectable:(i,j)=>j<panel.stages.length&&Number.isFinite(ww[i].rates[panel.stages[j][0]])}));
+   },{dragSelection:true,isSelectable:(i,j)=>j<panel.stages.length?Number.isFinite(ww[i].rates[stageFor(j)]):j<panel.stages.length+quantity.length&&Number.isFinite(ww[i].flows.assy[quantityFields[j-panel.stages.length]])}));
   });
   detail.resetLots=()=>{controls.forEach(control=>control.selectWhere(()=>false));draw(allWeek,'evi');};
   resets.push(detail.resetLots);draw(allWeek,'evi');

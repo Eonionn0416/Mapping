@@ -1,3 +1,4 @@
+import {yieldAxis,yieldNumbers} from './yield-chart.js?v=20261211-weekly-qty';
 import {pickChart,pickTable} from '../../shared/trend-selection.js?v=20261202-mnt';
 import '../../shared/extra-yield-core.js?v=99';
 import {connection,rows,hash} from '../../shared/qa-cloud.js?v=85';
@@ -19,7 +20,8 @@ function render(){charts.forEach(c=>c.destroy());charts=[];const host=$('vmChart
  }});
  };
  const all=ww.flatMap(w=>w.rows);
- host.append(box);const chart=new Chart(box.querySelector('canvas'),{type:'bar',data:{labels:ww.map(w=>w.ww),datasets:[...['input','output','reject'].map((k,i)=>({label:['VM In','VM Out','VM Rej'][i],data:ww.map(w=>w[k]),backgroundColor:['#1498e4','#13b8ca','#d72baf'][i],yAxisID:'qty'})),{type:'line',label:'VM Yield %',data:ww.map(w=>w.input?w.output/w.input*100:null),borderColor:'#e49726',yAxisID:'rate'}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom'}},scales:{qty:{beginAtZero:true},rate:{position:'right',title:{display:true,text:'Yield %'},grid:{drawOnChartArea:false}}}}});
+ const rates=ww.map(w=>w.input?w.output/w.input*100:null);
+ host.append(box);const chart=new Chart(box.querySelector('canvas'),{type:'bar',data:{labels:ww.map(w=>w.ww),datasets:[...['input','output','reject'].map((k,i)=>({label:['VM In','VM Out','VM Rej'][i],data:ww.map(w=>w[k]),backgroundColor:['#1498e4','#13b8ca','#d72baf'][i],order:2,yAxisID:'qty'})),{type:'line',label:'VM Yield %',showYieldValue:true,data:rates,borderColor:'#891ec5',backgroundColor:'#891ec5',pointRadius:4,borderWidth:2,order:0,yAxisID:'rate'}]},plugins:[yieldNumbers(fmt)],options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom'}},scales:{qty:{position:'right',beginAtZero:true,title:{display:true,text:'Qty'},grid:{drawOnChartArea:false}},rate:{...yieldAxis(rates),position:'left'}}}});
  charts.push(chart);
  const controls=pickChart(chart,keys=>{
   const weeks=new Set(keys.map(([i])=>i));
