@@ -234,7 +234,8 @@ function renderMonthlyPareto(rows,now,onSelect){
 function render(){
  const customer=$('#customers').value,rows=visibleRows().filter(r=>!customer||customer===r.customer),now=today();
  const daily=balances(rows,now);
- let selectedLots=new Set(),selectedDates=[],dailyControl,customerControl;
+ let selectedLots=new Set(),selectedHoldRows=null,selectedDates=[],dailyControl,customerControl;
+ const isSelected=row=>selectedHoldRows?selectedHoldRows.has(row):selectedLots.has(lotKey(row));
  const synchronizePareto=renderMonthlyPareto(rows,now,selectLots);
  const days=daily.days.map(row=>row.day);
  const sets=dailySeries(daily,[...new Set(all.map(row=>row.customer))].sort());
@@ -256,7 +257,7 @@ function render(){
   const dates=selectedDates.length?selectedDates:[now];
   const released=rows.filter(r=>r.end&&dateOf(r.end)<=now&&(dates.includes(dateOf(r.end))||dates.includes(dateOf(r.start))));
   const dayLabel=stamp=>dateOf(stamp).slice(5).split('-').map(Number).join('/');
-  const matched=rows.filter(row=>selectedLots.has(lotKey(row)));
+  const matched=rows.filter(isSelected);
   const entries=[
    ...active.map(row=>({row,status:dayLabel(row.start)+' Holded',style:'current'})),
    ...[...new Set([...released,...[...matched].filter(row=>!active.includes(row)&&row.end&&dateOf(row.end)<=now)])]
@@ -264,12 +265,12 @@ function render(){
   ];
   // Stable partition keeps the original order within both groups. Rebuilding
   // entries without a chart selection restores the original row order.
-  if(selectedLots.size)entries.sort((a,b)=>Number(selectedLots.has(lotKey(b.row)))-Number(selectedLots.has(lotKey(a.row))));
+  if(selectedLots.size)entries.sort((a,b)=>Number(isSelected(b.row))-Number(isSelected(a.row)));
   $('#detailTitle').textContent='Hold Lot List · '+dates.join(', ');
   const detailControl=table(host,['Customer','Lot','Device','공정','Hold date','Release date','경과일','Unit Qty','Hold 사유 & Release Comment','Status'],
    entries.map(({row:r,status})=>[r.customer,r.lot,r.device,operationLabel(r.operation),dateOf(r.start),r.end?dateOf(r.end):'',age(r,r.end&&dateOf(r.end)<=now?dateOf(r.end):now),r.qty,r.reason||r.code,status]),
    entries.map(({style})=>'hold-'+style),{onSelect:indices=>selectLots(indices.map(i=>entries[i].row),host)});
-  detailControl.selectWhere(i=>selectedLots.has(lotKey(entries[i].row)));
+  detailControl.selectWhere(i=>isSelected(entries[i].row));
   if(selectedLots.size)host.scrollTop=0;
   host.querySelectorAll('tbody td:nth-last-child(2)').forEach((cell,index)=>{
    const reason=document.createElement('span');
@@ -312,17 +313,18 @@ function render(){
  },options:{maintainAspectRatio:false,animation:false,plugins:{tooltip:{callbacks:{label:ctx=>ctx.datasetIndex===0?ctx.raw+' Lot · 전체의 '+(ctx.raw/active.length*100).toFixed(1)+'%':'누적 '+ctx.raw.toFixed(1)+'%'}}},scales:{y:{beginAtZero:true,ticks:{precision:0}},share:{position:'right',min:0,max:100,ticks:{callback:v=>v+'%'},grid:{drawOnChartArea:false}}}}});
  function selectLots(picked,skip,dates=[]){
   selectedLots=new Set(picked.map(lotKey));
+  selectedHoldRows=skip==='customer'?new Set(picked):null;
   selectedDates=dates;
-  const linked=rows.filter(row=>selectedLots.has(lotKey(row)));
+  const linked=rows.filter(isSelected);
   if(skip!=='daily'){
    dailyControl.selectWhere((i,j)=>linked.some(row=>matchesDaily(row,[i,j])));
   }
   if(skip!=='customer'){
-   const activePicked=new Set(active.filter(row=>selectedLots.has(lotKey(row))).map(row=>row.customer));
+   const activePicked=new Set(active.filter(isSelected).map(row=>row.customer));
    customerControl.selectWhere((i,j)=>j===0&&activePicked.has(ranked[i][0]));
   }
   if(skip!==summary)summaryControl.selectWhere(i=>linked.some(row=>summaryMatches(row,daily.summaryRows[i])));
-  if(skip!==aged)agedControl.selectWhere(i=>selectedLots.has(lotKey(agedRows[i])));
+  if(skip!==aged)agedControl.selectWhere(i=>isSelected(agedRows[i]));
   synchronizePareto(selectedLots,skip);
   if(skip!==host||!picked.length){
    show();
