@@ -1,6 +1,9 @@
 const text=value=>String(value??'').trim();
 const key=value=>text(value).toUpperCase().replace(/[^A-Z0-9]/g,'');
 export const devicePrefix=value=>text(value).toUpperCase().slice(0,6);
+export function machineSheetIdentity(source){
+ return /^Bosten[ _-]+0*354\s*LD$/i.test(text(source))?{customer:'MNT',device:'M88RT5',lead:'354'}:null;
+}
 export function leadNumber(value){
  const digits=text(value).match(/^(\d{1,5})(?:\s*(?:LD|LEAD|PINS?))?$/i)?.[1];
  return digits?String(Number(digits)):'';
@@ -54,10 +57,11 @@ export function parseMachineWorkbook(workbook,XLSX){
   const sheetLead=text(source).match(/(?:^|[^\d])(\d{2,5})\s*LD\b/i)?.[1]||'';
   return headers.flatMap((index,section)=>{
    const details=rows[index-1]||[];
-   const customer=text(details[0])==='QA Customer'?text(details[1]).toUpperCase():'';
+   const alias=machineSheetIdentity(source);
+   const customer=text(details[0])==='QA Customer'?text(details[1]).toUpperCase():alias?.customer||'';
    const sectionDevice=customer&&text(details[2])==='Device'?text(details[3]):'';
    const sectionLead=customer&&text(details[4])==='LD'?leadNumber(details[5]):'';
-   const devices=(sectionDevice||source).split(/[,;/]+/).map(v=>devicePrefix(v.replace(/\s+\d+\s*LD\b/i,''))).filter(Boolean);
+   const devices=(sectionDevice||alias?.device||source).split(/[,;/]+/).map(v=>devicePrefix(v.replace(/\s+\d+\s*LD\b/i,''))).filter(Boolean);
    const headings=rows[index],col=name=>headings.findIndex(v=>key(v)===name),qual=col('QUALTOOL');
    const process=col('PROCESS'),stage=col('STAGE'),operation=col('OPERCODE'),model=col('MACHINEMODEL');
    const sectionRows=rows.slice(index+1,headers[section+1]??rows.length);
@@ -73,7 +77,7 @@ export function parseMachineWorkbook(workbook,XLSX){
     const qualTools=toolsIn(row[qual]);
     if(!lastProcess||(!text(row[operation])&&!qualTools.length&&!expansions.length&&!text(row[stage])))return [];
     const fields={'Process':lastProcess,'Stage':text(row[stage]),'Machine/Model':text(row[model]),'Oper Code':text(row[operation]),'Qual Tool':text(row[qual])};
-    return devices.map(device=>({device,source,customer,lead:sectionLead||leadNumber(sheetLead)||([...leads.get(device)||[]].length===1?[...leads.get(device)][0]:''),fields,qualTools,expansions}));
+    return devices.map(device=>({device,source,customer,lead:sectionLead||alias?.lead||leadNumber(sheetLead)||([...leads.get(device)||[]].length===1?[...leads.get(device)][0]:''),fields,qualTools,expansions}));
    });
   });
  });

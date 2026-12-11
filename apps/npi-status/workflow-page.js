@@ -1,5 +1,5 @@
 import {norm,customer,stages,normalizeSheets,groupSheets,deviceGroup} from './workflow.js?v=5';
-import {devicePrefix,leadNumber,operationCode,toolsIn,expansionsFor,parseMachineWorkbook,mergeMachineRows,aiProcessInfo} from '../dedicated-machine-list/machine-core.js?v=20261208-revision';
+import {machineSheetIdentity,devicePrefix,leadNumber,operationCode,toolsIn,expansionsFor,parseMachineWorkbook,mergeMachineRows,aiProcessInfo} from '../dedicated-machine-list/machine-core.js?v=20261211-bosten';
 import {mtkLotsMatch} from '../../shared/mtk-lot.js?v=20261204-npi';
 import {ownerButton,ownerFilter} from './owners.js?v=20261210-multi';
 import '../daily-tracker/tracker-core.js?v=74';
@@ -483,7 +483,12 @@ function renderMachines(host){
  const catalogLeads=new Set(choices.map(r=>leadNumber(r.number.split('-')[2])).filter(Boolean));
  for(const ld of leads)catalogLeads.add(ld);
  host.append(node('p','AI LD · '+([...leads].join(', ')||'미확인')));
- const source=sheets.filter(sheet=>customer(sheet.customer)===active).flatMap(sheet=>sheet.dedicated||[]);
+ const registeredSources=new Set(sheets.filter(sheet=>customer(sheet.customer)===active).flatMap(sheet=>(sheet.dedicated||[]).filter(row=>row.customer).map(row=>row.source)));
+ const source=sheets.flatMap(sheet=>(sheet.dedicated||[]).flatMap(row=>{
+  const alias=row.customer?null:machineSheetIdentity(row.source);
+  if(customer(alias?.customer||sheet.customer)!==active||alias&&registeredSources.has(row.source))return [];
+  return [alias?{...row,...alias}:row];
+ }));
  const named=row=>String(row.device).split(/[,;/]+/).some(value=>devicePrefix(value)===activeDevice);
  const matchingSource=source.filter(row=>{
   const lead=row.lead||leadNumber(row.device);
@@ -734,7 +739,7 @@ if(machineView&&!worker)$('machineDownload').onclick=async()=>{
  }catch(error){status.textContent='개정본 다운로드 실패 · '+error.message;}
  finally{button.disabled=false;}
 };
-if(machineView)QAAutoMail.start('dedicated',()=>initialized&&!busy,(file,item)=>ingestFiles([file],{dedicatedOnly:true,sourceDigest:item.hash}));
+if(machineView)QAAutoMail.start('dedicated',()=>initialized&&!busy,(file,item)=>ingestFiles([file],{dedicatedOnly:true,sourceDigest:item.hash+':bosten-v2'}));
 else QAAutoMail.start('npi',()=>initialized&&!busy,file=>ingestFiles([file]));
 try{
  const cached=await QAReportCache.read(cacheKey);
