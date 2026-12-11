@@ -17,6 +17,7 @@ run('QCT Trend',async()=>{
    const [customer,,,device,lot]=values;
    if(!lot)continue;
    const key=JSON.stringify([customer,device,lot,values[8],values[9]]);
+   if(String(values[5]??'').trim().toUpperCase()==='E'){records.delete(key);continue;}
    records.set(key,row('QCT Trend',key,{customer,devices:device,lots:lot,date:values[8]||report.date,
     status:'Yield Loss',summary:[device,lot,report.file].filter(Boolean).join(' · '),raw:{reportDate:report.date,file:report.file,values}}));
   }

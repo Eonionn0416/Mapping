@@ -90,12 +90,14 @@ function inventory(reports,query){
 function defects(row){const out={};for(let i=10;i<row.length;i+=2)if(row[i])out[row[i]]=(out[row[i]]||0)+(Number(row[i+1])||0);return out}
 function quality(reports,query){
  const unique=new Map();for(const report of reports)for(const r of report.rows)unique.set(JSON.stringify([r[0],r[3],r[4],r[8],r[9]]),r);
- const rows=[...unique.values()].filter(r=>tab==='lot'?String(r[4]).toUpperCase()===query:String(r[3]).toUpperCase().includes(query)).sort((a,b)=>String(a[8]).localeCompare(String(b[8])));
+ const rows=[...unique.values()].filter(r=>String(r[5]??'').trim().toUpperCase()!=='E').filter(r=>tab==='lot'?String(r[4]).toUpperCase()===query:String(r[3]).toUpperCase().includes(query)).sort((a,b)=>String(a[8]).localeCompare(String(b[8])));
  if(!rows.length){elem('p',$('#results'),tab==='lot'&&!query?'Lot 번호를 입력하세요.':'조회 결과가 없습니다.');return}
  for(const [device,items] of group(rows,r=>r[3])){
  const panel=card(device),pair=elem('div',panel);
+ const missing=items.filter(r=>!(Number(r[6])>0));
  pair.className='pair qct-charts';
- const detailHost=elem('div',panel);detailHost.className='qct-lots';
+ const inlineList=tab==='qct'&&!missing.length;
+ const detailHost=elem('section',inlineList?pair:panel);detailHost.className=inlineList?'qct-lots qct-lots-inline':'qct-lots';
  elem('h3',detailHost,'Lot List');
  const list=elem('div',detailHost);
  const links=[];
@@ -140,11 +142,11 @@ function quality(reports,query){
    ...modes.map((mode,i)=>({label:mode+' PPM',backgroundColor:palette[i%palette.length],data:items.map(r=>Number(r[6])>0?(defects(r)[mode]||0)*1e6/Number(r[6]):null)})),
    {type:'line',label:'Cum Yield Loss %',yAxisID:'loss',borderColor:'#21566e',pointRadius:4,pointBackgroundColor:'#21566e',data:items.map(r=>parseFloat(r[7]))}
   ],i=>[items[i]]);
-  const missing=items.filter(r=>!(Number(r[6])>0));
   if(missing.length)addPlot('Defect Qty · 투입 수량 미기재 Lot',missing.map(r=>r[8]),modes.map((mode,i)=>({
    label:mode+' Qty',backgroundColor:palette[i%palette.length],data:missing.map(r=>defects(r)[mode]||0)
   })).filter(series=>series.data.some(Boolean)),i=>[missing[i]]);
  }
+ if(inlineList)pair.append(detailHost);
  detail(items);
  }}
 function render(){
