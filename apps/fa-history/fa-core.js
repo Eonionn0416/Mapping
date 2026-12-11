@@ -5,8 +5,8 @@ const TESTS=['Visual inspection','X-Ray','3D X-Ray','IV Curve Trace','SAT','P-La
 function lots(value){
  const source=text(value);
  const legacy=source.match(/\b[A-Z][A-Z0-9_-]*\d[A-Z0-9_-]*\.\d+(?:[-_][A-Z0-9]+|[A-Z]+)*(?:\s+[A-Z0-9]+(?:[-_][A-Z0-9]+)*(?=\s*(?:[,;\r\n()]|$)))?/gi)||[];
- const numeric=source.split(/[,;\r\n]+/).map(text).filter(part=>/^\d{7,8}$/.test(part));
- return [...new Set([...legacy,...numeric].map(norm))];
+ const compactIds=source.split(/[,;\r\n]+/).map(text).filter(part=>/^(?:[A-Z]\d{7,8}|\d{7,8})$/i.test(part));
+ return [...new Set([...legacy,...compactIds].map(norm))];
 }
 const binKey=v=>{const m=norm(v).match(/^(?:HBIN|BIN|B)(\d+)$/);return m?'B'+Number(m[1]):norm(v)==='JAM'?'JAM':'';};
 function excelDate(v,X){if(typeof v==='number'){const d=X.SSF.parse_date_code(v);return d?`${d.y}-${String(d.m).padStart(2,'0')}-${String(d.d).padStart(2,'0')}`:'';}return text(v).slice(0,10);}
