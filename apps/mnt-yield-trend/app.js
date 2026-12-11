@@ -60,7 +60,7 @@ function render(){
      if(ctx.dataset.referenceValue!==undefined)return '';
      const f=ww[ctx.dataIndex].flows[panel.stages[ctx.datasetIndex][0]];
      return ['In: '+fmt(f.input),'Out: '+fmt(f.output),f.count+' Lot'+(f.missing?' · 수량 미기재 '+f.missing+' Lot 제외':'')];
-    },title:items=>items.length?ww[items[0].dataIndex].start+' ~ '+ww[items[0].dataIndex].end:''}}},scales:{y:yieldAxis(ww.flatMap(w=>panel.stages.map(([k])=>w.rates[k])),$('minScale').value),x:{type:'linear',min:-0.5,max:ww.length-0.5,ticks:{stepSize:1,maxRotation:30,callback:value=>Number.isInteger(value)&&ww[value]?ww[value].start+' ~ '+ww[value].end:''}}}}
+    },title:items=>items.length?ww[items[0].dataIndex].start+' ~ '+ww[items[0].dataIndex].end:''}}},scales:{y:yieldAxis(ww.flatMap(w=>panel.stages.map(([k])=>w.rates[k])),$('minScale').value),x:{type:'linear',min:-0.5,max:ww.length-0.5,afterBuildTicks:scale=>{scale.ticks=ww.map((_,value)=>({value}));},ticks:{autoSkip:true,maxRotation:0,callback:value=>ww[value]?[ww[value].start,'~ '+ww[value].end]:''}}}}
    });
    charts.push(chart);
    controls.push(pickChart(chart,keys=>{

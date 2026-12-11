@@ -1,7 +1,7 @@
 import {pickChart,pickTable} from '../../shared/trend-selection.js?v=20261202-inventory';
 import {publish,history} from '../../shared/report-history.js';
 import {parseNBM} from './nbm-core.js?v=20261203-lot-commonality';
-import {renderNBM} from './nbm-view.js?v=20261203-lot-commonality';
+import {renderNBM} from './nbm-view.js?v=20261211-daily-mlt';
 const $=s=>document.querySelector(s);
 const linkedQuery=new URLSearchParams(location.search);
 const qct=linkedQuery.get('report')==='qct';
