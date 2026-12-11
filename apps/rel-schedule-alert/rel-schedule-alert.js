@@ -1637,8 +1637,30 @@ function repeatFtQueue(records) {
  }
  return active;
 }
+function preconSummaryBlocks(rows){
+ const blocks=new Map(),endpoints=new Set(),earlier=new Set();
+ for(const row of rows){
+  if(!/pre[ -]?con|msl/i.test(row.criteria||''))continue;
+  const ref=row.statusRef||row.statusBlock;
+  if(ref==null||ref==='')continue;
+  const key=JSON.stringify([row.sourceFileName,row.sheetName,row.criteria,ref]);
+  if(!blocks.has(key))blocks.set(key,[]);
+  blocks.get(key).push(row);
+ }
+ for(const members of blocks.values()){
+  if(!members.some(row=>/^T0\s*SAT$/i.test(row.relItem.trim())&&/on\s*going/i.test(row.status)))continue;
+  const sorted=members.slice().sort((a,b)=>a.rowNumber-b.rowNumber);
+  const start=sorted.findIndex(row=>/^T0\s*SAT$/i.test(row.relItem.trim()));
+  const end=sorted.findIndex((row,index)=>index>start&&/^Post[ -]*MSL[ -]*SAT$/i.test(row.relItem.trim())&&row.dateOut);
+  if(end<0)continue;
+  endpoints.add(sorted[end]);
+  sorted.slice(start,end).forEach(row=>earlier.add(row));
+ }
+ return {endpoints,earlier};
+}
 function summaryViewRows(){
  const sequence=repeatFtQueue(viewRows);
+ const precon=preconSummaryBlocks(viewRows);
  const stages = new Map(), hidden = new Set(), plans = new Map();
  for (const row of viewRows) {
   if (!/MTK/i.test(row.sourceFileName)) continue;
@@ -1668,7 +1690,7 @@ function summaryViewRows(){
    }
   }
  }
- const rows=viewRows.filter(r=>!hidden.has(r)).filter(r=>stages.has(r) || (sequence.has(r) ? sequence.get(r) : shipmentContext(rawRows,r,today) || r.handoff?.parenthesized || r.recvCheck?.parenthesized || (/\b(?:BHAST|biased\s+HAST)\b/i.test(r.criteria||'') && /^SAT$/i.test((r.relItem||'').trim()) && r.dateOut) || r.summarySelected===true || (r.summarySelected===undefined&&/^(FT\b|FT\(|.*SAT)/i.test(r.relItem))));
+ const rows=viewRows.filter(r=>!hidden.has(r)&&!precon.earlier.has(r)).filter(r=>precon.endpoints.has(r) || stages.has(r) || (sequence.has(r) ? sequence.get(r) : shipmentContext(rawRows,r,today) || r.handoff?.parenthesized || r.recvCheck?.parenthesized || (/\b(?:BHAST|biased\s+HAST)\b/i.test(r.criteria||'') && /^SAT$/i.test((r.relItem||'').trim()) && r.dateOut) || r.summarySelected===true || (r.summarySelected===undefined&&/^(FT\b|FT\(|.*SAT)/i.test(r.relItem))));
  return rows.map(r=>{
   const stage=stages.get(r);
   if(stage)return {...r,relItem:stage.label,state:stage.state,handoff:null,recvCheck:null,block:null};
@@ -1677,7 +1699,7 @@ function summaryViewRows(){
   const related=viewRows.filter(x=>x.sourceFileName===r.sourceFileName&&x.sheetName===r.sheetName&&x.criteria===r.criteria&&(x.dueRef===r.dueRef||x.statusRef&&x.statusRef===r.statusRef&&x.dateOut===r.dateOut));
   const handoff=r.handoff||related.find(x=>x.handoff)?.handoff||null;
   const recvCheck=r.recvCheck||related.find(x=>x.recvCheck)?.recvCheck||null;
-  return {...r,relItem:shipmentContext(rawRows,r,today)?.label||r.summaryLabel||r.relItem,state,handoff,recvCheck};
+  return {...r,relItem:precon.endpoints.has(r)?r.relItem:shipmentContext(rawRows,r,today)?.label||r.summaryLabel||r.relItem,state,handoff,recvCheck};
  });
 }
 
