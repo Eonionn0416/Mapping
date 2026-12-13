@@ -178,23 +178,30 @@ function mergeDay(value,fallback){
 function renderFtMerge(){
  const groups=new Map(),daily=new Map();
  for(const report of snapshots.filter(s=>s.type==='ftMerge')){
-  const index=label=>report.headers.indexOf(label);
+  const headers=report.headers.map(C.norm);
+  const [timeCol,orderCol,qtyCol,originalMarkCol,programCol,binCol,devCol]=
+   ['时间','工单号','数量','原Marking','测试程序','BIN','DEV'].map(label=>headers.indexOf(C.norm(label)));
   for(const row of report.rows.filter(matches)){
-   const date=mergeDay(row.cells[index('时间')],report.date),order=String(row.cells[index('工单号')]||'').trim();
+   const cells=row.cells;
+   const date=mergeDay(cells[timeCol],report.date),order=String(cells[orderCol]??'').trim();
    if(!order||!inRange(date))continue;
-   const key=JSON.stringify([date,order]),item=groups.get(key)||{date,order,qty:0};
-   item.qty+=Number(String(row.cells[index('数量')]??'').replace(/,/g,''))||0;
-   groups.set(key,item);
+   const key=JSON.stringify([date,order]);
+   if(!groups.has(key))groups.set(key,{date,order,qty:0,details:[]});
+   const item=groups.get(key);
+   const qty=Number(String(cells[qtyCol]??'').replace(/,/g,''))||0;
+   item.qty+=qty;
+   item.details.push([cells[devCol]||row.device,row.lot,cells[originalMarkCol],row.mark,cells[programCol],cells[binCol],qty]);
    if(!daily.has(date))daily.set(date,new Set());
    if(row.lot)daily.get(date).add(row.lot);
   }
  }
- columns=['Merge date','工单号','Merge Qty'];
- shown=[...groups.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.order.localeCompare(b.order)).map(r=>[r.date,r.order,r.qty]);
+ columns=['Merge date','工单号','Merge Qty','Dev','Lot','Original Marking','Merge Marking','FT PGM','Bin','Lot Qty'];
+ const ordered=[...groups.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.order.localeCompare(b.order));
+ shown=ordered.flatMap(group=>group.details.map((detail,index)=>[group.date,group.order,index===0?group.qty:null,...detail]));
  const dates=[...daily.keys()].sort();
- metric([['날짜별 작업지시',shown.length],['Merge Qty',shown.reduce((sum,row)=>sum+row[2],0)]]);
- $('note').textContent='Merge 일자는 时间 열 기준입니다. Lot Count는 날짜별 원본 Lot의 중복을 제외합니다. Ctrl+클릭 / 드래그로 다중 선택 · Esc로 해제';
- $('content').innerHTML='<div class="split"><section class="panel"><h2>일별 Merge Lot Count</h2>'+chart(dates,[{name:'Lot Count',values:dates.map(d=>daily.get(d).size)}],{fan:true})+'</section><section class="panel"><h2>날짜 · 工单号별 Merge Qty</h2><div id="ftMergeRows"></div></section></div>';
+ metric([['날짜별 작업지시',ordered.length],['Merge Qty',ordered.reduce((sum,group)=>sum+group.qty,0)]]);
+ $('note').textContent='Merge Qty는 작업지시 그룹의 첫 행에 표시됩니다. Lot Count는 날짜별 원본 Lot의 중복을 제외합니다. Ctrl+클릭 / 드래그로 다중 선택 · Esc로 해제';
+ $('content').innerHTML='<div class="split ft-merge-split"><section class="panel"><h2>일별 Merge Lot Count</h2>'+chart(dates,[{name:'Lot Count',values:dates.map(d=>daily.get(d).size)}],{fit:true,fitWidth:650,fan:true})+'</section><section class="panel"><h2>날짜 · 工单号별 Merge 상세</h2><div id="ftMergeRows"></div></section></div>';
  const rows=shown;
  const matchesMark=(mark,row)=>dates[Number(mark.dataset.fanIndex)]===row[0];
  AustinSelection.connect($('content'),$('ftMergeRows'),columns,selected=>selected.size?rows.filter(row=>[...selected].some(mark=>matchesMark(mark,row))):rows,records=>records,matchesMark);
