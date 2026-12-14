@@ -3,7 +3,8 @@ import {publish,history} from '../../shared/report-history.js';
 import {episodes,balances,remaining,age,dateOf,lotTimeline} from './core.js?v=20261214-lot-history';
 const $=s=>document.querySelector(s),collection='qaMesHoldEvents',today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});
 const importWorker=window.parent!==window&&new URLSearchParams(location.search).has('qaImportWorker');
-let all=[],chart,customerChart,paretoCharts=[];
+let all=[],chart,customerChart;
+const paretoCharts=new Map();
 const showApl=$('#showApl');
 let historyQuery='',overviewDirty=true;
 
@@ -74,11 +75,6 @@ function showHistory(open){
  if(open)renderLotHistory();
  else if(overviewDirty){render();overviewDirty=false;}
 }
-function detail(host,rows,date,selection){
- const control=table(host,['Customer','Lot','Device','공정','Hold date','경과일','Unit Qty','Hold 사유'],rows.map(r=>[r.customer,r.lot,r.device,operationLabel(r.operation),dateOf(r.start),age(r,date),r.qty,r.reason||r.code]),rows.map(r=>age(r,date)>30?'aged':''),selection);
- for(const cell of host.querySelectorAll('tbody td:last-child')){const reason=document.createElement('span');reason.textContent=cell.textContent;reason.title=reason.textContent;cell.replaceChildren(reason);}
- return control;
-}
 function dailySeries(daily,customers){
  const colors=['#1677bf','#087d64','#b45b21','#a02e66','#5564b2','#007d91','#926617',
   '#537731','#ae3d39','#496875','#8561a5','#547ebf','#247a7b','#b04b82'];
@@ -136,13 +132,15 @@ function holdReason(row){
  }
  return {label,reason,actualYield,tags,procedure:parts[0].trim(),category:fields.get('category'),xrb:fields.get('xrbno')};
 }
-function monthlyHoldReasons(rows,month,customer){
+function monthlyReasons(rows,month,customer,isRelease){
  const reasons=new Map();
  for(const row of rows){
-  if(!dateOf(row.start).startsWith(month)||(customer&&row.customer!==customer))continue;
+  const stamp=isRelease?row.end:row.start;
+  if(!stamp||!dateOf(stamp).startsWith(month)||(customer&&row.customer!==customer))continue;
   const details=holdReason(row);
-  const key=details.label.replace(/\s+/g,' ').toLowerCase();
-  const entry=reasons.get(key)||{key,label:details.label,count:0,rows:[]};
+  const label=isRelease?(details.procedure||details.category||'사유 미기록'):details.label;
+  const key=label.replace(/\s+/g,' ').toLowerCase();
+  const entry=reasons.get(key)||{key,label,count:0,rows:[]};
   entry.rows.push({...details,row});
   entry.count=entry.rows.length;
   reasons.set(key,entry);
@@ -160,10 +158,14 @@ function fourMonths(last){
  return [3,2,1,0].map(offset=>new Date(Date.UTC(year,month-1-offset,1)).toISOString().slice(0,7));
 }
 const lotKey=row=>JSON.stringify([row.customer.trim().toUpperCase(),row.lot.trim().replace(/\s+/g,' ').toUpperCase()]);
-function renderMonthlyPareto(rows,now,onSelect){
- const month=$('#holdParetoMonth'),customer=$('#holdParetoCustomer'),area=$('#holdParetoArea');
- const reason=$('#holdParetoReason'),details=$('#holdParetoDetails'),detailTable=$('#holdParetoDetailTable');
- const months=[...new Set([now.slice(0,7),...rows.map(row=>dateOf(row.start).slice(0,7))])].sort().reverse();
+function renderMonthlyPareto(rows,now,onSelect,kind){
+ const element=part=>$('#'+kind+'Pareto'+part);
+ const month=element('Month'),customer=element('Customer'),area=element('Area');
+ const reason=element('Reason'),details=element('Details'),detailTable=element('DetailTable');
+ const isRelease=kind==='release',eventName=isRelease?'Release':'Hold';
+ const eventRows=isRelease?rows.filter(row=>row.end&&dateOf(row.end)<=now):rows;
+ const stamp=row=>isRelease?row.end:row.start;
+ const months=[...new Set([now.slice(0,7),...eventRows.map(row=>dateOf(stamp(row)).slice(0,7))])].sort().reverse();
  const customers=customerOrder(rows,now);
  const lastMonth=month.value,lastCustomer=customer.value;
  month.replaceChildren(...months.map(value=>new Option(value,value)));
@@ -174,7 +176,7 @@ function renderMonthlyPareto(rows,now,onSelect){
  function drawDetails(){
   if(!details.open||details.hidden)return;
   const items=entries.filter(entry=>!reason.value||entry.key===reason.value).flatMap(entry=>entry.rows)
-   .sort((a,b)=>Number(picked.has(lotKey(b.row)))-Number(picked.has(lotKey(a.row)))||b.row.start.localeCompare(a.row.start));
+   .sort((a,b)=>Number(picked.has(lotKey(b.row)))-Number(picked.has(lotKey(a.row)))||stamp(b.row).localeCompare(stamp(a.row)));
   const control=table(detailTable,['Customer','Lot','공정','Hold date','Act Yield %','Hold 분류','Hold 사유','Release date','Release 처리 내용','Category','xRB No.'],
    items.map(({row,actualYield,label,tags,reason:holdText,procedure,category,xrb})=>[
     row.customer,row.lot,operationLabel(row.operation),dateOf(row.start),actualYield,tags.join(' · ')||label,holdText,
@@ -190,35 +192,36 @@ function renderMonthlyPareto(rows,now,onSelect){
   if(skip!==detailTable)drawDetails();
  }
  function drawParetos(){
-  paretoCharts.forEach(instance=>instance.destroy());
-  paretoCharts=[];views=[];entries=[];
+  paretoCharts.get(kind)?.forEach(instance=>instance.destroy());
+  const charts=[];
+  paretoCharts.set(kind,charts);views=[];entries=[];
   area.replaceChildren();
   for(const value of fourMonths(month.value)){
-   const reasons=monthlyHoldReasons(rows,value,customer.value);
+   const reasons=monthlyReasons(eventRows,value,customer.value,isRelease);
    entries.push(...reasons);
    const card=document.createElement('section'),heading=document.createElement('h3');
    card.className='hold-pareto-month';heading.textContent=value;
    card.append(heading);area.append(card);
    if(!reasons.length){
-    const empty=document.createElement('p');empty.textContent='Hold 이력 없음';card.append(empty);continue;
+    const empty=document.createElement('p');empty.textContent=eventName+' 이력 없음';card.append(empty);continue;
    }
    const total=reasons.reduce((sum,row)=>sum+row.count,0);
-   const status=document.createElement('p');status.textContent='Hold '+total.toLocaleString()+'건';
+   const status=document.createElement('p');status.textContent=eventName+' '+total.toLocaleString()+'건';
    const frame=document.createElement('div'),plot=document.createElement('div'),canvas=document.createElement('canvas');
    frame.className='hold-pareto-scroll';plot.style.height=Math.max(230,reasons.length*29+65)+'px';
-   canvas.setAttribute('aria-label',value+' Hold 사유 Pareto');
+   canvas.setAttribute('aria-label',value+' '+eventName+' 사유 Pareto');
    plot.append(canvas);frame.append(plot);card.append(status,frame);
    let cumulative=0;
    const instance=new Chart(canvas,{
     type:'bar',data:{labels:reasons.map(row=>row.label),datasets:[
-     {label:'Hold 건수',data:reasons.map(row=>row.count),backgroundColor:'#1677bf',order:1},
+     {label:eventName+' 건수',data:reasons.map(row=>row.count),backgroundColor:isRelease?'#0c9285':'#1677bf',order:1},
      {label:'누적 비율',type:'line',xAxisID:'share',data:reasons.map(row=>100*(cumulative+=row.count)/total),
       borderColor:'#087d64',backgroundColor:'#087d64',order:0}
     ]},
     options:{
      indexAxis:'y',maintainAspectRatio:false,animation:false,
      plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>ctx.dataset.xAxisID==='share'?
-      '누적 비율 · '+ctx.raw.toFixed(1)+'%':'Hold · '+ctx.raw+'건'}}},
+      '누적 비율 · '+ctx.raw.toFixed(1)+'%':eventName+' · '+ctx.raw+'건'}}},
      scales:{
       x:{beginAtZero:true,ticks:{precision:0}},
       share:{axis:'x',position:'top',min:0,max:100,grid:{drawOnChartArea:false},ticks:{callback:v=>v+'%'}},
@@ -226,7 +229,7 @@ function renderMonthlyPareto(rows,now,onSelect){
      }
     }
    });
-   paretoCharts.push(instance);
+   charts.push(instance);
    const control=pickChart(instance,(keys,event)=>{
     const indices=new Set(keys.map(([index])=>index));
     const selected=reasons.filter((_,i)=>indices.has(i)).flatMap(group=>group.rows.map(entry=>entry.row));
@@ -239,7 +242,7 @@ function renderMonthlyPareto(rows,now,onSelect){
    },{dragSelection:true});
    views.push({canvas,control,reasons});
   }
-  $('#holdParetoStatus').textContent='막대: Hold 건수 · 선: 누적 비율';
+  element('Status').textContent='막대: '+eventName+' 건수 · 선: 누적 비율';
   details.hidden=!entries.length;
   const prior=reason.value,labels=new Map(entries.map(entry=>[entry.key,entry.label]));
   reason.replaceChildren(new Option('전체 사유',''),...[...labels].sort((a,b)=>a[1].localeCompare(b[1])).map(([key,label])=>new Option(label,key)));
@@ -257,7 +260,7 @@ function render(){
  const daily=balances(rows,now);
  let selectedLots=new Set(),selectedHoldRows=null,selectedDates=[],dailyControl,customerControl;
  const isSelected=row=>selectedHoldRows?selectedHoldRows.has(row):selectedLots.has(lotKey(row));
- const synchronizePareto=renderMonthlyPareto(rows,now,selectLots);
+ const synchronizeParetos=['hold','release'].map(kind=>renderMonthlyPareto(rows,now,selectLots,kind));
  const days=daily.days.map(row=>row.day);
  const sets=dailySeries(daily,[...new Set(all.map(row=>row.customer))].sort());
  const matchesDaily=(row,[index,series])=>{
@@ -267,13 +270,7 @@ function render(){
   if(key==='releases')return row.end&&dateOf(row.end)===date;
   return dateOf(row.start)<=date&&(!row.end||dateOf(row.end)>date);
  };
- const summary=$('#summary'),aged=$('#aged'),host=$('#detail');
- const summaryMatches=(row,[day,name])=>row.customer===name&&dateOf(row.start)<=day&&(!row.end||dateOf(row.end)>=day);
- const summaryControl=table(summary,['날짜','Customer','전일 이월 Lot','신규 Hold Lot','Hold Unit','당일 Release Lot','Release Unit','마감 미해제 Lot','미해제 Unit'],daily.summaryRows,[],{
-  onSelect:indices=>selectLots(rows.filter(row=>indices.some(i=>summaryMatches(row,daily.summaryRows[i]))),summary)
- });
- const active=remaining(rows,now),agedRows=active.filter(row=>age(row,now)>30);
- const agedControl=detail(aged,agedRows,now,{onSelect:indices=>selectLots(indices.map(i=>agedRows[i]),aged)});
+ const host=$('#detail'),active=remaining(rows,now);
  function show(){
   const dates=selectedDates.length?selectedDates:[now];
   const released=rows.filter(r=>r.end&&dateOf(r.end)<=now&&(dates.includes(dateOf(r.end))||dates.includes(dateOf(r.start))));
@@ -344,9 +341,7 @@ function render(){
    const activePicked=new Set(active.filter(isSelected).map(row=>row.customer));
    customerControl.selectWhere((i,j)=>j===0&&activePicked.has(ranked[i][0]));
   }
-  if(skip!==summary)summaryControl.selectWhere(i=>linked.some(row=>summaryMatches(row,daily.summaryRows[i])));
-  if(skip!==aged)agedControl.selectWhere(i=>isSelected(agedRows[i]));
-  synchronizePareto(selectedLots,skip);
+  synchronizeParetos.forEach(sync=>sync(selectedLots,skip));
   if(skip!==host||!picked.length){
    show();
    if(skip===host)host.querySelector('table')?.focus({preventScroll:true});
