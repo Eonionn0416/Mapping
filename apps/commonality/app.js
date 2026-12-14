@@ -841,7 +841,7 @@ function comparisonFill(row){
  const stops=colors.map((color,i)=>color+' '+100*i/colors.length+'% '+100*(i+1)/colors.length+'%');
  return 'linear-gradient(90deg,'+stops.join(',')+')';
 }
-function linkLotDetails(panel,members){
+function linkLotDetails(panel,members,outliersOnly=false){
  const gradeFor=trendGrade,labels=trendLabels;
  const scroller=panel.querySelector('.wrap'),rows=scroller.querySelectorAll('tbody tr');
  const caption=panel.querySelector('.active-lot'),halo=panel.querySelector('.lot-halo');
@@ -855,19 +855,31 @@ function linkLotDetails(panel,members){
   })));
  }
  const lotIndices=new Map();
- const keys=members.map((row,index)=>{
-  const lot=JSON.stringify([row.customer,C.norm(row.lot)]);
-  if(!lotIndices.has(lot))lotIndices.set(lot,index);
-  return lotIndices.get(lot);
+ const keys=new Array(members.length),selectable=[];
+ const comparisonRows=panel.classList.contains('window-selection');
+ members.forEach((lot,i)=>{
+  const grade=gradeFor(lot);
+  if(outliersOnly&&grade==='normal')return;
+  const row=rows[i],key=JSON.stringify([lot.customer,C.norm(lot.lot)]);
+  if(!lotIndices.has(key))lotIndices.set(key,i);
+  keys[i]=lotIndices.get(key);
+  selectable.push(i);
+  row.dataset.member=i;
+  row.dataset.grade=grade;
+  if(comparisonRows)row.style.setProperty('--comparison-row-fill',comparisonFill(lot));
+  row.tabIndex=0;
+  row.title=labels[grade];
+  row.setAttribute('aria-label',lot.lot+' · '+labels[grade]);
  });
+ if(!selectable.length)return;
  const selected=new Set(),order=[...lotIndices.values()];
  function paint(){
   const rings=[];
-  keys.forEach((key,i)=>{
-   const active=selected.has(key);
+  for(const i of selectable){
+   const active=selected.has(keys[i]);
    rows[i].classList.toggle('active-row',active);
    rows[i].setAttribute('aria-selected',active);
-  });
+  }
   for(const [svg,points] of charts){
    for(const {node,index,x,y} of points){
     const active=selected.has(keys[index]);
@@ -895,15 +907,6 @@ function linkLotDetails(panel,members){
   if(target.left<area.left)yieldScroll.scrollLeft+=target.left-area.left;
   else if(target.right>area.right)yieldScroll.scrollLeft+=target.right-area.right;
  }
- members.forEach((lot,i)=>{
-  const row=rows[i],grade=gradeFor(lot);
-  row.dataset.member=i;
-  row.dataset.grade=grade;
-  if(panel.classList.contains('window-selection'))row.style.setProperty('--comparison-row-fill',comparisonFill(lot));
-  row.tabIndex=0;
-  row.title=labels[grade];
-  row.setAttribute('aria-label',lot.lot+' · '+labels[grade]);
- });
  let suppressClick=false;
  for(const [svg,points] of charts){
   svg.tabIndex=0;
@@ -1076,7 +1079,7 @@ function selectionPanel(cohort,members,anchors=members,localPeers=null){
   +'</div>'+yieldTrend(members)+'</section>';
 }
 
-function windowPlot(members,stats,ownLabel,trend=false){
+function windowPlot(members,stats,ownLabel,trend=false,outliersOnly=false){
  const labels=trendLabels;
  const gradeFor=trendGrade;
  const plotTitle=trend?'공정 In time별 Window time':'선택 및 전후 Lot · In time별 Window time';
@@ -1105,24 +1108,32 @@ function windowPlot(members,stats,ownLabel,trend=false){
  const ticks=low===high?[low]:[low,(low+high)/2,high];
  for(const t of ticks)marks+='<text x="'+x(t)+'" y="228" text-anchor="middle">'+tickTime(t)+'</text>';
  for(const ref of refs)if(ref.stat.n)marks+='<path d="M'+bounds.left+' '+y(ref.stat.mean)+' H'+bounds.right+'" fill="none" stroke="'+ref.color+'" stroke-width="2" stroke-dasharray="'+ref.dash+'"/>';
+ let passiveDots='',selectableDots='';
  for(const {row,i,t} of points){
-  const grade=gradeFor(row),label=row.lot+' · '+row.start+' · '+fmt(row.hours)+' h · '+labels[grade];
+  const grade=gradeFor(row),xx=x(t),yy=y(row.hours);
+  if(outliersOnly&&grade==='normal'){
+   passiveDots+='<circle class="lot-dot" cx="'+xx+'" cy="'+yy+'" r="5"/>';
+   continue;
+  }
+  const label=row.lot+' · '+row.start+' · '+fmt(row.hours)+' h · '+labels[grade];
   const localMark=row.local?.p!=null&&row.local.p<.05?'<circle r="8" fill="none" stroke="#b26012" stroke-width="2"/>':'';
-  marks+='<g class="lot-point" role="button" tabindex="0" aria-pressed="false" aria-label="'+esc(label)+'" data-grade="'+grade+'" data-member="'+i+'" data-x="'+x(t)+'" data-y="'+y(row.hours)+'" transform="translate('+x(t)+' '+y(row.hours)+')"><title>'
+  selectableDots+='<g class="lot-point" role="button" tabindex="0" aria-pressed="false" aria-label="'+esc(label)+'" data-grade="'+grade+'" data-member="'+i+'" data-x="'+xx+'" data-y="'+yy+'" transform="translate('+xx+' '+yy+')"><title>'
    +esc(label+' · 전체 p '+printP(row.all.p)+' / 고객 p '+printP(row.own.p)+(row.local?' / Select p '+printP(row.local.p):''))+'</title><circle r="9" fill="transparent"/>'+((grade==='all'||grade==='both')?'<path class="lot-dot diamond" d="M0 -6 6 0 0 6 -6 0Z"/>'+(grade==='both'?'<circle class="both-core" r="2.5" fill="#bb263e"/>':''):'<circle class="lot-dot" r="5"/>')+localMark+'</g>';
  }
+ if(passiveDots)marks+='<g pointer-events="none" aria-hidden="true">'+passiveDots+'</g>';
+ marks+=selectableDots;
  marks+='<path class="lot-halo" fill="none" stroke="#163b65" stroke-width="2" pointer-events="none"/>';
  const legend=refs.map(ref=>'<span><i style="color:'+ref.color+'"></i>'+ref.label+' 평균 '+fmt(ref.stat.mean)+' h ('+ref.stat.n+' 작업)</span>').join('');
  return '<figure class="window-plot"><figcaption>'+plotTitle+'</figcaption><svg role="group" aria-label="'+plotTitle+'" viewBox="0 0 '+plotWidth+' 258" font-size="13" fill="#475b70"><text x="12" y="17">시간 (h)</text>'
   +marks+'<text x="'+plotWidth/2+'" y="249" text-anchor="middle">In time (KST)</text></svg><div class="window-key"><span><b style="color:#156ebb">●</b> '+labels.normal+'</span><span><b class="own-key">●</b> '+labels.own+'</span><span><b class="all-key">◆</b> '+labels.all+'</span><span><b class="both-dot"></b> 두 기준 모두</span>'+(stats.local?'<span><b style="color:#b26012">○</b> Select 유의차</span>':'')+legend+'</div>'+(trend?'':'<small>전체 고객·동일 고객 비교는 조회 기간 기준입니다. 점선과 그룹 행 평균은 선택한 모 Lot의 작업을 제외합니다.</small>')+'<output class="active-lot" aria-live="polite"></output></figure>';
 }
 
-function renderProcessCard(card,rows,title){
+function renderProcessCard(card,rows,title,outliersOnly){
  const result=(r,hours)=>Number.isFinite(r.p)?printP(r.p)+(r.p<.05?(r.peerMean<hours?' ↑':' ↓'):''):'—';
  const records=rows.map(r=>[r.customer,r.lot,r.device||'—',(r.usedMachines.join(' · ')||'—')+(r.machineParent?' (모 Lot '+r.machineParent+')':''),r.start,r.end,r.hours,result(r.all,r.hours),result(r.own,r.hours)]);
  const headers=['Customer','Lot','Device','장비 #','In time','Out time','Window (h)','전체 고객 p','동일 고객 p'];
- card.innerHTML='<h3>'+esc(title)+'</h3><div class="lot-layout">'+windowPlot(rows,{all:{},own:{}},'',true)+table(headers,records)+'</div>';
- linkLotDetails(card,rows);
+ card.innerHTML='<h3>'+esc(title)+'</h3><div class="lot-layout">'+windowPlot(rows,{all:{},own:{}},'',true,outliersOnly)+table(headers,records)+'</div>';
+ linkLotDetails(card,rows,outliersOnly);
 }
 
 let activeSheet='Commonality',trendRequest=0,trendObserver=null;
@@ -1158,6 +1169,7 @@ async function renderTrendSheet(){
   refreshTrendTabs(eq.records);
   const groups=windowCohorts(mergedWindows(),eq.records,settings);
   const cards=new Map(),pending=new Map();
+  const allSheet=customer==='All';
   let autoOpened=0;
   const observer='IntersectionObserver' in window?new IntersectionObserver(entries=>{
    if(seq!==trendRequest)return;
@@ -1165,7 +1177,7 @@ async function renderTrendSheet(){
     if(!entry.isIntersecting||!pending.has(entry.target))continue;
     observer.unobserve(entry.target);
     const {rows,title}=pending.get(entry.target);
-    renderProcessCard(entry.target,rows,title);
+    renderProcessCard(entry.target,rows,title,allSheet);
     pending.delete(entry.target);
    }
   },{rootMargin:'300px 0px'}):null;
@@ -1173,9 +1185,8 @@ async function renderTrendSheet(){
   function mount(card,rows,title){
    if(card.children.length>1)return;
    if(observer){pending.set(card,{rows,title});observer.observe(card);}
-   else renderProcessCard(card,rows,title);
+   else renderProcessCard(card,rows,title,allSheet);
   }
-  const allSheet=customer==='All';
   const nav=document.createElement('nav'),content=document.createElement('div');
   if(allSheet){
    host.classList.add('process-browser');
@@ -1217,7 +1228,7 @@ async function renderTrendSheet(){
    content.style.gridColumn='2';content.style.gridRow='1';
    nav.addEventListener('click',()=>empty.hidden=content.childElementCount>0);
   }
-  const count=allSheet?' · 유의차 공정 '+autoOpened+'개 자동 선택':'';
+  const count=allSheet?' · 유의차 공정 '+autoOpened+'개 자동 선택 · 유의차 Lot만 선택 가능':'';
   status.textContent=(cards.size?cards.size+'개 공정'+count+' · 보정 p < 0.05 · ↑ 오래 걸림 / ↓ 미리 나옴':'이 기간에 완료된 공정 Window time이 없습니다.')+(eq.error?' · '+eq.error:'');
  }catch(error){if(seq===trendRequest)status.textContent='공정 이력 조회 실패 · '+error.message;}
 }
