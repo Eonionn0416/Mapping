@@ -7,6 +7,14 @@ import {leadNumber} from '../dedicated-machine-list/machine-core.js?v=20261211-b
 
 const normalize = value => String(value ?? '').trim().toUpperCase();
 
+function deviceLeadKeys(device) {
+ const exact = normalize(device);
+ const family = /^(M88DR\d+RCD\d{2})(?:[A-Z]\d+)?(?:-\d+[A-Z]*)?$/.exec(exact)?.[1];
+ if (!family) return [exact];
+ const model = exact.replace(/(-\d+)[A-Z]+$/, '$1');
+ return [exact, 'model:' + model, 'family:' + family];
+}
+
 function indexLeadCounts(records) {
  const index = new Map();
  for (const record of records) {
@@ -15,16 +23,16 @@ function indexLeadCounts(records) {
   const lead = leadNumber(leadCode);
   if (!lead) continue;
   const devices = record.devices?.length ? record.devices : String(record.device || '').split(/[,;\r\n]+/);
-  for (const device of devices.map(normalize).filter(Boolean)) {
-   if (!index.has(device)) index.set(device, []);
-   index.get(device).push({pkg, lead});
+  for (const key of devices.filter(device => normalize(device)).flatMap(deviceLeadKeys)) {
+   if (!index.has(key)) index.set(key, []);
+   index.get(key).push({pkg, lead});
   }
  }
  return index;
 }
 
 function vmLead(index, row) {
- const matches = index.get(normalize(row.device)) || [];
+ const matches = deviceLeadKeys(row.device).map(key => index.get(key)).find(Boolean) || [];
  const samePackage = matches.filter(match => match.pkg === normalize(row.pk));
  const leads = new Set((samePackage.length ? samePackage : matches).map(match => match.lead));
  return leads.size === 1 ? [...leads][0] : '';

@@ -1,7 +1,7 @@
 import {pickChart,pickTable} from '../../shared/trend-selection.js?v=20261202-mnt';
 import {show as showEquipment,ingest as ingestEquipment} from '../../shared/equipment-store.js?v=118';
 import * as Archive from './report-archive.js?v=109';
-import {mountVM} from './vm.js?v=20261214-vm-lead';
+import {mountVM} from './vm.js?v=20261214-vm-lead-rcd';
 import {yieldAxis,yieldReferences,referenceLines,yieldNumbers} from './yield-chart.js?v=20261211-weekly-qty';
 import * as C from './core.js?v=102';
 import {connection,rows as cloudRows,hash} from '../../shared/qa-cloud.js?v=85';
