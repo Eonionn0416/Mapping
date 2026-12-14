@@ -1,6 +1,7 @@
 import {pickChart,pickTable} from '../../shared/trend-selection.js?v=20261202-mnt';
 import {show as showEquipment,ingest as ingestEquipment} from '../../shared/equipment-store.js?v=118';
-import * as Archive from './report-archive.js?v=109';
+import * as Archive from './report-archive.js?v=20261214-quarter';
+import {mountQuarter} from './quarter.js?v=20261214';
 import {mountVM} from './vm.js?v=20261214-vm-lead-rcd';
 import {yieldAxis,yieldReferences,referenceLines,yieldNumbers} from './yield-chart.js?v=20261211-weekly-qty';
 import * as C from './core.js?v=102';
@@ -16,6 +17,7 @@ async function cacheWeekly(){
 const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'),today=new Date(),start=new Date(today);start.setMonth(start.getMonth()-2);$('from').value=iso(start);$('to').value=iso(today);
 function table(head,rs){return '<div class="wrap"><table><thead><tr>'+head.map(v=>'<th>'+esc(v)+'</th>').join('')+'</tr></thead><tbody>'+rs.map(r=>'<tr>'+r.map(v=>'<td>'+esc(fmt(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';}
 const vmUI=mountVM({esc,table,fmt,onChange:lot});
+const quarterUI=mountQuarter({lots:()=>data,table});
 function render(){
  if(!$('minScale').checkValidity()){$('minScale').reportValidity();return;}
  charts.forEach(c=>c.destroy());charts=[];$('charts').replaceChildren();
@@ -68,7 +70,7 @@ function render(){
   resets.push(detail.resetLots);draw(allWeek,'evi');
  }
  if(!groups.size)$('charts').textContent='조회 기간에 해당하는 데이터가 없습니다.';
- reportList();lot();
+ reportList();lot();quarterUI.render();
 }
 function lot(){const q=C.norm($('lot').value);if(!q){$('lotResult').textContent='Lot No를 입력하고 조회하세요.';return;}const rr=data.filter(r=>C.norm(r.lot)===q);$('lotResult').innerHTML=rr.length?table(['NOTE Date','PART No','PK','LEAD','Lot','INV.Q','ACT.Q','C/V.Q',...C.stages.flatMap(s=>[s[1],s[1].replace(' %',' Qty')])],rr.map(r=>[r.date,r.device,r.pk,r.lead,r.lot,r.invQty,r.actQty,r.cvQty,...C.stages.flatMap(([k])=>[r.rates[k],r.qty[k]])])):'해당 Lot 기록이 없습니다.';$('lotResult').innerHTML='<h3>Weekly Yield</h3>'+$('lotResult').innerHTML+vmUI.result(q);const eq=document.createElement('section');eq.className='card';$('lotResult').append(eq);showEquipment(eq,'MNT',[q]);}
 async function save(incoming){const db=await connection();for(let i=0;i<incoming.length;i+=300){const b=writeBatch(db);for(const r of incoming.slice(i,i+300))b.set(doc(db,'mntYieldRecords',await hash(r.id)),r);await b.commit();}}
@@ -76,9 +78,20 @@ async function importReport(file){const bytes=await file.arrayBuffer();const sta
 async function ingest(file){if(/^MNT_YLD_RPT_/i.test(file.name))return vmUI.ingest(file);if(busy)throw Error('가져오기 중입니다.');busy=true;try{const wb=XLSX.read(await file.arrayBuffer(),{type:'array',raw:true}),result=[];let skipped=0;for(const name of wb.SheetNames){try{const parsed=C.parse(XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:'',raw:true}),file.name);result.push(...parsed.rows);skipped+=parsed.skipped;}catch(e){if(wb.SheetNames.length===1)throw e;}}if(!result.length)throw Error('MNT Yield 데이터가 없습니다.');const remote=await cloudRows('mntYieldRecords'),next=C.merge(remote,data,result),ids=new Set(result.map(r=>r.id));await save(next.filter(r=>ids.has(r.id)));data=next;await cacheWeekly();render();$('status').textContent=file.name+' · '+result.length+'행 Firestore 저장 완료'+(skipped?' · NOTE 날짜 없는 '+skipped+'행 제외':'');}catch(e){$('status').textContent='가져오기 실패: '+e.message;throw e;}finally{busy=false;}}
 async function reload(){if(busy)return;busy=true;try{data=C.merge(data,await cloudRows('mntYieldRecords'));await cacheWeekly();render();$('status').textContent=data.length+'개 저장 기록';}catch(e){$('status').textContent='Local 이력 표시 · Firestore 조회 실패: '+e.message;}finally{busy=false;}}
 document.querySelector('.upload-button').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('files').click();}};
-$('files').onchange=async e=>{for(const f of e.target.files)try{await importReport(f);}catch{}e.target.value='';};$('drop').ondragover=e=>e.preventDefault();$('drop').ondrop=async e=>{e.preventDefault();for(const f of e.dataTransfer.files)try{await importReport(f);}catch{}};$('reload').onclick=()=>{reload();vmUI.load(true);};for(const id of ['from','to','device','trendGroup','minScale'])$(id).onchange=render;$('find').onclick=lot;$('lot').onkeydown=e=>{if(e.key==='Enter')lot();};function tab(isLot){$('vmPanel').hidden=true;$('vmTab').classList.remove('active');$('weekly').hidden=isLot;$('lotPanel').hidden=!isLot;$('lotTab').classList.toggle('active',isLot);$('weeklyTab').classList.toggle('active',!isLot);if(!isLot)requestAnimationFrame(()=>charts.forEach(c=>c.resize()));}$('weeklyTab').onclick=()=>tab(false);$('lotTab').onclick=()=>tab(true);const query=new URLSearchParams(location.search).get('qaLot');if(query){$('lot').value=query;tab(true);}render();reload();QAAutoMail.startMany([{group:'mclist',label:'장비 이력',ready:()=>!busy,importer:async file=>{await ingestEquipment(file);lot();}},{group:'mntyield',label:'Weekly Yield',ready:()=>!busy,importer:importReport},{group:'mntvm',label:'VM Yield',ready:vmUI.ready,importer:importReport}],{label:'MNT Yield 자동 가져오기'});
+$('files').onchange=async e=>{for(const f of e.target.files)try{await importReport(f);}catch{}e.target.value='';};$('drop').ondragover=e=>e.preventDefault();$('drop').ondrop=async e=>{e.preventDefault();for(const f of e.dataTransfer.files)try{await importReport(f);}catch{}};$('reload').onclick=()=>{reload();vmUI.load(true);};for(const id of ['from','to','device','trendGroup','minScale'])$(id).onchange=render;$('find').onclick=lot;$('lot').onkeydown=e=>{if(e.key==='Enter')lot();};function tab(mode){
+ const tabs={weekly:['weekly','weeklyTab'],lot:['lotPanel','lotTab'],vm:['vmPanel','vmTab'],quarter:['quarterPanel','quarterTab']};
+ for(const [key,[panel,button]] of Object.entries(tabs)){
+  $(panel).hidden=mode!==key;
+  $(button).classList.toggle('active',mode===key);
+ }
+ if(mode==='weekly')requestAnimationFrame(()=>charts.forEach(c=>c.resize()));
+ if(mode==='vm')vmUI.show();
+ if(mode==='quarter')quarterUI.show();
+}
+$('weeklyTab').onclick=()=>tab('weekly');$('lotTab').onclick=()=>tab('lot');const query=new URLSearchParams(location.search).get('qaLot');if(query){$('lot').value=query;tab('lot');}render();reload();QAAutoMail.startMany([{group:'mclist',label:'장비 이력',ready:()=>!busy,importer:async file=>{await ingestEquipment(file);lot();}},{group:'mntyield',label:'Weekly Yield',ready:()=>!busy,importer:importReport},{group:'mntvm',label:'VM Yield',ready:vmUI.ready,importer:importReport}],{label:'MNT Yield 자동 가져오기'});
 
-$('vmTab').onclick=()=>{tab(false);$('weekly').hidden=true;$('vmPanel').hidden=false;$('weeklyTab').classList.remove('active');$('vmTab').classList.add('active');vmUI.show();};
+$('vmTab').onclick=()=>tab('vm');
+$('quarterTab').onclick=()=>tab('quarter');
 
 function showWeeklyLots(w,stage,target){
  const title=$('trendGroup').value==='ld'?'LD '+w.lead:w.device+' · PK '+w.pk+' · LEAD '+w.lead;

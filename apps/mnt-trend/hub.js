@@ -1,18 +1,19 @@
 const $=s=>document.querySelector(s);
 
-const frames={},fitFrames={},tabs=['Lot 통합 조회','Weekly Trend','VM Yield','CPK Trend','PO History'];
+const frames={},fitFrames={},tabs=['Lot 통합 조회','Weekly Trend','VM Yield','CPK Trend','PO History','Quarter Trend'];
 let active=1,uploadTarget;
+function frameKey(index){return index===3?"cpk":index===4?"po":"yield";}
 function selectTab(index){
- active=index;if(index>0)$("#reportType").value=index<3?"yield":index===3?"cpk":"po";[...$('nav').children].forEach((b,i)=>b.setAttribute('aria-current',i===index));
+ active=index;const key=frameKey(index);$("#hubUpload").hidden=index===5;if(index>0)$("#reportType").value=key;[...$('nav').children].forEach((b,i)=>b.setAttribute('aria-current',i===index));
  $('form').hidden=index!==0;$('#extra').hidden=index!==0;
- for(const [k,f] of Object.entries(frames))f.hidden=k!==(index<3?'yield':index===3?'cpk':'po');
+ for(const [k,f] of Object.entries(frames))f.hidden=k!==key;
  const doc=frames.yield?.contentDocument;doc?.body?.classList.toggle('lookup',index===0);
- doc?.getElementById(['lotTab','weeklyTab','vmTab'][index])?.click();
- requestAnimationFrame(()=>fitFrames[index<3?'yield':index===3?'cpk':'po']?.());
+ doc?.getElementById(['lotTab','weeklyTab','vmTab',null,null,'quarterTab'][index])?.click();
+ requestAnimationFrame(()=>fitFrames[key]?.());
 }
 tabs.forEach((t,i)=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>selectTab(i);$('nav').append(b)});
 for(const [key,path] of Object.entries({yield:'mnt-yield-trend',cpk:'mnt-cpk-trend',po:'mnt-po-history'})){
- const f=document.createElement('iframe');frames[key]=f;f.title=path;f.src='../'+path+'/?mntHub=1&v=20261203-stage-offset-labels';
+ const f=document.createElement('iframe');frames[key]=f;f.title=path;f.src='../'+path+'/?mntHub=1&v='+ (key==='yield'?'20261214-quarter':'20261203-stage-offset-labels');
  f.onload=()=>{const d=f.contentDocument;const style=d.createElement('style');style.textContent='body{background:transparent!important}main{padding:0!important;margin:0!important;max-width:none!important}.lookup #drop,.lookup .report-download,.lookup #lotPanel>.filters,.lookup #lotPanel>h2,body:has(#lotTab) nav{display:none!important}a[href*="customer-quality-trend"],main h1,#lotTab,#weeklyTab,#vmTab,#lotPanel #lot,#lotPanel #find{display:none!important}';d.head.append(style);
  const upload=d.querySelector('#drop,#dropZone,.upload');
  if(upload){
