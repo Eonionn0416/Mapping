@@ -18,6 +18,16 @@ export function episodes(events){
  }));
 }
 export function dateOf(stamp){return stamp.slice(0,4)+'-'+stamp.slice(4,6)+'-'+stamp.slice(6,8)}
+export function lotTimeline(rows, query){
+ const normalize=value=>String(value??'').trim().replace(/\s+/g,' ').toUpperCase();
+ const lot=normalize(query);
+ if(!lot)return [];
+ return rows.filter(row=>normalize(row.lot)===lot).flatMap(row=>{
+  const events=[{row,stamp:row.start,status:'Hold',comment:row.reason||row.code}];
+  if(row.end)events.push({row,stamp:row.end,status:'Released',comment:row.releaseComment});
+  return events;
+ }).sort((a,b)=>a.stamp.localeCompare(b.stamp)||a.row.start.localeCompare(b.row.start));
+}
 export function age(r,date){return Math.floor((Date.parse(date)-Date.parse(dateOf(r.start)))/86400000)}
 export function remaining(rows,date){return rows.filter(r=>dateOf(r.start)<=date&&(!r.end||dateOf(r.end)>date)).sort((a,b)=>a.start.localeCompare(b.start))}
 export function summary(rows){

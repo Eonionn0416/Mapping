@@ -1,10 +1,11 @@
 import {pickChart,pickTable} from '../../shared/trend-selection.js?v=20261207-horizontal-hold';
 import {publish,history} from '../../shared/report-history.js';
-import {episodes,balances,remaining,age,dateOf} from './core.js?v=20261207-release-comment';
+import {episodes,balances,remaining,age,dateOf,lotTimeline} from './core.js?v=20261214-lot-history';
 const $=s=>document.querySelector(s),collection='qaMesHoldEvents',today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});
 const importWorker=window.parent!==window&&new URLSearchParams(location.search).has('qaImportWorker');
 let all=[],chart,customerChart,paretoCharts=[];
 const showApl=$('#showApl');
+let historyQuery='',overviewDirty=true;
 
 function visibleRows(){
  return showApl.checked?all:all.filter(row=>row.customer.trim().toUpperCase()!=='APL');
@@ -52,6 +53,26 @@ function table(host,headers,rows,styles=[],selection){
  const b=t.createTBody();rows.forEach((values,i)=>{const tr=b.insertRow();tr.className=styles[i]||'';for(const v of values)tr.insertCell().textContent=typeof v==='number'?v.toLocaleString():v||'—'});
  host.replaceChildren(t);if(!rows.length)host.append('해당 Lot 없음');
  return pickTable(t,selection);
+}
+function renderLotHistory(){
+ const host=$('#lotHistoryRows'),status=$('#lotHistoryStatus');
+ host.replaceChildren();
+ if(!historyQuery){status.textContent='Lot 번호를 입력해 주세요.';return;}
+ const timeline=lotTimeline(all,historyQuery);
+ if(!timeline.length){status.textContent='해당 Lot의 Hold 이력이 없습니다.';return;}
+ status.textContent=historyQuery+' · '+timeline.length+'개 이벤트';
+ const dateTime=stamp=>dateOf(stamp)+(stamp.length>=14?' '+stamp.slice(8,10)+':'+stamp.slice(10,12)+':'+stamp.slice(12,14):'');
+ table(host,['발생 일시','상태','공정','Customer','Lot','Device','Unit Qty','Hold 사유 / Release Comment'],timeline.map(({row,stamp,status,comment})=>[
+  dateTime(stamp),status,operationLabel(row.operation),row.customer,row.lot,row.device,row.qty,comment
+ ]),timeline.map(event=>event.status==='Hold'?'hold-current':'hold-released'));
+}
+function showHistory(open){
+ $('#holdOverview').hidden=open;
+ $('#lotHistory').hidden=!open;
+ $('#overviewTab').setAttribute('aria-current',String(!open));
+ $('#historyTab').setAttribute('aria-current',String(open));
+ if(open)renderLotHistory();
+ else if(overviewDirty){render();overviewDirty=false;}
 }
 function detail(host,rows,date,selection){
  const control=table(host,['Customer','Lot','Device','공정','Hold date','경과일','Unit Qty','Hold 사유'],rows.map(r=>[r.customer,r.lot,r.device,operationLabel(r.operation),dateOf(r.start),age(r,date),r.qty,r.reason||r.code]),rows.map(r=>age(r,date)>30?'aged':''),selection);
@@ -346,7 +367,9 @@ function refreshView(){
  const select=$('#customers'), last=select.value;
  select.replaceChildren(new Option('전체 고객',''),...customers.map(customer=>new Option(customer,customer)));
  select.value=customers.includes(last)?last:'';
- render();
+ overviewDirty=true;
+ if(!$('#holdOverview').hidden){render();overviewDirty=false;}
+ if(!$('#lotHistory').hidden)renderLotHistory();
  $('#status').textContent=visible.length+'건의 Hold 이력';
 }
 function update(events){
@@ -371,10 +394,19 @@ if(importWorker){
   rendered=true;
  }).catch(()=>{});
  const reload=$('#reload');
+ const historyReload=$('#historyReload');
+ const historyInput=$('#historyLot');
+ $('#overviewTab').onclick=()=>showHistory(false);
+ $('#historyTab').onclick=()=>{showHistory(true);historyInput.focus();};
+ $('#lotHistoryForm').onsubmit=event=>{event.preventDefault();historyQuery=historyInput.value.trim();renderLotHistory();};
+ const linkedLot=new URLSearchParams(location.search).get('qaLot')?.trim();
+ if(linkedLot){historyQuery=historyInput.value=linkedLot;showHistory(true);}
  async function refresh(){
   if(refreshing)return;
   refreshing=true;
   reload.disabled=true;
+  historyReload.disabled=true;
+  if(!$('#lotHistory').hidden&&!rendered)$('#lotHistoryStatus').textContent='Hold 이력을 불러오는 중입니다.';
   try{
    await cacheReady;
    const list=await history(collection);
@@ -386,13 +418,17 @@ if(importWorker){
     changed=true;
    }
    if(changed||!rendered){update([...events.values()]);rendered=true;}
-   else $('#status').textContent=visibleRows().length+'건의 Hold 이력';
+   else {
+    $('#status').textContent=visibleRows().length+'건의 Hold 이력';
+    if(!$('#lotHistory').hidden)renderLotHistory();
+   }
    if(changed)await cacheEvents();
-  }catch(error){$('#status').textContent=error.message;}
-  finally{refreshing=false;reload.disabled=false;}
+  }catch(error){$('#status').textContent=error.message;$('#lotHistoryStatus').textContent='Hold 이력 조회 실패 · '+error.message;}
+  finally{refreshing=false;reload.disabled=false;historyReload.disabled=false;}
  }
  $('#customers').onchange=render;
  showApl.onchange=refreshView;
  reload.onclick=refresh;
+ historyReload.onclick=refresh;
  refresh();
 }
