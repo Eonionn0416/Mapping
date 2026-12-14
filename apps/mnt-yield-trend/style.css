@@ -34,3 +34,5 @@ nav button:focus-visible{outline:2px solid #1268ba;outline-offset:-3px}
 .quarter-grid .chart{height:330px;margin-bottom:12px}
 .quarter-chart-scroll{overflow-x:auto}
 #quarterStatus:empty{display:none}
+#aoqRows{display:flex;flex:1;min-height:0}
+#aoqRows>.wrap{flex:1;max-height:none;overflow:auto;overscroll-behavior:contain}

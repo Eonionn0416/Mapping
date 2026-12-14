@@ -17,6 +17,7 @@ function Classify($subject){
  '^\[\d{4}-\d{2}-\d{2}\]\s*Montage VM Yield Report$' {return @('MNT VM','VM Yield')}
  '^BDR_SCK_FC_ASSY_YIELD_\d{4}$' {return @('Austin Top7','Top 7')}
 
+ '^Montage AOQ report\s*[–—-]\s*\d{8}$' {return @('MNT AOQ','AOQ Report')}
  '^Montage\s*:?\s*Weekly Yield Report for\s+\d{1,2}/\d{1,2}/\d{4}$' {return @('MNT Yield','Weekly Yield')}
  '^MNT\s+Report[_ ](?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)[\x27\u2019]\d{2,4}$' {return @('MNT','CPK Report')}
  '^AUSTIN WIP REPORT\s*[–-]\s*\d{4}-\d{2}-\d{2}\s+\d{2}:?\s*\d{2}$' {return @('Austin WIP & Yield','WIP')}
@@ -46,6 +47,7 @@ function SaveYieldMail($mail,$kind){
  if($kind -eq 'qct'){$target=Join-Path $base 'QCT related';$archive=$target;$pattern='^QCT_Trigger_Limit_1%_over_Lot_List_\d{8}\.csv$'}
  if($kind -eq 'Cycle time'){$target=Join-Path $base 'Cycle time';$archive=$target;$pattern='^ASSY_CT_START_\d+\.csv$'}
  if($kind -eq 'MC List'){$target=Join-Path $base 'MC List';$archive=$target;$pattern='^SCK_EQUIP_LIST_BY_LOT\d+\.csv$'}
+ if($kind -eq 'MNT AOQ'){$target=Join-Path $base 'MNT AOQ';$archive=$target;$pattern='^Montage AOQ report[_ -]+(?:\d{8}|\d{6})\.(csv|xlsx|xls)$'}
  if($kind -eq 'MNT Yield'){$target=Join-Path $base 'MNT Yield';$pattern='^YIELD_SCMO31W_\d+\.(csv|xlsx|xls)$'}
  if($kind -eq 'Austin Top7'){$archive=Join-Path $root '[Customer] Austin\[0] Weekly\Auto mail Top7 defect';$pattern='^BDR_SCK_FC_ASSY_YIELD_\d{4}\.xlsx?$'}
  foreach($dir in @($archive,$target) | Select-Object -Unique){[IO.Directory]::CreateDirectory($dir)|Out-Null}
@@ -113,8 +115,8 @@ function SaveMail($mail){
  if($mail.Class -eq 43 -and (SaveMesHold $mail)){return}
  SaveCSRMail $mail
  if($mail.Class -ne 43){return};$route=Classify $mail.Subject;if(!$route -and (SenderSmtp $mail) -eq 'anne.li@montage-tech.com'){$route=@('MNT PO','Orders')};if(!$route){foreach($attachment in $mail.Attachments){if($attachment.FileName -match '^Sandisk_Cycle_Time REPORT_\d{8}\.xlsx$'){$route=@('sanct','Report');break}}};if(!$route){return}
- if($route[0] -notin @('MNT','MNT PO','MNT Yield','MNT VM','sanct','ctlot','saninv','sanpcb','sannbm','qct','Austin Top7','MC List','Cycle time') -and $mail.ReceivedTime -lt (Get-Date).AddDays(-30)){return}
- if($route[0] -in @('MNT Yield','MNT VM','sanct','ctlot','saninv','sanpcb','sannbm','qct','Austin Top7','MC List','Cycle time')){SaveYieldMail $mail $route[0];return}
+ if($route[0] -notin @('MNT','MNT PO','MNT Yield','MNT VM','MNT AOQ','sanct','ctlot','saninv','sanpcb','sannbm','qct','Austin Top7','MC List','Cycle time') -and $mail.ReceivedTime -lt (Get-Date).AddDays(-30)){return}
+ if($route[0] -in @('MNT Yield','MNT VM','MNT AOQ','sanct','ctlot','saninv','sanpcb','sannbm','qct','Austin Top7','MC List','Cycle time')){SaveYieldMail $mail $route[0];return}
  $received=$mail.ReceivedTime.ToString('yyyyMMdd_HHmmss');$dest=Join-Path $base ($route[0]+'\'+$route[1]+'\'+$received)
  for($i=1;$i -le $mail.Attachments.Count;$i++){
   $a=$mail.Attachments.Item($i);$name=[IO.Path]::GetFileName($a.FileName);if($route[0] -eq 'MNT Yield'){if($name -notmatch '\.(csv|xlsx|xls)$'){continue};$dest=Join-Path $base 'MNT Yield'}elseif($name -notmatch '\.xlsx?$'){continue}

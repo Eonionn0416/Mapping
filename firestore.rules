@@ -159,6 +159,75 @@ service cloud.firestore {
       allow read: if signedIn();
       allow create, update: if signedIn() && request.resource.data.wo is string && request.resource.data.po is string && request.resource.data.fields is map && request.resource.data.date is string;
     }
+    match /mntYieldRecords/{id} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.resource.data.device is string && request.resource.data.lot is string && request.resource.data.date is string && request.resource.data.rates is map && request.resource.data.qty is map;
+    }
+    match /mntVMYieldRecords/{id} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.resource.data.device is string && request.resource.data.lot is string && request.resource.data.date is string && request.resource.data.reportDate is string && request.resource.data.ww is string;
+    }
+    match /csrVersions/{id} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.resource.data.digest is string && request.resource.data.chunkCount is int && request.resource.data.savedAtText is string;
+      match /chunks/{chunkId} {
+        allow read: if signedIn();
+        allow create, update: if signedIn() && request.resource.data.index is int && request.resource.data.data is string && request.resource.data.data.size() <= 90000;
+      }
+    }
+    match /equipmentRecords/{id} {
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && request.resource.data.customer is string
+        && request.resource.data.lot is string
+        && request.resource.data.process is string
+        && request.resource.data.machines is list
+        && request.resource.data.machines.size() > 0
+        && request.resource.data.machines.size() < 100
+        && request.resource.data.date is string
+        && request.resource.data.file is string;
+    }
+
+    // MNT AOQ uses immutable chunks and a report manifest keyed by the source filename.
+    match /mntAOQReports/{reportId} {
+      function validManifest(data) {
+        return reportId.matches('[0-9a-f]{64}')
+          && data.keys().hasOnly(['key','digest','parts'])
+          && data.key is string && data.key.size() <= 100
+          && data.key.matches('(?i)Montage AOQ report[_ -]+[0-9]{6,8}(_[a-f0-9]{12})?[.](csv|xlsx?)')
+          && data.digest is string && data.digest.matches('[0-9a-f]{64}')
+          && data.parts is int && data.parts > 0 && data.parts <= 100;
+      }
+      allow read: if signedIn();
+      allow create: if signedIn() && validManifest(request.resource.data);
+      allow update: if signedIn() && validManifest(request.resource.data)
+        && request.resource.data.key == resource.data.key;
+      match /parts/{part} {
+        function validPart(data) {
+          return reportId.matches('[0-9a-f]{64}') && part.matches('[0-9a-f]{64}-[0-9]{1,2}')
+            && data.keys().hasOnly(['text']) && data.text is string
+            && data.text.size() > 0 && data.text.size() <= 320000;
+        }
+        allow read: if signedIn();
+        allow create: if signedIn() && validPart(request.resource.data);
+        allow update: if signedIn() && validPart(request.resource.data) && request.resource.data == resource.data;
+      }
+    }
+
+    match /{reports}/{reportId} {
+      allow read: if request.auth != null && reports in ['qaCycleReports','qaAustinSnapshots','qaSanInventory','qaQctLoss','qaSanCycleSnapshots','qaMesHoldEvents'];
+      allow create, update: if request.auth != null && reports in ['qaCycleReports','qaAustinSnapshots','qaSanInventory','qaQctLoss','qaSanCycleSnapshots','qaMesHoldEvents']
+        && request.resource.data.keys().hasOnly(['key','digest','parts'])
+        && request.resource.data.key is string && request.resource.data.digest.matches('[0-9a-f]{64}')
+        && request.resource.data.parts is int && request.resource.data.parts > 0 && request.resource.data.parts <= 4096;
+      match /parts/{part} {
+        allow read: if request.auth != null && reports in ['qaCycleReports','qaAustinSnapshots','qaSanInventory','qaQctLoss','qaSanCycleSnapshots','qaMesHoldEvents'];
+        allow create, update: if request.auth != null && reports in ['qaCycleReports','qaAustinSnapshots','qaSanInventory','qaQctLoss','qaSanCycleSnapshots','qaMesHoldEvents']
+          && part.matches('[0-9a-f]{64}-[0-9]+') && request.resource.data.keys().hasOnly(['text'])
+          && request.resource.data.text is string && request.resource.data.text.size() <= 320000;
+      }
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

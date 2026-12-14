@@ -7,7 +7,7 @@
   ['NPI Status','npi-status/',['npi']],
   ['Dedicated Machine','dedicated-machine-list/',['dedicated']],
   ['MTK','mtk-yield-trend/',['mtk']],
-  ['MNT Yield / VM','mnt-yield-trend/',['mntyield','mntvm']],
+  ['MNT Yield / VM / AOQ','mnt-yield-trend/',['mntyield','mntvm','mntaoq']],
   ['MNT CPK','mnt-cpk-trend/',['mnt']],
   ['MNT PO','mnt-po-history/',['mntpo']],
   ['MNT Hold','mnt-hold-list/',['hold']],
