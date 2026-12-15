@@ -2,13 +2,14 @@
 const $=id=>document.getElementById(id);
 let base=null,revisions=[],all=[],groups=[],summaryText='',limit=20,generation=0,reportMeta=null;
 const snapshots=new WeakMap();
+const workbooks=new WeakMap();
 const readInfo=new WeakMap();
 const APP_VERSION='54';
 let diagnostics=[];
 const selectionVersion={base:0,rev:0}, failedSelection={base:null,rev:null};
 let pendingSelections=0;
 function selectionReady(){return !pendingSelections&&!failedSelection.base&&!failedSelection.rev;}
-function updateSelectionState(){$('compare').disabled=!selectionReady();}
+function updateSelectionState(){$('compare').disabled=!selectionReady()||!base||!revisions.length;}
 
 function fileError(file,e){
  const message=`${file.name}: 브라우저가 파일 내용을 읽지 못했습니다 (${e.name||'Error'}). 파일의 내용을 읽는 단계에서 실패했습니다. ‘다시 읽기’로 새 파일 참조를 선택해 주세요. 서식·하이퍼링크 수정은 필요하지 않습니다. 계속 실패하면 오류 진단 TXT를 저장해 주세요.`;
@@ -25,7 +26,6 @@ function readerBuffer(file){
  return new Promise((resolve,reject)=>{if(typeof FileReader==='undefined'){reject(new Error('FileReader unavailable'));return;}const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error||new Error('FileReader failed'));reader.onabort=()=>reject(new DOMException('File read cancelled','AbortError'));reader.readAsArrayBuffer(file);});
 }
 function snapshot(file){
- if(file.savedBook)return Promise.resolve({buffer:new ArrayBuffer(0)});
  if(snapshots.has(file))return snapshots.get(file);
  const attempts=[];
  const pending=(async()=>{
@@ -42,6 +42,14 @@ function snapshot(file){
 }
 const escapeHTML=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function invalidate(){generation++;all=[];groups=[];summaryText='';reportMeta=null;$('results').hidden=true;}
+function commitSelection(kind,files){
+ invalidate();failedSelection[kind]=null;
+ const label=file=>file.name+(file.savedRecord?' · DB':' · 파일 첨부');
+ if(kind==='base'){base=files[0];$('baseName').textContent=label(base);}
+ else{revisions=files;$('revNames').textContent=files.map(label).join(', ');}
+ window.dispatchEvent(new Event('aibi-selection-changed'));
+ updateSelectionState();
+}
 async function setFiles(kind,files){
  const selected=kind==='base'?Array.from(files).slice(0,1):Array.from(files);if(!selected.length)return;
  const ticket=++selectionVersion[kind];pendingSelections++;updateSelectionState();
@@ -49,7 +57,6 @@ async function setFiles(kind,files){
  try{
   const stable=[];
   for(const file of selected){
-   if(file.savedBook){stable.push(file);continue;}
    if(!/\.(xlsx|xlsm|xls)$/i.test(file.name)||file.size>50*1024*1024)throw Error('50MB 이하 Excel 파일을 선택하세요.');
    const data=await snapshot(file);if(data.error)throw fileError(file,data.error);
    // Detach from the OS file reference once bytes are successfully read.
@@ -60,12 +67,9 @@ async function setFiles(kind,files){
    stable.push(memory);
   }
   if(ticket!==selectionVersion[kind])return;
-  invalidate();failedSelection[kind]=null;
-  if(kind==='base'){base=stable[0];$('baseName').textContent=base.name+' · 읽기 완료';}
-  else{revisions=stable;$('revNames').textContent=revisions.map(f=>f.name).join(', ')+' · 읽기 완료';}
+  commitSelection(kind,stable);
   $('status').textContent='파일 읽기 완료. 성공한 파일은 메모리에서 유지됩니다.';
-  const attachments=stable.filter(file=>!file.savedBook);
-  if(attachments.length)window.dispatchEvent(new CustomEvent('aibi-files-ready',{detail:attachments}));
+  window.dispatchEvent(new CustomEvent('aibi-files-ready',{detail:stable}));
  }catch(e){if(ticket!==selectionVersion[kind])return;failedSelection[kind]=selected;
   $('status').textContent=e.message+' 기존에 읽은 파일은 유지했습니다. 실패한 '+(kind==='base'?'원본':'개정')+'을 다시 선택해 주세요.';
  }finally{pendingSelections--;updateSelectionState();}
@@ -81,8 +85,15 @@ $('whitespace').addEventListener('change',invalidate);
 try{$('processTemplate').value=localStorage.getItem('ai-bi-process-template')||'';}catch(e){}
 $('processTemplate').addEventListener('input',()=>{invalidate();try{localStorage.setItem('ai-bi-process-template',$('processTemplate').value.trim());}catch(e){}});
 for(const [id,kind] of [['baseDrop','base'],['revDrop','rev']]){const el=$(id);el.addEventListener('dragover',e=>{e.preventDefault();el.classList.add('drag');});el.addEventListener('dragleave',()=>el.classList.remove('drag'));el.addEventListener('drop',e=>{e.preventDefault();el.classList.remove('drag');if(kind==='base'&&e.dataTransfer.files.length!==1){$('status').textContent='원본 파일은 하나만 놓아 주세요.';return;}setFiles(kind,e.dataTransfer.files);});}
-async function read(file){
- if(file.savedBook)return file.savedBook;
+function read(file){
+ if(!workbooks.has(file)){
+  const pending=file.loadBook?Promise.resolve().then(file.loadBook):readLocal(file);
+  workbooks.set(file,pending);
+  pending.catch(()=>workbooks.delete(file));
+ }
+ return workbooks.get(file);
+}
+async function readLocal(file){
  if(!/\.(xlsx|xlsm|xls)$/i.test(file.name))throw new Error(`${file.name}: Excel 파일을 선택해 주세요.`);
  if(file.size>50*1024*1024)throw new Error(`${file.name}: 50MB 이하 파일을 사용해 주세요.`);
  const data=await snapshot(file);if(data.error)throw fileError(file,data.error);
@@ -100,6 +111,7 @@ async function read(file){
 async function runComparison(){
  if(!selectionReady()){$('status').textContent='실패한 파일을 다시 선택하거나 진행 중인 읽기가 끝날 때까지 기다려 주세요.';return;}
  if(!base||!revisions.length){$('status').textContent='원본 하나와 개정 파일을 선택해 주세요.';return;}
+ if(base.savedRecord&&revisions.some(file=>file.savedRecord?.id===base.savedRecord.id)){$('status').textContent='원본과 다른 Revision을 선택해 주세요.';return;}
  if(typeof XLSX==='undefined'){$('status').textContent='Excel 읽기 파일을 불러오지 못했습니다. shared/vendor 폴더가 함께 설치되었는지 확인해 주세요.';return;}
  const token=++generation,source=base,files=[...revisions],options={ignoreWhitespace:$('whitespace').checked,processTemplate:$('processTemplate').value.trim()};all=[];groups=[];summaryText='';$('results').hidden=true;$('compare').disabled=true;$('status').textContent='파일을 읽고 비교하고 있습니다…';
  try{AIBIComparison.templatePattern(options.processTemplate);const original=await read(source),notices=[];const results=[],cards=[],completed=[],processSummary=[];let compared=0,blocked=0;
@@ -118,9 +130,9 @@ async function runComparison(){
   $('metrics').innerHTML=['전체','추가','변경','삭제','순서 변경'].map(t=>`<div class="metric">${t}<strong>${t==='전체'?all.length:all.filter(c=>c.type===t).length}</strong></div>`).join('');
   $('export').disabled=!compared;$('reportExport').disabled=!compared;
   $('results').hidden=false;$('status').textContent=`비교 완료 ${compared}개 / 실패 ${blocked}개 · 차이가 있는 공정/표 ${groups.length}개 · 셀 및 공정 차이 ${all.length}건`;render();return {compared,blocked};
- }catch(e){if(token===generation){all=[];groups=[];$('status').textContent=`비교 실패: ${e.message}`;}}finally{$('compare').disabled=false;}
+ }catch(e){if(token===generation){all=[];groups=[];$('status').textContent=`비교 실패: ${e.message}`;}}finally{updateSelectionState();}
 }
-$('compare').addEventListener('click',runComparison);
+$('compare').addEventListener('click',async()=>{if((await runComparison())?.compared)$('results').scrollIntoView({behavior:'smooth',block:'start'});});
 function badge(type){return `<span class="badge ${type==='추가'?'add':type==='삭제'?'delete':''}">${escapeHTML(type)}</span>`;}
 function blockTable(group,side){
  const section=group[side];if(!section)return `<div class="absent">${side==='after'?'삭제됨':'원본에 없음 · 추가된 공정/표'}</div>`;
@@ -166,7 +178,7 @@ function render(){
  $('more').hidden=filtered.length<=limit;
 }
 for(const id of ['fileFilter','processFilter','typeFilter','search'])$(id).addEventListener('input',()=>{limit=20;render();});$('more').addEventListener('click',()=>{limit+=20;render();});
-$('reset').addEventListener('click',()=>{invalidate();base=null;revisions=[];selectionVersion.base++;selectionVersion.rev++;failedSelection.base=failedSelection.rev=null;updateSelectionState();$('baseFile').value='';$('revFiles').value='';$('baseName').textContent=$('revNames').textContent='선택한 파일 없음';$('status').textContent='원본과 개정 파일을 선택해 주세요.';});
+$('reset').addEventListener('click',()=>{invalidate();base=null;revisions=[];selectionVersion.base++;selectionVersion.rev++;failedSelection.base=failedSelection.rev=null;updateSelectionState();$('baseFile').value='';$('revFiles').value='';$('baseName').textContent=$('revNames').textContent='선택한 문서 없음';$('status').textContent='원본과 개정 문서를 선택해 주세요.';window.dispatchEvent(new Event('aibi-selection-changed'));});
 $('summaryExport').addEventListener('click',()=>{
  if(!summaryText)return;
  const url=URL.createObjectURL(new Blob(['\ufeff'+summaryText],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='AI_BI_Gap_Summary.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -183,9 +195,22 @@ function download(name,content,type){const url=URL.createObjectURL(new Blob([con
 $('reportExport').addEventListener('click',()=>{if(reportMeta)download('AI_BI_Comparison_Report.html',AIBIReport.create(reportMeta,all,groups,blockTable),'text/html;charset=utf-8');});
 $('diagnosticExport').addEventListener('click',()=>download('AI_BI_Diagnostics.txt',JSON.stringify({version:APP_VERSION,time:new Date().toISOString(),browser:navigator.userAgent,page:location.origin+location.pathname,libraryLoaded:typeof XLSX!=='undefined',failedFiles:Object.fromEntries(Object.entries(failedSelection).map(([side,files])=>[side,(files||[]).map(f=>({name:f.name,size:f.size,read:readInfo.get(f)}))])),files:[base,...revisions].filter(Boolean).map(f=>({name:f.name,size:f.size,lastModified:f.lastModified,read:readInfo.get(f)})),status:$('status').textContent,errors:diagnostics},null,2),'text/plain;charset=utf-8'));
 
-window.AIBIWorkspace={compare:runComparison,attachments:()=>[base,...revisions].filter(file=>file&&!file.savedBook),readAttachment:read,use:async(side,record,book)=>setFiles(side,[{name:record.number+' ('+record.revision+').xlsx',savedBook:book,savedRecord:record}])};
+window.AIBIWorkspace={
+ compare:runComparison,
+ selection:()=>({base,revisions:[...revisions]}),
+ attachments:()=>[base,...revisions].filter(file=>file&&!file.savedRecord),
+ readAttachment:read,
+ use(side,record,loadBook){
+  selectionVersion[side]++;
+  $(side==='base'?'baseFile':'revFiles').value='';
+  commitSelection(side,[{name:record.number+' (Rev '+record.revision+')',savedRecord:record,loadBook}]);
+  $('status').textContent='DB Revision 선택 완료';
+ },
+ copyBaseToRevision(){if(base){selectionVersion.rev++;commitSelection('rev',[base]);}}
+};
+updateSelectionState();
 
 
 document.body.classList.toggle('text-only',$('textOnly').checked);
 $('textOnly').onchange=()=>{document.body.classList.toggle('text-only',$('textOnly').checked);$('status').textContent='변경한 정리 설정은 다음에 첨부하는 파일부터 적용됩니다.';};
-$('cleanDownload').onclick=async()=>{try{const files=[base,...revisions].filter(f=>f&&!f.savedBook);if(!files.length)throw Error('먼저 Excel 파일을 첨부하세요.');for(const f of files){const data=await snapshot(f);if(data.error)throw data.error;const buffer=await AIBITextWorkbook.normalize(data.buffer,XLSX,JSZip);download(f.name.replace(/\.(xlsx|xlsm|xls)$/i,'')+'_text.xlsx',buffer,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');}}catch(e){$('status').textContent=e.message;}};
+$('cleanDownload').onclick=async()=>{try{const files=window.AIBIWorkspace.attachments();if(!files.length)throw Error('먼저 Excel 파일을 첨부하세요.');for(const f of files){const data=await snapshot(f);if(data.error)throw data.error;const buffer=await AIBITextWorkbook.normalize(data.buffer,XLSX,JSZip);download(f.name.replace(/\.(xlsx|xlsm|xls)$/i,'')+'_text.xlsx',buffer,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');}}catch(e){$('status').textContent=e.message;}};

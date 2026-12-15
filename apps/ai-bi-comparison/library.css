@@ -29,6 +29,20 @@ body:has(.recent-document-bar) main{padding-right:152px}.recent-document-bar{pos
 body:has(.recent-document-bar) main{padding-right:112px}
 .recent-document-bar{right:12px;top:96px;width:88px;max-height:none;padding:10px 8px;border-radius:10px;overflow:visible}
 .recent-bar-title{font-size:11px;margin-bottom:8px}
+.source-choice{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.source-choice p{margin:0;font-weight:600}
+.library-side .source-choice button,.library-side .upload button{margin:0;flex:none}
+.library-side .upload{padding:16px;min-height:96px;align-items:start;gap:8px;cursor:default}
+.library-side .upload button{cursor:pointer}
+.library-search-panel,.library-management{margin-top:14px}
+.library-search-panel>summary,.library-management>summary{cursor:pointer;color:#245da5;font-weight:700}
+.library-search-panel[open]>summary{margin-bottom:14px}
+#documentPreview{box-sizing:border-box;width:min(1400px,94vw);max-width:none;max-height:88vh;padding:20px;border:1px solid #cbd9eb;border-radius:12px;color:#183653}
+#documentPreview::backdrop{background:#152c4866}
+.document-preview-heading{display:flex;align-items:start;justify-content:space-between;gap:12px}
+.document-preview-heading h2{margin:0;overflow-wrap:anywhere}
+#documentPreview #singleDocument .single-document-controls{grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr))}
+#previewChoiceLabel[hidden],#previewNewPage[hidden]{display:none!important}
 #recentDocuments{gap:6px;align-items:stretch}
 .recent-document{width:100%;height:clamp(32px,calc((100dvh - 180px)/7),52px);min-height:0;padding:4px;border-radius:7px;font-size:11px;line-height:1.2;box-shadow:none}
 @media(max-height:480px){.recent-document{font-size:10px;line-height:1.1}#recentDocuments{gap:4px}}

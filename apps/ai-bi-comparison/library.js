@@ -1,7 +1,16 @@
+import {createDocumentViewer} from './document-viewer.js?v=20261215';
 const $=id=>document.getElementById(id),C=QACatalog,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let cloud,records=[];
 const L=window.AIBILibrary;
 const label=L.label;
+const workspace=window.AIBIWorkspace;
+const sides={Before:'base',After:'rev'};
+function chosen(side){
+ const selection=workspace.selection();
+ return side==='Before'?(selection.base?[selection.base]:[]):selection.revisions;
+}
+const chosenId=side=>chosen(side)[0]?.savedRecord?.id;
+async function readRecord(record){return (await api()).loadDocument(record);}
 async function api(){return cloud||(cloud=await import('../../shared/qa-cloud.js?v=85'));}
 function status(s){$('dbStatus').textContent=s;}
 const attachmentSaves=new WeakMap(),attachmentLines=new WeakMap(),savedRecords=new Map();
@@ -43,20 +52,21 @@ const groupsBySide={Before:[],After:[]},activeGroup={Before:'',After:''},searche
 function filters(side){return Object.fromEntries(['customer','device','nickname','document'].map(f=>[f,$(f+side).value.trim()]));}
 function renderSide(side){
 
- const old=$('db'+side).value;$('db'+side).innerHTML='<option value=""></option>'+records.map(r=>`<option value="${esc(r.id)}">${esc(label(r))}</option>`).join('');$('db'+side).value=old;
- if(!searched[side]){$('documents'+side).textContent='검색 조건을 입력한 뒤 검색을 누르세요.';$('revisions'+side).replaceChildren();detail(side);return;}
+ if(!searched[side]){$('documents'+side).textContent='검색 조건을 입력한 뒤 검색을 누르세요.';$('revisions'+side).replaceChildren();return;}
  const groups=L.groups(records,submitted[side]);groupsBySide[side]=groups;
  $('documents'+side).innerHTML=groups.length?'<table><thead><tr><th>AI/BI No</th><th>Nickname</th></tr></thead><tbody>'+groups.map((g,i)=>{const newest=[...g.items].sort((a,b)=>C.compareRev(b.revision,a.revision)||String(b.updatedAtText).localeCompare(String(a.updatedAtText)))[0];return `<tr data-group="${i}" class="${g.key===activeGroup[side]?'selected':''}"><td><button type="button" class="document-link" data-group="${i}">${esc([newest.kind,newest.number].filter(Boolean).join(' '))}</button></td><td>${esc(newest.nickname||'—')}</td></tr>`;}).join('')+'</tbody></table>':'검색 결과가 없습니다.';
- if(activeGroup[side]&&!groups.some(g=>g.key===activeGroup[side])){activeGroup[side]='';$('db'+side).value='';}
- renderRevisions(side);detail(side);
+ if(activeGroup[side]&&!groups.some(g=>g.key===activeGroup[side])){activeGroup[side]='';}
+ renderRevisions(side);
 }
 function renderRevisions(side){const g=groupsBySide[side].find(g=>g.key===activeGroup[side]);if(!g){$('revisions'+side).textContent='문서를 누르면 Revision 목록이 표시됩니다.';return;}
  const items=[...g.items].sort((a,b)=>C.compareRev(b.revision,a.revision)||String(b.updatedAtText).localeCompare(String(a.updatedAtText)));
- $('revisions'+side).innerHTML='<h3>Revision 선택</h3><table><thead><tr><th>Revision</th><th>저장일 / 파일</th></tr></thead><tbody>'+items.map(r=>`<tr data-revision="${esc(r.id)}" class="${r.id===$('db'+side).value?'selected':''}"><td><button type="button" class="document-link" data-revision="${esc(r.id)}" aria-pressed="${r.id===$('db'+side).value}">Rev ${esc(r.revision)}</button></td><td>${esc(String(r.updatedAtText||'').slice(0,10))}<small>${esc(r.file||'')}</small></td></tr>`).join('')+'</tbody></table>';
+ $('revisions'+side).innerHTML='<h3>Revision 선택</h3><table><thead><tr><th>Revision</th><th>저장일 / 파일</th></tr></thead><tbody>'+items.map(r=>`<tr data-revision="${esc(r.id)}" class="${r.id===chosenId(side)?'selected':''}"><td><button type="button" class="document-link" data-revision="${esc(r.id)}" aria-pressed="${r.id===chosenId(side)}">Rev ${esc(r.revision)}</button></td><td>${esc(String(r.updatedAtText||'').slice(0,10))}<small>${esc(r.file||'')}</small></td></tr>`).join('')+'</tbody></table>';
 }
-function detail(side){const r=records.find(r=>r.id===$('db'+side).value);$('detail'+side).textContent=r?'선택: '+label(r):'Revision을 선택하세요.';}
-function renderList(){renderSide('Before');renderSide('After');$('libraryList').textContent=records.length+'개 저장 문서 · 검색 → 문서 → Revision 순서로 선택하세요.';}
-function selectRecord(side,r){if(!r)return;searched[side]=true;activeGroup[side]=L.groupKey(r);$('db'+side).value=r.id;renderSide(side);}
+function renderList(){renderSide('Before');renderSide('After');$('libraryList').textContent=records.length+'개 DB 문서';}
+function selectRecord(side,record){
+ if(!record)return;
+ workspace.use(sides[side],record,()=>readRecord(record));
+}
 function sortRecords(items){return items.sort((a,b)=>a.number.localeCompare(b.number)||C.compareRev(a.revision,b.revision)||String(a.updatedAtText).localeCompare(String(b.updatedAtText)));}
 async function refresh(){try{
  const service=await api(),loaded=sortRecords(await service.rows('aibiDocuments'));
@@ -64,8 +74,6 @@ async function refresh(){try{
  records=sortRecords([...new Map([...loaded.map(r=>[r.id,r]),...savedRecords]).values()]);
  renderList();status(`Firestore DB ${records.length}개 문서를 불러왔습니다.`+(failed?` ${failed}개 문서의 Nickname / Device 갱신 실패 · 새로고침으로 재시도하세요.`:''));return true;
  }catch(e){status('Firestore DB 연결 실패: '+e.message);return false;}}
-const selected=()=>records.find(r=>r.id===($('dbAfter').value||$('dbBefore').value));
-async function compare(a,b){if(!a||!b)throw Error('비교할 두 문서를 선택하세요.');if(a.id===b.id)throw Error('서로 다른 문서를 선택하세요.');status('DB 문서를 불러와 비교합니다.');const [left,right]=await Promise.all([(await api()).loadDocument(a),(await api()).loadDocument(b)]);await window.AIBIWorkspace.use('base',a,left);await window.AIBIWorkspace.use('rev',b,right);const result=await window.AIBIWorkspace.compare();if(!result?.compared)throw Error($('status').textContent||'비교를 완료하지 못했습니다.');status(`${label(a)} → ${label(b)} · 비교 완료${result.blocked?' · 실패 '+result.blocked+'개':''}`);$('results').scrollIntoView({behavior:'smooth',block:'start'});}
 function initCustomerPicker(side){
  const input=$('customer'+side),box=$('customerOptions'+side);let options=[],active=-1;
  function close(){box.hidden=true;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');}
@@ -79,26 +87,92 @@ function initCustomerPicker(side){
 }
 for(const side of ['Before','After'])initCustomerPicker(side);
 let initialSearchAligned=false;
-function searchSide(side){searched[side]=true;submitted[side]=filters(side);activeGroup[side]='';$('db'+side).value='';renderSide(side);}
+function searchSide(side){searched[side]=true;submitted[side]=filters(side);activeGroup[side]='';renderSide(side);}
 $('refreshDB').onclick=refresh;
 for(const side of ['Before','After']){
  $('search'+side).onclick=()=>{searchSide(side);if(side==='Before'&&(!initialSearchAligned||$('alignSearch').checked)){for(const field of ['customer','device','nickname','document'])$(field+'After').value=$(field+'Before').value;searchSide('After');initialSearchAligned=true;$('alignSearch').checked=false;}};
  for(const field of ['customer','device','nickname','document'])$(field+side).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('search'+side).click();}});
- $('documents'+side).onclick=e=>{const button=e.target.closest('[data-group]');if(!button)return;activeGroup[side]=groupsBySide[side][Number(button.dataset.group)].key;$('db'+side).value='';renderSide(side);};
- $('revisions'+side).onclick=e=>{const button=e.target.closest('[data-revision]');if(!button)return;$('db'+side).value=button.dataset.revision;renderRevisions(side);detail(side);};
- $('clear'+side).onclick=()=>{for(const field of ['customer','device','nickname','document'])$(field+side).value='';searched[side]=false;activeGroup[side]='';$('db'+side).value='';renderSide(side);};
+ $('documents'+side).onclick=e=>{const button=e.target.closest('[data-group]');if(!button)return;activeGroup[side]=groupsBySide[side][Number(button.dataset.group)].key;renderSide(side);};
+ $('revisions'+side).onclick=e=>{const button=e.target.closest('[data-revision]');if(!button)return;selectRecord(side,records.find(record=>record.id===button.dataset.revision));};
+ $('clear'+side).onclick=()=>{for(const field of ['customer','device','nickname','document'])$(field+side).value='';searched[side]=false;activeGroup[side]='';renderSide(side);};
 }
-const recentKey='aibi-view-history-v1',openViews=new Map();let recentViews=[];
+const recentKey='aibi-view-history-v1';let recentViews=[];
 try{const stored=JSON.parse(localStorage.getItem(recentKey)||'[]');if(Array.isArray(stored))recentViews=stored.filter((r,i,a)=>r&&typeof r.id==='string'&&a.findIndex(x=>x?.id===r.id)===i).slice(0,7);}catch{}
 try{localStorage.setItem(recentKey,JSON.stringify(recentViews));}catch{}
 function recentLabel(r){const text=String(r.number||'').trim().replace(/^(AI|BI)\s+/i,'');const parts=text.replace(/\([^)]*\)\s*$/,'').split('-');return [String(parts[0]||r.customer||'—').slice(0,3).toUpperCase(),String(parts[1]||'—').slice(0,5).toUpperCase(),'('+String(r.revision||text.match(/\(([^)]+)\)\s*$/)?.[1]||'—').replace(/[()]/g,'')+')'];}
 function renderRecent(){const box=$('recentDocuments');box.innerHTML=recentViews.map((r,i)=>`<button type="button" class="recent-document" data-recent="${i}" title="${esc(label(r))}" aria-label="${esc(label(r))}">${recentLabel(r).map(t=>`<span>${esc(t)}</span>`).join('')}</button>`).join('')||'<span class="recent-empty">조회 이력 없음</span>';}
 
-function openDocument(r){const url='document-view.html?'+new URLSearchParams({id:r.id,template:$('processTemplate')?.value.trim()||''});let win=openViews.get(r.id);try{if(win&&!win.closed){win.focus();}else{win=window.open(url,'aibi_doc_'+r.id.replace(/[^a-z0-9]/gi,'_'));if(!win){status('문서 창이 차단됐습니다. 이 사이트의 팝업을 허용한 뒤 다시 눌러 주세요.');return false;}openViews.set(r.id,win);win.focus();}}catch{win=window.open(url,'_blank');if(!win)return false;openViews.set(r.id,win);}
- recentViews=[{id:r.id,number:r.number,kind:r.kind,nickname:r.nickname,revision:r.revision,customer:r.customer},...recentViews.filter(x=>x.id!==r.id)].slice(0,7);try{localStorage.setItem(recentKey,JSON.stringify(recentViews));}catch{}renderRecent();status('문서 조회 페이지를 열었습니다.');return true;}
-$('recentDocuments').onclick=e=>{const b=e.target.closest('[data-recent]');if(b){const r=recentViews[Number(b.dataset.recent)];if(r)openDocument(r);}};
-$('viewBefore').onclick=()=>{const chosen=[...new Map(['Before','After'].map(side=>records.find(r=>r.id===$('db'+side).value)).filter(Boolean).map(r=>[r.id,r])).values()];if(!chosen.length){status('조회할 문서와 Revision을 선택하세요.');return;}const blocked=chosen.filter(r=>!openDocument(r));if(!blocked.length){status(chosen.length+'개 문서 조회 페이지를 열었습니다.');return;}status('브라우저에서 일부 문서 창을 차단했습니다. 아래 문서 이름을 누르면 열립니다.');for(const r of blocked){const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label(r);b.onclick=()=>openDocument(r);$('dbStatus').appendChild(b);}};renderRecent();
-$('compareDB').onclick=()=>compare(records.find(r=>r.id===$('dbBefore').value),records.find(r=>r.id===$('dbAfter').value)).catch(e=>status(e.message));$('previousDB').onclick=async()=>{try{const r=selected();if(!r)throw Error('문서를 선택하세요.');const p=C.previous(records,r);if(!p){status('이 문서보다 이전 Revision이 DB에 없습니다.');return;}await compare(p,r);}catch(e){status(e.message);}};
+const dialog=$('documentPreview');
+const previewChoice=$('previewChoice');
+const viewer=createDocumentViewer(dialog,()=>$('processTemplate').value.trim());
+let previewDocs=[];
+function remember(record){
+ if(!record)return;
+ const {id,number,kind,nickname,revision,customer}=record;
+ recentViews=[{id,number,kind,nickname,revision,customer},...recentViews.filter(x=>x.id!==id)].slice(0,7);
+ try{localStorage.setItem(recentKey,JSON.stringify(recentViews));}catch{}
+ renderRecent();
+}
+function showPreview(){
+ const entry=previewDocs[Number(previewChoice.value)];
+ if(!entry)return;
+ remember(entry.record);
+ const link=$('previewNewPage');
+ link.hidden=!entry.record;
+ if(entry.record)link.href='document-view.html?'+new URLSearchParams({id:entry.record.id,template:$('processTemplate').value.trim()});
+ viewer(entry.name,entry.read);
+}
+function openPreview(documents){
+ if(!documents.length)return;
+ previewDocs=documents;
+ previewChoice.replaceChildren(...documents.map((entry,index)=>new Option(entry.name,String(index))));
+ $('previewChoiceLabel').hidden=documents.length<2;
+ if(!dialog.open)dialog.showModal();
+ showPreview();
+}
+previewChoice.onchange=showPreview;
+$('closePreview').onclick=()=>dialog.close();
+dialog.addEventListener('close',()=>{previewDocs=[];});
+$('recentDocuments').onclick=event=>{
+ const item=event.target.closest('[data-recent]'), recent=item&&recentViews[Number(item.dataset.recent)];
+ if(!recent)return;
+ openPreview([{name:label(recent),record:recent,async read(){
+  const record=records.find(r=>r.id===recent.id)|| (await (await api()).rows('aibiDocuments')).find(r=>r.id===recent.id);
+  if(!record)throw Error('이 문서를 찾을 수 없습니다.');
+  return readRecord(record);
+ }}]);
+};
+function selectionChanged(){
+ for(const side of ['Before','After']){
+  $('view'+side).disabled=!chosen(side).length;
+  if(searched[side])renderRevisions(side);
+ }
+ $('attachmentSaveStatus').replaceChildren(...workspace.attachments().map(file=>attachmentLines.get(file)).filter(Boolean));
+}
+window.addEventListener('aibi-selection-changed',selectionChanged);
+for(const side of ['Before','After'])$('view'+side).onclick=()=>openPreview(chosen(side).map(file=>({
+ name:file.name,record:file.savedRecord,read:()=>workspace.readAttachment(file)
+})));
+$('previousDB').onclick=async()=>{
+ try{
+  const {base,revisions}=workspace.selection();
+  if(revisions.length>1)throw Error('직전 Revision과 비교할 개정 문서를 하나만 선택하세요.');
+  const target=revisions[0]||base;
+  if(!target)throw Error('먼저 비교할 문서를 선택하세요.');
+  const record=target.savedRecord||C.identify(await workspace.readAttachment(target));
+  if(!record.number||!record.revision||record.ambiguous)throw Error('선택한 문서의 AI/BI No와 Revision을 확인할 수 없습니다.');
+  const previous=C.previous(records,record);
+  if(!previous)throw Error('이 문서보다 이전 Revision이 DB에 없습니다.');
+  const current=workspace.selection();
+  if(current.base!==base||current.revisions[0]!==revisions[0])return;
+  if(!revisions.length)workspace.copyBaseToRevision();
+  selectRecord('Before',previous);
+  const result=await workspace.compare();
+  if(result?.compared)$('results').scrollIntoView({behavior:'smooth',block:'start'});
+ }catch(error){status(error.message);}
+};
+renderRecent();
+selectionChanged();
 function linkNumber(v){return C.norm(String(v||'').replace(/^(AI|BI)\s+/i,'').replace(/\s+/g,''));}
 function linkedDocuments(value){return String(value).replace(/©/g,'(C)').replace(/®/g,'(R)').replace(/（/g,'(').replace(/）/g,')').split(/[,;\r\n]+/).map(v=>v.trim()).filter(Boolean);}
 async function openRelDocument(ai){
@@ -109,10 +183,10 @@ async function openRelDocument(ai){
  const r=found[0],p=C.previous(records,r);
  for(const [side,record] of [['Before',p],['After',r]]){
   for(const field of ['customer','device','nickname','document'])$(field+side).value='';
-  $('document'+side).value=r.number;submitted[side]=filters(side);searched[side]=true;activeGroup[side]='';$('db'+side).value='';renderSide(side);if(record)selectRecord(side,record);
+  $('document'+side).value=r.number;submitted[side]=filters(side);searched[side]=true;activeGroup[side]='';renderSide(side);if(record){activeGroup[side]=L.groupKey(record);selectRecord(side,record);renderSide(side);$('searchPanel'+side).open=true;}
  }
  initialSearchAligned=true;
- if(p)await compare(p,r);else status('연결 문서 Rev '+r.revision+' 선택 완료. 이전 Revision이 DB에 없어 자동 비교할 수 없습니다. 원본 문서 조회로 확인하세요.');
+ if(p){const result=await workspace.compare();if(result?.compared)$('results').scrollIntoView({behavior:'smooth',block:'start'});}else status('연결 문서 Rev '+r.revision+' 선택 완료. 이전 Revision이 DB에 없어 자동 비교할 수 없습니다. 원본 문서 조회로 확인하세요.');
 }
 (async()=>{
  if(!await refresh())return;const ai=new URLSearchParams(location.search).get('ai');if(!ai)return;
