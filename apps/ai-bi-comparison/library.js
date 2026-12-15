@@ -124,30 +124,49 @@ $('recentDocuments').addEventListener('click',event=>{
   setTimeout(()=>remember(record),0);
  }
 });
-let documentSession;
+const documentSessions=new Map();
 window.AIBISelectedDocumentPage=(token,caller)=>{
- if(documentSession?.token!==token||documentSession.page!==caller)return null;
- return documentSession.documents.map(({file,title})=>({
+ const session=documentSessions.get(token);
+ if(!session||session.page!==caller)return null;
+ const {file,title}=session;
+ return {
   title,async read(){
    const book=await workspace.readAttachment(file);
    remember(file.savedRecord||attachmentRecords.get(file));
    return book;
   }
- }));
+ };
 };
+function openDocument(document){
+ const token=crypto.randomUUID();
+ const page=window.open(documentUrl({selection:token}),'aibi_selected_document_'+token);
+ if(!page)return false;
+ documentSessions.set(token,{...document,page});
+ return true;
+}
+const blockedDocuments=$('blockedDocuments');
 $('viewDocuments').onclick=()=>{
  const documents=['Before','After'].flatMap(side=>chosen(side).map(file=>({
   file,title:(side==='Before'?'원본':'개정')+' · '+file.name
  })));
- if(!documents.length)return;
- const token=crypto.randomUUID();
- const name=documentSession?.name||'aibi_selected_documents_'+token;
- const page=window.open(documentUrl({selection:token}),name);
- if(!page){status('문서 조회 탭이 차단됐습니다. 이 사이트의 새 탭 열기를 허용해 주세요.');return;}
- documentSession={token,name,page,documents};
- page.focus();
+ for(const [token,session] of documentSessions)if(session.page.closed)documentSessions.delete(token);
+ blockedDocuments.replaceChildren();
+ for(const entry of documents){
+  if(openDocument(entry))continue;
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='secondary';
+  button.textContent=entry.title+' 열기';
+  button.onclick=()=>{
+   if(openDocument(entry))button.remove();
+   else status('문서 탭을 열 수 없습니다. 브라우저에서 이 사이트의 팝업을 허용해 주세요.');
+  };
+  blockedDocuments.append(button);
+ }
+ if(blockedDocuments.childElementCount)status('브라우저가 일부 탭을 차단했습니다. 문서별 열기 버튼을 눌러 주세요.');
 };
 function selectionChanged(){
+ blockedDocuments.replaceChildren();
  $('viewDocuments').disabled=!chosen('Before').length&&!chosen('After').length;
  for(const side of ['Before','After'])if(searched[side])renderRevisions(side);
  $('attachmentSaveStatus').replaceChildren(...workspace.attachments().map(file=>attachmentLines.get(file)).filter(Boolean));
