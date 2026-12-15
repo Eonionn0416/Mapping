@@ -357,8 +357,8 @@ function evaluationCell(entries){
    close.type='button';close.className='npi-dialog-close';close.onclick=()=>stageDialog.close();
    header.append(heading,close);
    stageDialog.replaceChildren(header,node('p','Evaluation · On going'));
-   table(stageDialog,['Device','Criteria','Current status','Progress'],items.map(entry=>[
-    entry.devices.join(' / '),entry.criteria,entry.body,entry.progress||'On going'
+   table(stageDialog,['Device','Criteria','Current status','Due date','Progress'],items.map(entry=>[
+    entry.devices.join(' / '),entry.criteria,entry.body,entry.dueDate,entry.progress||'On going'
    ]));
    stageDialog.showModal();
   };
