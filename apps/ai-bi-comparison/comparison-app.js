@@ -12,7 +12,7 @@ function selectionReady(){return !pendingSelections&&!failedSelection.base&&!fai
 function updateSelectionState(){$('compare').disabled=!selectionReady()||!base||!revisions.length;}
 
 function fileError(file,e){
- const message=`${file.name}: 브라우저가 파일 내용을 읽지 못했습니다 (${e.name||'Error'}). 파일의 내용을 읽는 단계에서 실패했습니다. ‘다시 읽기’로 새 파일 참조를 선택해 주세요. 서식·하이퍼링크 수정은 필요하지 않습니다. 계속 실패하면 오류 진단 TXT를 저장해 주세요.`;
+ const message=`${file.name}: 브라우저가 파일 내용을 읽지 못했습니다 (${e.name||'Error'}). 파일 선택에서 다시 첨부해 주세요.`;
  diagnostics.push({time:new Date().toISOString(),stage:'file-read',file:file.name,size:file.size,lastModified:file.lastModified,error:e.name,message:e.message,...readInfo.get(file)});
  return new Error(message);
 }
@@ -71,17 +71,17 @@ async function setFiles(kind,files){
   $('status').textContent='파일 읽기 완료. 성공한 파일은 메모리에서 유지됩니다.';
   window.dispatchEvent(new CustomEvent('aibi-files-ready',{detail:stable}));
  }catch(e){if(ticket!==selectionVersion[kind])return;failedSelection[kind]=selected;
-  $('status').textContent=e.message+' 기존에 읽은 파일은 유지했습니다. 실패한 '+(kind==='base'?'원본':'개정')+'을 다시 선택해 주세요.';
+  $('status').textContent=e.message+' 기존에 읽은 파일은 유지했습니다. 파일 선택에서 실패한 '+(kind==='base'?'원본':'개정')+'을 다시 첨부해 주세요.';
  }finally{pendingSelections--;updateSelectionState();}
 }
 $('baseFile').addEventListener('change',e=>{const files=Array.from(e.target.files);return setFiles('base',files);});
 $('revFiles').addEventListener('change',e=>{const files=Array.from(e.target.files);return setFiles('rev',files);});
-$('retryRead').addEventListener('click',async()=>{
+$('retryRead')?.addEventListener('click',async()=>{
  const kind=failedSelection.base?'base':failedSelection.rev?'rev':!base?'base':!revisions.length?'rev':null;
  if(!kind){$('status').textContent='두 파일 모두 읽기 완료 상태입니다. 비교 실행을 누르세요. 파일이 변경되었다면 해당 파일을 새로 선택하세요.';return;}
  await pickFresh(kind);
 });
-$('whitespace').addEventListener('change',invalidate);
+$('whitespace')?.addEventListener('change',invalidate);
 try{$('processTemplate').value=localStorage.getItem('ai-bi-process-template')||'';}catch(e){}
 $('processTemplate').addEventListener('input',()=>{invalidate();try{localStorage.setItem('ai-bi-process-template',$('processTemplate').value.trim());}catch(e){}});
 for(const [id,kind] of [['baseDrop','base'],['revDrop','rev']]){const el=$(id);el.addEventListener('dragover',e=>{e.preventDefault();el.classList.add('drag');});el.addEventListener('dragleave',()=>el.classList.remove('drag'));el.addEventListener('drop',e=>{e.preventDefault();el.classList.remove('drag');if(kind==='base'&&e.dataTransfer.files.length!==1){$('status').textContent='원본 파일은 하나만 놓아 주세요.';return;}setFiles(kind,e.dataTransfer.files);});}
@@ -113,7 +113,7 @@ async function runComparison(){
  if(!base||!revisions.length){$('status').textContent='원본 하나와 개정 파일을 선택해 주세요.';return;}
  if(base.savedRecord&&revisions.some(file=>file.savedRecord?.id===base.savedRecord.id)){$('status').textContent='원본과 다른 Revision을 선택해 주세요.';return;}
  if(typeof XLSX==='undefined'){$('status').textContent='Excel 읽기 파일을 불러오지 못했습니다. shared/vendor 폴더가 함께 설치되었는지 확인해 주세요.';return;}
- const token=++generation,source=base,files=[...revisions],options={ignoreWhitespace:$('whitespace').checked,processTemplate:$('processTemplate').value.trim()};all=[];groups=[];summaryText='';$('results').hidden=true;$('compare').disabled=true;$('status').textContent='파일을 읽고 비교하고 있습니다…';
+ const token=++generation,source=base,files=[...revisions],options={ignoreWhitespace:Boolean($('whitespace')?.checked),processTemplate:$('processTemplate').value.trim()};all=[];groups=[];summaryText='';$('results').hidden=true;$('compare').disabled=true;$('status').textContent='파일을 읽고 비교하고 있습니다…';
  try{AIBIComparison.templatePattern(options.processTemplate);const original=await read(source),notices=[];const results=[],cards=[],completed=[],processSummary=[];let compared=0,blocked=0;
   for(const file of files){
    try{const revised=await read(file);await new Promise(resolve=>setTimeout(resolve,0));const result=AIBIComparison.compare(original,revised,options);
@@ -178,7 +178,7 @@ function render(){
  $('more').hidden=filtered.length<=limit;
 }
 for(const id of ['fileFilter','processFilter','typeFilter','search'])$(id).addEventListener('input',()=>{limit=20;render();});$('more').addEventListener('click',()=>{limit+=20;render();});
-$('reset').addEventListener('click',()=>{invalidate();base=null;revisions=[];selectionVersion.base++;selectionVersion.rev++;failedSelection.base=failedSelection.rev=null;updateSelectionState();$('baseFile').value='';$('revFiles').value='';$('baseName').textContent=$('revNames').textContent='선택한 문서 없음';$('status').textContent='원본과 개정 문서를 선택해 주세요.';window.dispatchEvent(new Event('aibi-selection-changed'));});
+$('reset')?.addEventListener('click',()=>{invalidate();base=null;revisions=[];selectionVersion.base++;selectionVersion.rev++;failedSelection.base=failedSelection.rev=null;updateSelectionState();$('baseFile').value='';$('revFiles').value='';$('baseName').textContent=$('revNames').textContent='선택한 문서 없음';$('status').textContent='원본과 개정 문서를 선택해 주세요.';window.dispatchEvent(new Event('aibi-selection-changed'));});
 $('summaryExport').addEventListener('click',()=>{
  if(!summaryText)return;
  const url=URL.createObjectURL(new Blob(['\ufeff'+summaryText],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='AI_BI_Gap_Summary.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -193,7 +193,7 @@ $('export').addEventListener('click',()=>{
 
 function download(name,content,type){const url=URL.createObjectURL(new Blob([content],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 $('reportExport').addEventListener('click',()=>{if(reportMeta)download('AI_BI_Comparison_Report.html',AIBIReport.create(reportMeta,all,groups,blockTable),'text/html;charset=utf-8');});
-$('diagnosticExport').addEventListener('click',()=>download('AI_BI_Diagnostics.txt',JSON.stringify({version:APP_VERSION,time:new Date().toISOString(),browser:navigator.userAgent,page:location.origin+location.pathname,libraryLoaded:typeof XLSX!=='undefined',failedFiles:Object.fromEntries(Object.entries(failedSelection).map(([side,files])=>[side,(files||[]).map(f=>({name:f.name,size:f.size,read:readInfo.get(f)}))])),files:[base,...revisions].filter(Boolean).map(f=>({name:f.name,size:f.size,lastModified:f.lastModified,read:readInfo.get(f)})),status:$('status').textContent,errors:diagnostics},null,2),'text/plain;charset=utf-8'));
+$('diagnosticExport')?.addEventListener('click',()=>download('AI_BI_Diagnostics.txt',JSON.stringify({version:APP_VERSION,time:new Date().toISOString(),browser:navigator.userAgent,page:location.origin+location.pathname,libraryLoaded:typeof XLSX!=='undefined',failedFiles:Object.fromEntries(Object.entries(failedSelection).map(([side,files])=>[side,(files||[]).map(f=>({name:f.name,size:f.size,read:readInfo.get(f)}))])),files:[base,...revisions].filter(Boolean).map(f=>({name:f.name,size:f.size,lastModified:f.lastModified,read:readInfo.get(f)})),status:$('status').textContent,errors:diagnostics},null,2),'text/plain;charset=utf-8'));
 
 window.AIBIWorkspace={
  compare:runComparison,
@@ -205,8 +205,7 @@ window.AIBIWorkspace={
   $(side==='base'?'baseFile':'revFiles').value='';
   commitSelection(side,[{name:record.number+' (Rev '+record.revision+')',savedRecord:record,loadBook}]);
   $('status').textContent='DB Revision 선택 완료';
- },
- copyBaseToRevision(){if(base){selectionVersion.rev++;commitSelection('rev',[base]);}}
+ }
 };
 updateSelectionState();
 
