@@ -31,8 +31,8 @@ export function pickTable(table,{onSelect,ctrlWheel=false}={}){
   }
  };
 }
-export function pickChart(chart,show,{dragSelection=false,hitTest,isSelectable=()=>true}={}){
- const selected=new Set();let anchor,drag,suppressClick=false;
+export function pickChart(chart,show,{dragSelection=false,hitTest,isSelectable=()=>true,replaceLinkedOnClick=false}={}){
+ const selected=new Set();let anchor,drag,suppressClick=false,linked=false;
  const order=chart.data.datasets.flatMap((d,j)=>d.data.flatMap((v,i)=>v!=null&&(v!==0||d.type==='line')&&isSelectable(i,j)?[i+':'+j]:[])).sort((a,b)=>parseInt(a)-parseInt(b));
  const canvas=chart.canvas;canvas.tabIndex=0;
  function markBounds(mark){
@@ -53,8 +53,8 @@ export function pickChart(chart,show,{dragSelection=false,hitTest,isSelectable=(
  ctx.restore()}};
  chart.config._config.plugins ||= [];
  chart.config.plugins.push(plugin);
- function paint(event){show([...selected].map(s=>s.split(':').map(Number)),event);chart.draw()}
- chart.options.onClick=(e,h)=>{if(suppressClick)return;const hit=hitTest?hitTest(chart,e):h[0];if(!hit||!isSelectable(hit.index,hit.datasetIndex))return;const key=hit.index+':'+hit.datasetIndex;update(selected,order,key,anchor,e.native||e);if(!e.native?.shiftKey)anchor=key;canvas.focus({preventScroll:true});paint(e.native||e)};
+ function paint(event){linked=false;show([...selected].map(s=>s.split(':').map(Number)),event);chart.draw()}
+ chart.options.onClick=(e,h)=>{if(suppressClick)return;const hit=hitTest?hitTest(chart,e):h[0];if(!hit||!isSelectable(hit.index,hit.datasetIndex))return;const key=hit.index+':'+hit.datasetIndex,event=e.native||e;if(linked&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey)selected.clear();update(selected,order,key,anchor,event);if(!event.shiftKey)anchor=key;canvas.focus({preventScroll:true});paint(event)};
  canvas.onkeydown=e=>{if(e.key==='Escape'){selected.clear();anchor=null}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){order.forEach(k=>selected.add(k))}else return;e.preventDefault();e.stopPropagation();paint(e)};
  function dragBox(){
   const [x0,y0]=drag.start,[x1,y1]=drag.end;
@@ -105,6 +105,7 @@ export function pickChart(chart,show,{dragSelection=false,hitTest,isSelectable=(
     const [i,j]=key.split(':').map(Number);
     if(matches(i,j))selected.add(key);
    }
+   linked=replaceLinkedOnClick&&selected.size>0;
    chart.draw();
   }
  };
