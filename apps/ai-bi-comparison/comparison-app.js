@@ -140,7 +140,10 @@ function blockTable(group,side){
  if(!rows.length)return '<div class="absent">내용 없음</div>';
  const layout=group[side+'Layout'],isOrder=group.key==='process-order';
  const changed=new Map();const whole=group.changes.some(c=>c.item==='전체 공정'||c.item==='전체 시트');
- for(const change of group.changes){const address=side==='before'?change.oldCell:change.newCell;if(address)changed.set(address,change.type);}
+ for(const change of group.changes){
+  const addresses=side==='before'?[change.oldCell,change.oldLabelCell]:[change.newCell,change.newLabelCell];
+  for(const address of addresses)if(address)changed.set(address,change.type);
+ }
  const colNumber=c=>{let n=0;for(const ch of c)n=n*26+ch.charCodeAt(0)-64;return n-1;};
  const colName=n=>{let s='';for(n++;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s;};
  const first=rows[0].r-1,last=rows[rows.length-1].r-1;

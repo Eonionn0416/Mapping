@@ -78,6 +78,98 @@
     return pairs.reverse();
   }
   const headerKey = v => text(v).toUpperCase().replace(/[\s._:/-]/g,'');
+  const verticalFields = new Map([
+    ['AI No',['AINO','AINUMBER']], ['BI No',['BINO','BINUMBER']], ['AI/BI No',['AIBINO']], ['CP/BL No',['CPBLNO','CPBLNUMBER']],
+    ...['Customer','Package','Lead','Body','Cust Bonding No','SCK Bonding No','Issue Date','Automotive Type'].map(name=>[name,[headerKey(name)]])
+  ].flatMap(([name,keys])=>keys.map(key=>[key,name])));
+  const inlineFields = new Map(['Device','PCB Comment','POD','SOD','UOD','MK','BOM','Nickname'].map(name=>[headerKey(name),name]));
+
+  function metadataFields(rows,layout) {
+    const fields=new Map(), consumed=new Set(), byRow=new Map(rows.map(row=>[row.r,row]));
+    const colIndex=col=>Array.from(col).reduce((n,c)=>n*26+c.charCodeAt(0)-64,0)-1;
+    const entries=row=>Object.entries(row.cells).map(([col,value])=>({col,value:text(value),address:col+row.r}));
+    const add=(name,value,anchor,scope='')=>{
+      const key=scope+'|'+headerKey(name);
+      if(!fields.has(key))fields.set(key,[]);
+      fields.get(key).push({name,value:value?.value??'',cell:value?.address||anchor.address,labelCell:anchor.address});
+      consumed.add(anchor.address);
+      if(value)consumed.add(value.address);
+    };
+    const span=(row,cell)=>(layout?.merges||[]).find(range=>range.s.r===row.r-1&&range.s.c===colIndex(cell.col));
+    for(const row of rows){
+      const cells=entries(row),known=cells.filter(cell=>verticalFields.has(headerKey(cell.value)));
+      if(known.length<2||known.length!==cells.length)continue;
+      const next=byRow.get(row.r+1);
+      for(const anchor of known){
+        const name=verticalFields.get(headerKey(anchor.value));
+        const value=next?.cells[anchor.col];
+        add(name,value==null||verticalFields.has(headerKey(value))?null:{value:text(value),address:anchor.col+(row.r+1)},anchor);
+      }
+    }
+    let sapEnd=0;
+    for(const row of rows){
+      const cells=entries(row).filter(cell=>!consumed.has(cell.address));
+      if(!cells.length)continue;
+      const first=cells[0],type=headerKey(first.value);
+      if(type==='SAPCODE'){
+        sapEnd=(span(row,first)?.e.r??row.r-1)+1;
+        consumed.add(first.address);
+      }
+      if(row.r<=sapEnd){
+        const items=cells.filter(cell=>!consumed.has(cell.address));
+        if(items.length===2&&/^\s*:/.test(items[1].value)){
+          add('SAP Code · '+items[0].value,{...items[1],value:items[1].value.replace(/^\s*:\s*/,'')},items[0],'sap');
+          continue;
+        }
+      }
+      if(type==='CONTENT'){
+        const last=(span(row,first)?.e.r??row.r-1)+1;
+        consumed.add(first.address);
+        for(let index=row.r;index<=last;index++){
+          const line=byRow.get(index);
+          if(!line)continue;
+          for(const item of entries(line)){
+            if(consumed.has(item.address)||colIndex(item.col)<=colIndex(first.col))continue;
+            const prior=item.value.match(/^\s*OLD\s+AI\s*:\s*(.*)$/i);
+            if(prior&&/^(?:|0|\(\s*\))$/.test(prior[1].trim())){consumed.add(item.address);continue;}
+            add(prior?'Old AI':'Content',item,first,'content');
+          }
+        }
+        continue;
+      }
+      if(type==='PCB')consumed.add(first.address);
+      for(const cell of cells){
+        const pcb=cell.value.match(/^\s*(PCB\s*\d+)\s*:\s*([\s\S]*)$/i);
+        if(pcb)add(headerKey(pcb[1]),{...cell,value:pcb[2]},cell,'pcb');
+      }
+      for(let i=0;i<cells.length;i++){
+        const anchor=cells[i],name=inlineFields.get(headerKey(anchor.value));
+        if(!name||consumed.has(anchor.address))continue;
+        const next=cells[i+1];
+        const value=next&&!consumed.has(next.address)&&!inlineFields.has(headerKey(next.value))?next:null;
+        add(name,value,anchor);
+      }
+    }
+    const residual=rows.flatMap(row=>{
+      const cells=Object.fromEntries(Object.entries(row.cells).filter(([col])=>!consumed.has(col+row.r)));
+      return Object.keys(cells).length?[{...row,cells}]:[];
+    });
+    return {fields,residual};
+  }
+
+  function pairMetadata(a,b,options,emit) {
+    for(const key of new Set([...a.keys(),...b.keys()])){
+      const left=[...a.get(key)||[]],right=[...b.get(key)||[]];
+      // A repeated field may move within its block. Match unchanged values first.
+      const unmatched=left.filter(old=>{
+        const match=right.findIndex(revised=>norm(old.value,options)===norm(revised.value,options));
+        if(match<0)return true;
+        right.splice(match,1);
+        return false;
+      });
+      for(let i=0;i<Math.max(unmatched.length,right.length);i++)emit(unmatched[i],right[i]);
+    }
+  }
   function documentInfo(book) {
     const ai=[], cp=[];
     const known=new Set(['AINO','AINUMBER','BINO','BINUMBER','AIBINO','CPBLNO','CPBLNUMBER','CUSTOMER','PACKAGE','LEAD','BODY','CUSTBONDINGNO','SCKBONDINGNO','ISSUEDATE','AUTOMOTIVETYPE']);
@@ -105,21 +197,44 @@
   }
   function compare(before,after,options={}) {
     const changes=[], warnings=[];
-    // Match an unambiguous renamed revision tab by its document number, not position.
+    // Match renamed tabs by identity, then by shared process structure.
     const identity=rows=>{const ids=documentInfo({sheet:rows}).ai.map(x=>{const id=x.value.toUpperCase().trim();return /(?:^|[-_\s])REV[.\s_-]*\d+/i.test(id)?id.replace(/(?:[-_\s])REV[.\s_-]*\d+.*$/i,''):id.split('-').length>=3?id.replace(/-\d{1,4}(?=\([^)]*\)$|$)/,''):id;});return [...new Set(ids.filter(Boolean))].sort().join('|');};
-    const originalAfter=after,renamed={};after={...after};
+    const originalAfter=after,renamed=Object.create(null);after={...after};
     const missingBefore=Object.keys(before).filter(n=>!originalAfter[n]);
     const missingAfter=Object.keys(originalAfter).filter(n=>!before[n]);
-    for(const name of missingBefore){const id=identity(before[name]);if(!id)continue;
-      const matches=missingAfter.filter(n=>identity(originalAfter[n])===id);
-      if(matches.length!==1||missingBefore.filter(n=>identity(before[n])===id).length!==1)continue;
-      const other=matches[0];after[name]=originalAfter[other];delete after[other];renamed[name]=other;
-      warnings.push(`시트 이름 변경: ${name} → ${other}. 동일 문서 번호의 개정본으로 비교합니다.`);
+    const available=new Set(missingAfter);
+    function rename(name,other){
+      Object.defineProperty(after,name,{value:originalAfter[other],enumerable:true,configurable:true});
+      delete after[other];renamed[name]=other;available.delete(other);
+      warnings.push(`시트 연결: ${name} → ${other}`);
     }
-    const validation=validate(before,after);
+    for(const name of missingBefore){const id=identity(before[name]);if(!id)continue;
+      const matches=[...available].filter(n=>identity(originalAfter[n])===id);
+      if(matches.length!==1||missingBefore.filter(n=>identity(before[n])===id).length!==1)continue;
+      rename(name,matches[0]);
+    }
+    if(Object.keys(before).length===1&&Object.keys(originalAfter).length===1&&available.size===1)rename(missingBefore[0],[...available][0]);
+    else if(available.size){
+      const left=missingBefore.filter(name=>!renamed[name]);
+      const structure=rows=>new Set(sections(rows,options).filter(s=>s.header).map(s=>s.code?s.code+'|'+s.abbr:s.abbr+'|'+s.name.toUpperCase()));
+      const right=[...available];
+      const leftStructure=new Map(left.map(name=>[name,structure(before[name])]));
+      const rightStructure=new Map(right.map(name=>[name,structure(originalAfter[name])]));
+      const matches=(a,b)=>{
+        const shared=[...a].filter(key=>b.has(key)).length;
+        return shared>=2&&shared/Math.max(a.size,b.size)>=0.7;
+      };
+      for(const [name,a] of leftStructure){
+        const candidates=right.filter(key=>matches(a,rightStructure.get(key)));
+        if(candidates.length!==1)continue;
+        const other=candidates[0];
+        if([...leftStructure.values()].filter(value=>matches(value,rightStructure.get(other))).length===1)rename(name,other);
+      }
+    }
+    const validation=validate(before,originalAfter);
     warnings.push(...validation.warnings);
     let sectionKey='';const groups=[];
-    const emit=(type,sheet,process,item,oldValue,newValue,oldCell='',newCell='')=>changes.push({type,sheet,process,item,oldValue,newValue,oldCell,newCell,sectionKey});
+    const emit=(type,sheet,process,item,oldValue,newValue,oldCell='',newCell='',labels={})=>changes.push({type,sheet,process,item,oldValue,newValue,oldCell,newCell,sectionKey,...labels});
     const rowText=r=>Object.entries(r.cells).map(([c,v])=>`${c}${r.r}: ${text(v)}`).join('\n');
     const sectionText=s=>[s.header,...s.rows].filter(Boolean).map(rowText).join('\n');
     for(const sheet of new Set([...Object.keys(before),...Object.keys(after)])) {
@@ -140,8 +255,19 @@
           const av=text(old.header.cells[c]),bv=text(rev.header.cells[c]);
           if(norm(av,options)!==norm(bv,options))emit(!av?'추가':!bv?'삭제':'변경',sheet,process,'공정 제목 / 헤더',av,bv,av?`${c}${old.header.r}`:'',bv?`${c}${rev.header.r}`:'');
         }
+        let oldRows=old.rows,revRows=rev.rows;
+        if(key==='metadata'){
+          const a=metadataFields(oldRows,before[sheet].layout),b=metadataFields(revRows,after[sheet].layout);
+          pairMetadata(a.fields,b.fields,options,(oldField,newField)=>{
+            const type=!oldField?'추가':!newField?'삭제':'변경';
+            emit(type,sheet,process,(oldField||newField).name,oldField?.value||'',newField?.value||'',oldField?.cell||'',newField?.cell||'',{
+              oldLabelCell:type==='삭제'?oldField.labelCell:'',newLabelCell:type==='추가'?newField.labelCell:''
+            });
+          });
+          oldRows=a.residual;revRows=b.residual;
+        }
         let context={};
-        for(const [ar,br] of align(old.rows,rev.rows,options)){
+        for(const [ar,br] of align(oldRows,revRows,options)){
           for(const c of new Set([...Object.keys(ar?.cells||{}),...Object.keys(br?.cells||{})])){
             const av=text(ar?.cells[c]),bv=text(br?.cells[c]);
             if(norm(av,options)===norm(bv,options))continue;
