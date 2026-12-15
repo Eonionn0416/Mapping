@@ -200,9 +200,18 @@ $('diagnosticExport')?.addEventListener('click',()=>download('AI_BI_Diagnostics.
 
 window.AIBIWorkspace={
  compare:runComparison,
- selection:()=>({base,revisions:[...revisions]}),
+ selection:()=>({base,revisions:[...revisions],baseVersion:selectionVersion.base}),
  attachments:()=>[base,...revisions].filter(file=>file&&!file.savedRecord),
  readAttachment:read,
+ clearBase(){
+  selectionVersion.base++;
+  base=null;
+  invalidate();
+  $('baseFile').value='';
+  $('baseName').textContent='선택한 문서 없음';
+  updateSelectionState();
+  window.dispatchEvent(new Event('aibi-selection-changed'));
+ },
  use(side,record,loadBook){
   selectionVersion[side]++;
   $(side==='base'?'baseFile':'revFiles').value='';

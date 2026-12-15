@@ -41,7 +41,44 @@ function saveAttachments(files){
  }
  result.replaceChildren(...window.AIBIWorkspace.attachments().map(file=>attachmentLines.get(file)).filter(Boolean));
 }
-window.addEventListener('aibi-files-ready',event=>saveAttachments(event.detail));
+let autoOriginal;
+let initialRefresh;
+async function selectOriginalByDevice(files){
+ const {base,baseVersion,revisions}=workspace.selection();
+ if((base&&base!==autoOriginal)||files[0]!==revisions[0])return;
+ const current=()=>{
+  const selection=workspace.selection();
+  return selection.baseVersion===baseVersion&&selection.revisions[0]===files[0];
+ };
+ try{
+  if(!await initialRefresh||!current())return;
+  const books=await Promise.all(files.map(workspace.readAttachment));
+  const service=await api();
+  const digests=new Set(await Promise.all(books.map(book=>service.hash(C.pack(book)))));
+  if(!current())return;
+  const orderedDevices=books.flatMap(book=>C.identify(book).devices);
+  const match=L.latestForDevices(records.filter(record=>!digests.has(record.digest)),orderedDevices,C.compareRev);
+  if(!match){
+   if(base===autoOriginal&&base){workspace.clearBase();autoOriginal=null;}
+   status(orderedDevices.length?'Device No와 일치하는 비교 원본이 DB에 없습니다.':'개정 파일에서 Device No를 찾지 못했습니다.');
+   return;
+  }
+  for(const field of ['customer','nickname','document'])$(field+'Before').value='';
+  $('deviceBefore').value=match.device;
+  searchSide('Before');
+  activeGroup.Before=L.groupKey(match.record);
+  selectRecord('Before',match.record);
+  autoOriginal=workspace.selection().base;
+  initialSearchAligned=true;
+  status(match.device+' · 비교 원본 Rev '+match.record.revision+' 자동 선택');
+ }catch(error){if(current())status('Device No 자동 조회 실패 · '+error.message);}
+}
+window.addEventListener('aibi-files-ready',event=>{
+ const files=event.detail;
+ if(workspace.selection().revisions[0]===files[0]){
+  void selectOriginalByDevice(files).finally(()=>saveAttachments(files));
+ }else saveAttachments(files);
+});
 $('prepareSave').onclick=()=>{
  const files=window.AIBIWorkspace.attachments();
  if(files.length)saveAttachments(files);
@@ -87,7 +124,7 @@ function initCustomerPicker(side){
 for(const side of ['Before','After'])initCustomerPicker(side);
 let initialSearchAligned=false;
 function searchSide(side){searched[side]=true;submitted[side]=filters(side);activeGroup[side]='';renderSide(side);}
-$('refreshDB').onclick=refresh;
+$('refreshDB').onclick=()=>{initialRefresh=refresh();};
 for(const side of ['Before','After']){
  $('search'+side).onclick=()=>{searchSide(side);if(side==='Before'&&(!initialSearchAligned||$('alignSearch').checked)){for(const field of ['customer','device','nickname','document'])$(field+'After').value=$(field+'Before').value;searchSide('After');initialSearchAligned=true;$('alignSearch').checked=false;}};
  for(const field of ['customer','device','nickname','document'])$(field+side).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('search'+side).click();}});
@@ -189,8 +226,9 @@ async function openRelDocument(ai){
  initialSearchAligned=true;
  if(p){const result=await workspace.compare();if(result?.compared)$('results').scrollIntoView({behavior:'smooth',block:'start'});}else status('연결 문서 Rev '+r.revision+' 선택 완료. 이전 Revision이 DB에 없어 자동 비교할 수 없습니다. 원본 문서 조회로 확인하세요.');
 }
+initialRefresh=refresh();
 (async()=>{
- if(!await refresh())return;const ai=new URLSearchParams(location.search).get('ai');if(!ai)return;
+ if(!await initialRefresh)return;const ai=new URLSearchParams(location.search).get('ai');if(!ai)return;
  const choices=[...new Set(linkedDocuments(ai))];
  if(choices.length>1){const label=document.createElement('label');label.textContent='REL 연결 AI/BI ';const select=document.createElement('select');for(const value of choices){const option=document.createElement('option');option.value=value;option.textContent=value;select.append(option);}label.append(select);$('dbStatus').before(label);select.onchange=async()=>{select.disabled=true;try{await openRelDocument(select.value);}catch(e){status(e.message);}finally{select.disabled=false;}};}
  await openRelDocument(choices[0]);
