@@ -1,8 +1,9 @@
 import {parseQuarterWorkbook,quarterlyYield,quarterlyDefects} from './quarter-core.js?v=20261214';
 import {yieldAxis,yieldReferences,referenceLines,yieldNumbers} from './yield-chart.js?v=20261211-weekly-qty';
 import * as Archive from './report-archive.js?v=20261214-quarter';
+import {quarterOf,rollup} from './daily-core.js?v=20261216';
 
-export function mountQuarter({lots,table}) {
+export function mountQuarter({lots,dailyLots,table}) {
  const $ = id => document.getElementById(id);
  const panel = $('quarterPanel'), source = $('quarterSource'), status = $('quarterStatus');
  const upload = $('quarterFile'), download = $('quarterDownload');
@@ -17,7 +18,9 @@ export function mountQuarter({lots,table}) {
   charts = [];
   const query = device.value.trim().toUpperCase();
   const matches = row => !query || [row.device,row.pk,row.lead].some(value => String(value ?? '').toUpperCase().includes(query));
-  const totals = quarterlyYield(lots(), report?.yields || [], matches);
+  const useDaily = source.value==='daily';
+  const daily = useDaily ? rollup(dailyLots().filter(matches),quarterOf) : [];
+  const totals = useDaily ? daily : quarterlyYield(lots(), report?.yields || [], matches);
   const rates = totals.map(row => row.yield);
   const baselines = yieldReferences(totals.length).filter(row => row.referenceValue === 99.9);
   $('quarterYieldChart').hidden = !totals.length;
@@ -30,7 +33,10 @@ export function mountQuarter({lots,table}) {
    ]},plugins:[referenceLines,yieldNumbers(value=>value.toFixed(2))],options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom'}},scales:{y:yieldAxis(rates),qty:{position:'right',beginAtZero:true,title:{display:true,text:'Qty'},grid:{drawOnChartArea:false}}}}
   }));
 
-  const defects = quarterlyDefects(report?.defects || [],matches);
+  const dailyModes = [...new Set(daily.flatMap(row=>Object.keys(row.defects)))];
+  const defects = useDaily ? daily.flatMap(row=>row.defectInput?dailyModes.map(mode=>({
+   period:row.period,mode,ppm:(row.defects[mode]||0)/row.defectInput*1e6
+  })).concat({period:row.period,mode:'전체 DPPM',ppm:row.ppm}):[]) : quarterlyDefects(report?.defects || [],matches);
   const valid = defects.filter(row=>row.ppm!=null);
   const periods = [...new Set(valid.map(r=>r.period))].sort();
   const modes = [...new Map(valid.map(row=>[row.mode.toUpperCase(),row.mode])).values()];
@@ -45,19 +51,19 @@ export function mountQuarter({lots,table}) {
    }));
   }
   $('quarterDefectTable').innerHTML = valid.length ? table(['Defect Mode',...periods],modes.map(mode=>[mode,...periods.map(period=>ppm(period,mode))])) : '표시할 PPM이 없습니다. Defect Mode 원본을 첨부하세요.';
-  $('quarterCoverage').textContent = (report?.yields.length ? '첨부 보고서 기준' : 'Weekly 보고서의 NOTE 날짜 기준')+' · 보유 기간 내 실적'+(defects.some(row=>row.ppm==null)?' · 투입 수량이 없는 복수 PPM 기록 제외':'');
+  $('quarterCoverage').textContent = (useDaily?'Daily Yield · In은 Issue Date, Out·Yield·DPPM은 S31 Out Date 기준':report?.yields.length?'첨부 보고서 기준':'Weekly_CUST 보고서의 NOTE 날짜 기준')+' · 보유 기간 내 실적'+(defects.some(row=>row.ppm==null)?' · 투입 수량이 없는 복수 PPM 기록 제외':'');
  }
 
  async function refresh(name = source.value) {
   const names = (await Archive.listQuarter()).sort().reverse();
-  source.replaceChildren(new Option('Weekly 이력', ''),...names.map(file=>new Option(file,file)));
-  if (names.includes(name)) source.value = name;
+  source.replaceChildren(new Option('Daily Yield 이력','daily'),new Option('Weekly_CUST 이력',''),...names.map(file=>new Option(file,file)));
+  if (['daily','',...names].includes(name)) source.value = name;
  }
 
  async function load() {
   const request = ++loadRequest;
   const name = source.value;
-  const stored = name ? await Archive.getQuarter(name) : null;
+  const stored = name && name!=='daily' ? await Archive.getQuarter(name) : null;
   if (request !== loadRequest) return;
   report = stored?.parsed;
   download.disabled = !stored?.buffer;
@@ -69,8 +75,8 @@ export function mountQuarter({lots,table}) {
   render();
   if (initialized) return;
   try {
-   let previous = '';
-   try { previous = localStorage.getItem(sourceKey) || ''; } catch {}
+   let previous = 'daily';
+   try { previous = localStorage.getItem(sourceKey) ?? 'daily'; } catch {}
    await refresh(previous);
    await load();
    initialized = true;

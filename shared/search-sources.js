@@ -55,7 +55,17 @@ await run('Machine List',async()=>{
  if(result.error)states.push({source:'Machine List Firestore',status:result.error,count:null});
  return result.records.map(r=>row('Machine List',r.id+'|'+r.date,{customer:r.customer,lots:[r.lot,r.baseLot],date:r.date,status:r.process,summary:r.process+' · '+r.machines.join(' · '),raw:r}));
 });
-await run('MNT Yield',async()=>{const core=await import('../apps/mnt-yield-trend/core.js?v=95');let rr=store('qa-mnt-yield-v1');if(cloud)rr=core.merge(rr,await cloud.rows('mntYieldRecords'));return rr.map(r=>row('MNT Yield',r.id,{customer:'MNT',devices:r.device,lots:[r.lot],date:r.date,status:'Yield',summary:`${r.device} · PK ${r.pk} · LEAD ${r.lead} · INV.Q ${r.invQty??'—'} · ACT.Q ${r.actQty??'—'} · C/V.Q ${r.cvQty??'—'} · `+core.stages.map(([k,label])=>`${label}: ${r.rates[k]??'—'} / Qty ${r.qty[k]??'—'}`).join(' · '),raw:r}));});
+await run('MNT Yield',async()=>{
+ const core=await import('../apps/mnt-yield-trend/core.js?v=102');
+ const daily=await import('../apps/mnt-yield-trend/daily-core.js?v=20261216');
+ const records=cloud?await cloud.rows(daily.dailyCollection):[];
+ const weekly=core.merge(store('qa-mnt-yield-v1'),records.filter(r=>r.reportType!==daily.dailyType));
+ const dailyRows=daily.mergeDaily(records.filter(r=>r.reportType===daily.dailyType));
+ return [
+  ...dailyRows.map(r=>row('MNT Yield',r.id,{customer:'MNT',devices:r.device,lots:[r.lot,r.run],date:r.date,status:'Daily Yield',summary:r.device+' · In '+(r.input??'—')+' · Out '+(r.output??'—')+' · Assy '+(r.rates.assy?.toFixed(2)??'—')+'% · DPPM '+(daily.dailyPpm(r)?.toFixed(2)??'—'),raw:r})),
+  ...weekly.map(r=>row('MNT Yield',r.id,{customer:'MNT',devices:r.device,lots:[r.lot],date:r.date,status:'Weekly_CUST',summary:r.device+' · PK '+r.pk+' · LEAD '+r.lead+' · '+core.stages.map(([k,label])=>label+': '+(r.rates[k]??'—')+' / Qty '+(r.qty[k]??'—')).join(' · '),raw:r}))
+ ];
+});
 await run('MNT PO',async()=>{await import('../apps/mnt-po-history/po-core.js?v=85');await import('../apps/mnt-po-history/initial-data.js?v=85');let rr=MNTPO.merge(MNTPOInitial,store('qa-mnt-po-v1'));if(cloud){try{rr=MNTPO.merge(rr,await cloud.rows('mntPORecords'));}catch(e){states.push({source:'MNT PO Firestore',status:'조회 실패: '+e.message,count:null});}}return rr.map(r=>row('MNT PO',r.id,{customer:'MNT',devices:r.device,lots:[r.lot,r.waferLot],date:r.date,status:r.process,summary:`${r.wo} · ${r.po} · ${r.quantity} ${r.quantityUnit} · ${r.file}`,raw:r}));});
 await run('FA History (local)',async()=>{await import('../apps/fa-history/fa-core.js?v=38');await import('./fa-store.js?v=20261210-idb');await import('../apps/fa-history/initial-data.js?v=38');await FAStore.init(globalThis.FAInitial||[]);return FAStore.latest().map(faRow);});
 await run('Austin',async()=>{const snaps=await localDB('AustinWipFtStatus','snapshots'),groups=new Map();
