@@ -9,7 +9,7 @@ export function mountQuarter({lots,dailyLots,table}) {
  const upload = $('quarterFile'), download = $('quarterDownload');
  const showPpm = $('quarterDefectChart'), device = $('quarterDevice');
  const colors = ['#1399d4','#18a78e','#964ac0','#ce4a95','#d57928','#2369a8'];
- const sourceKey = 'qa-mnt-quarter-source';
+ const sourceKey = 'qa-mnt-quarter-source-v2';
  let report, charts = [], loadRequest = 0, initialized = false;
 
  function render() {
@@ -76,7 +76,7 @@ export function mountQuarter({lots,dailyLots,table}) {
   if (initialized) return;
   try {
    let previous = 'daily';
-   try { previous = localStorage.getItem(sourceKey) ?? 'daily'; } catch {}
+   try { previous = localStorage.getItem(sourceKey) ?? (localStorage.getItem('qa-mnt-quarter-source') || 'daily'); } catch {}
    await refresh(previous);
    await load();
    initialized = true;

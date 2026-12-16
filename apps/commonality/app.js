@@ -6,7 +6,7 @@ import {mergeSandiskRows,sandiskCustomer} from './sandisk-merge.js?v=20261203';
 import {load as loadSan,ingest as ingestSan} from '../cycle-lot/data.js?v=20261203-fast-progress';
 import * as C from '../../shared/equipment-core.js?v=120';
 import * as Store from '../../shared/equipment-store.js?v=20261209-blank-machine';
-import {loadYields,preferMntDaily} from './yield-sources.js?v=20261216-daily';
+import {loadYields,preferMntDaily} from './yield-sources.js?v=20261216-defect-source';
 import {toolsIn} from '../dedicated-machine-list/machine-core.js?v=20261208-revision';
 const $=id=>document.getElementById(id),esc=Store.esc,fmt=v=>v==null?'—':typeof v==='number'?v.toLocaleString(undefined,{maximumFractionDigits:4}):String(v);let equipment=[],yieldRecords=[],busy=false;
 const table=(headers,rows,cellContent=(value)=>esc(fmt(value)))=>'<div class="wrap"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map((r,i)=>'<tr>'+r.map((v,j)=>'<td>'+cellContent(v,i,j)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';

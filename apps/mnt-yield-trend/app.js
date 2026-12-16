@@ -3,7 +3,7 @@ import {show as showEquipment,ingest as ingestEquipment} from '../../shared/equi
 import * as Archive from './report-archive.js?v=20261214-quarter';
 import {aoqFileDate} from './aoq-core.js?v=20261214';
 import {mountAOQ} from './aoq.js?v=20261214';
-import {mountQuarter} from './quarter.js?v=20261216';
+import {mountQuarter} from './quarter.js?v=20261216-daily-default';
 import {mountDaily,dailyLotTable} from './daily.js?v=20261216';
 import {dailyFilename,dailyCollection,dailyType,parseDaily,mergeDaily} from './daily-core.js?v=20261216';
 import {mountVM} from './vm.js?v=20261216-mnt-daily';

@@ -3,7 +3,7 @@ import {history} from '../../shared/report-history.js?v=20261203-fast-progress';
 import {nbmYieldRecords} from '../customer-reports/nbm-core.js?v=20261203-lot-commonality';
 import {norm,day,baseLot,customer} from '../../shared/equipment-core.js?v=118';
 import '../../apps/austin-wip-ft-status/core.js';
-import {dailyType,dailyCollection,mergeDaily} from '../mnt-yield-trend/daily-core.js?v=20261216';
+import {dailyType,dailyCollection,mergeDaily,defectQty} from '../mnt-yield-trend/daily-core.js?v=20261216';
 import {stageFlows} from '../mnt-yield-trend/core.js?v=102';
 const noteTime=v=>{const t=String(v??'').trim(),m=t.match(/^(20\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/);return m?m[1]+'-'+m[2]+'-'+m[3]+' '+m[4]+':'+m[5]+':'+m[6]:day(t);};
 const num=v=>v==null||v===''?null:Number.isFinite(+v)?+v:null,rate=(o,i)=>num(o)!==null&&num(i)>0?+o/+i*100:null;
@@ -22,7 +22,8 @@ async function mntYield(add){
  const weekly=records.filter(row=>row.reportType!==dailyType);
  add('MNT','Assy',daily,row=>({
   lot:row.lot,aliases:[row.run].filter(Boolean),device:row.device,date:row.outputDate,time:row.outputDate,
-  dateBasis:'S31 Out',yield:num(row.rates.assy),input:row.input,output:row.output,defects:row.defects,reportType:dailyType
+  dateBasis:'S31 Out',yield:num(row.rates.assy),input:row.input,output:row.output,defects:row.defects,
+  reject:row.reportedDefects?defectQty(row):null,defectNote:'MNT Daily Yield · S31 Out',reportType:dailyType
  }));
  for(const [key,label] of [['second','2nd'],['third','3rd'],['evi','EVI'],['assy','Assy'],['cumm','CUMM']]){
   add('MNT',label,weekly,row=>({
@@ -34,7 +35,7 @@ async function mntYield(add){
 export async function loadYields(selectedCustomer='',onProgress=()=>{},force=false){
 const requested=customer(selectedCustomer),scope=['ALL','전체',''].includes(requested)?'':requested==='SAN2'?'SAN':requested;
 if(force)yieldCache.clear();if(yieldCache.has(scope)){onProgress(1);return yieldCache.get(scope);}
-const all=[],errors=[];const add=(c,metric,rs,convert)=>{for(const r of rs){const v=convert(r);if(!v.lot||!v.device)continue;all.push({...v,customer:c,metric,source:r.sourceFileName||r.file||'',id:JSON.stringify([c,metric,norm(v.device),norm(v.lot),v.date])});}};
+const all=[],errors=[];const add=(c,metric,rs,convert)=>{for(const r of rs){const v=convert(r);if(!v.lot||!v.device)continue;all.push({...v,customer:c,metric,source:r.sourceFileName||r.file||'',id:JSON.stringify([c,metric,norm(v.device),norm(v.lot),v.date,v.reportType])});}};
 const jobs=[['MTK Assy',async()=>add('MTK','Assy',await rows('yieldSummaryTapRaw'),r=>({lot:r.sckInputLotNo,aliases:[r.sckInputLotNo,r.ftLotNo].filter(Boolean),device:r.device,date:day(r.sod),time:day(r.sod),dateBasis:'SOD',defects:mtkDefects(r),yield:num(r.assyYield),input:num(r.inQty),output:num(r.outQty)??num(r.shipQtyK)}))],['MTK OS',async()=>add('MTK','OS',await rows('osComparisonRaw'),r=>({lot:r.lotId,device:r.device,date:day(r.inputDate||r.inputTime),yield:num(r.totalOsRej)!==null&&num(r.testQty)>0?(r.testQty-r.totalOsRej)/r.testQty*100:null,input:num(r.testQty),output:num(r.totalOsRej)!==null&&num(r.testQty)!==null?r.testQty-r.totalOsRej:null}))],['MTK FT',async()=>add('MTK','FT',await rows('binInformationRaw'),r=>({lot:r.lotId,aliases:[r.lotId,r.custRunId].filter(Boolean),device:r.custDevice,date:day(r.ftInDate||r.reportDate),defects:Object.fromEntries([2,3,4,5,6,36].map(b=>['BIN '+b,num(r['bin'+b])])),yield:rate(r.outQty,r.inQty),input:num(r.inQty),output:num(r.outQty)}))],['MNT Yield',()=>mntYield(add)],['MNT VM',async()=>add('MNT','VM',await rows('mntVMYieldRecords'),r=>({lot:r.lot,aliases:[r.lot,r.custLot,r.waferLot].filter(Boolean),device:r.device,date:r.date,yield:rate(r.output,r.input),input:num(r.input),output:num(r.output)}))],['Austin',async()=>{
  const results=await Promise.allSettled([austin(),history('qaAustinSnapshots')]);
  for(const [index,result] of results.entries())if(result.status==='rejected')errors.push('Austin '+(index?'Firestore':'Local')+': '+result.reason.message);
