@@ -10,7 +10,12 @@ const lotField = name=>['LOT','LOTNO','LOTID','LOTNUMBER'].includes(normalizedLo
 
 export function trackerLots(record){
  const raw=Object.entries(record.fields||{}).filter(([name])=>lotField(name)).flatMap(([,value])=>list(value));
- return raw.some(value=>normalizedLot(value))?raw:record.lots||[];
+ if(!raw.some(value=>normalizedLot(value)))return record.lots||[];
+ return raw.flatMap(value=>{
+  const parts=value.trim().split(/\s+/);
+  const complete=parts.every(part=>/^(?:[A-Z]+\d{6,}|\d{7,}|[A-Z0-9]{3,}\.\d+[A-Z0-9-]*)$/i.test(part));
+  return complete?parts:[value];
+ });
 }
 
 export function lotIndex(entries){

@@ -1,4 +1,4 @@
-import {latestBy,lotIndex,trackerLots} from '../../shared/qa-lot-links.js?v=20261217';
+import {latestBy,lotIndex,trackerLots} from '../../shared/qa-lot-links.js?v=20261217-lot-list';
 import '../npi-status/reliability-status.js?v=20261217';
 
 const $=id=>document.getElementById(id),C=TrackerCore,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let db,versions=[],pending,cloud,busy=true;const params=new URLSearchParams(location.search);let linkedCustomer=params.get('qaCustomer');

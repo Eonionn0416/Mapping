@@ -1,6 +1,6 @@
 import * as S from '../../shared/fa-service.js?v=20261210-idb';
 import {exportRequest} from './fa-workbook.js?v=20261211-req';
-import {lotIndex,ongoingDaily} from '../../shared/qa-lot-links.js?v=20261217';
+import {lotIndex,ongoingDaily} from '../../shared/qa-lot-links.js?v=20261217-lot-list';
 const $=id=>document.getElementById(id),C=FACore,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let current=null,requestId='',dirty=false,busy=false,activeStrip='';
 let dailyMatches=()=>[],dailyState='불러오는 중…';
