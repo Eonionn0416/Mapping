@@ -1,4 +1,7 @@
-const $=id=>document.getElementById(id),C=TrackerCore,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let db,versions=[],pending,cloud,busy=true;const params=new URLSearchParams(location.search);
+import {latestBy,lotIndex,trackerLots} from '../../shared/qa-lot-links.js?v=20261217';
+import '../npi-status/reliability-status.js?v=20261217';
+
+const $=id=>document.getElementById(id),C=TrackerCore,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let db,versions=[],pending,cloud,busy=true;const params=new URLSearchParams(location.search);let linkedCustomer=params.get('qaCustomer');
 const displayStamp=s=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(new Date(s));
 async function api(){return cloud||(cloud=await import('../../shared/qa-cloud.js?v=85'));}
 async function hash(s){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',typeof s==='string'?new TextEncoder().encode(s):s))].map(v=>v.toString(16).padStart(2,'0')).join('');}
@@ -6,10 +9,36 @@ async function openDB(){return new Promise((resolve,reject)=>{const r=indexedDB.
 async function readLocal(){return new Promise((resolve,reject)=>{const r=db.transaction('versions').objectStore('versions').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
 async function persist(v){return new Promise((resolve,reject)=>{const t=db.transaction('versions','readwrite');t.objectStore('versions').put(v);t.oncomplete=resolve;t.onerror=()=>reject(t.error);});}
 function table(rows){return '<div class="table-wrap"><table><thead><tr><th>No</th><th>Criteria</th><th>Device No</th><th>Lot</th><th>Current status / 진행 내용</th><th>Owner</th><th>Start</th><th>Due</th><th>Progress</th></tr></thead><tbody>'+rows.map(r=>`<tr><td>${esc(r.no)}</td><td>${esc(r.criteria)}</td><td class="identifiers">${esc((r.devices||[]).join('\n'))}</td><td class="identifiers">${esc((r.lots||[]).join('\n'))}</td><td class="body">${esc(r.body)}</td><td>${esc(r.owner)}</td><td>${esc(r.startDate)}</td><td>${esc(r.dueDate)}</td><td>${esc(r.hidden?'Done · 숨김 시트':r.progress||r.state)}</td></tr>`).join('')+'</tbody></table></div>';}
-function groupHTML(g,items){return `<section class="title-group"><h2><span class="badge ${DailyDueOrder.badge(items)}">${esc(g.customer||'미기재')}</span>${esc(g.title)}</h2><p>${esc(g.sheet)} · ${items.length}개 항목</p>${table(items)}</section>`;}
+let faMatches=()=>[],relMatches=()=>[],remoteFA=[];
+function indexFA(){
+ const local=FAStore.latest().map(version=>({...version,customer:version.record.customer,lots:version.record.lots}));
+ faMatches=lotIndex(latestBy([...local,...remoteFA],'requestId'));
+}
+async function loadLotLinks(){
+ const [local,fa,rel]=await Promise.allSettled([
+  FAStore.reload(),api().then(cloud=>cloud.rows('faRequestVersions')),api().then(cloud=>cloud.rows('relScheduleRaw'))
+ ]);
+ if(fa.status==='fulfilled')remoteFA=fa.value;
+ if(local.status==='fulfilled'||fa.status==='fulfilled')indexFA();
+ if(rel.status==='fulfilled'){
+  const plans=NPIReliability.index(rel.value.map(row=>({...row,customer:row.customer||String(row.sourceFileName||'').match(/\bSAN(?:DISK)?\b/i)?.[0]?.replace(/SANDISK/i,'SAN')})));
+  relMatches=lotIndex(plans.map(plan=>({...plan,lots:[...plan.lots]})));
+ }
+ render();
+}
+function relationBadges(items,customer){
+ const lots=items.flatMap(trackerLots);
+ const fa=faMatches(lots,customer).map(entry=>{
+  const href='../fa-history/?'+new URLSearchParams({qaFA:entry.id});
+  return `<a class="lot-relation" href="${esc(href)}" title="${esc(entry.lots.join(', '))}">FA</a>`;
+ }).join('');
+ const rel=relMatches(lots,customer);
+ return fa+(rel.length?`<span class="lot-relation" title="${esc(rel.map(entry=>entry.relNo).join(' · '))}">Rel</span>`:'');
+}
+function groupHTML(g,items){return `<section class="title-group"><h2><span class="badge ${DailyDueOrder.badge(items)}">${esc(g.customer||'미기재')}</span>${esc(g.title)}</h2><p>${esc(g.sheet)} · ${items.length}개 항목${relationBadges(items,g.customer)}</p>${table(items)}</section>`;}
 const chosen=()=>versions.find(v=>v.id===$('revision').value);
 const customerTab=value=>C.cust(value)==='AUSTIN'?'BDR':C.cust(value);
-function render(){QACustomerTabs.sync('customer');const v=chosen();if(!v?.payload){for(const id of ['metrics','revisionInfo','done','other','changes'])$(id).textContent='';$('doneCount').textContent='Done 이력';$('otherCount').textContent='기타 / 상태 미기재';$('ongoing').innerHTML='<div class="panel empty">조회할 Revision이 없습니다.</div>';return;}const prevCustomer=customerTab($('customer').value),records=v.payload.records.map(r=>({...r,customer:customerTab(r.customer)})),customers=[...new Set(['MTK','MNT','BDR',...records.map(r=>r.customer).filter(Boolean)])].sort();$('customer').innerHTML='<option value="">All customers</option>'+customers.map(c=>`<option>${esc(c)}</option>`).join('');$('customer').value=prevCustomer;QACustomerTabs.sync('customer');const groups=DailyDueOrder.groups(C.groups(records.filter(r=>!$('customer').value||r.customer===$('customer').value),{search:$('search').value})),active=DailyDueOrder.active(groups),done=groups.filter(g=>g.done.length),other=groups.filter(g=>g.other.length),n=k=>groups.reduce((n,g)=>n+g[k].length,0);$('metrics').innerHTML=[['On going',n('ongoing')],['Done 이력',n('done')],['기타 상태',n('other')],['Title',groups.length]].map(([k,v])=>`<div>${esc(k)}<strong>${v}</strong></div>`).join('');$('revisionInfo').textContent=`${v.file} · ${displayStamp(v.savedAtText)} KST · ${v.note||''} · 참조 시트는 진행 이슈에서 제외합니다.`;$('ongoing').innerHTML=active.map(g=>groupHTML(g,g.ongoing)+(g.done.length?`<details class="panel"><summary>${esc(g.title)} · Done 이력 ${g.done.length}개</summary>${table(g.done)}</details>`:'')).join('')||'<div class="panel empty">이 조건의 On going 항목이 없습니다.</div>';$('doneCount').textContent=`Done 이력 ${n('done')}개 · 숨김 시트 포함`;$('done').innerHTML=done.map(g=>groupHTML(g,g.done)).join('');$('otherCount').textContent=`기타 / 상태 미기재 ${n('other')}개`;$('other').innerHTML=other.map(g=>groupHTML(g,g.other)).join('');const prev=versions.filter(x=>x.series===v.series&&x.savedAtText<v.savedAtText&&x.payload).sort((a,b)=>b.savedAtText.localeCompare(a.savedAtText))[0];$('changes').innerHTML=prev?C.changes(prev.payload,v.payload).map(c=>`<p><b>${esc(c.type)}</b> · ${esc(c.record.customer)} · ${esc(c.record.title)} · ${esc(c.record.no)}<br>${esc(c.before?.body||'')} ${c.before?'→':''} ${esc(c.record.body)}<br>${esc(c.before?.state||'')} ${c.before?'→':''} ${esc(c.record.state)}</p>`).join('')||'<p>직전 Revision과 진행 항목이 같습니다.</p>':'<p>직전 Revision을 선택해 불러온 뒤 이 Revision을 다시 선택하면 비교할 수 있습니다.</p>';}
+function render(){QACustomerTabs.sync('customer');const v=chosen();if(!v?.payload){for(const id of ['metrics','revisionInfo','done','other','changes'])$(id).textContent='';$('doneCount').textContent='Done 이력';$('otherCount').textContent='기타 / 상태 미기재';$('ongoing').innerHTML='<div class="panel empty">조회할 Revision이 없습니다.</div>';return;}const prevCustomer=customerTab($('customer').value),records=v.payload.records.map(r=>({...r,customer:customerTab(r.customer)})),customers=[...new Set(['MTK','MNT','BDR',...records.map(r=>r.customer).filter(Boolean)])].sort();$('customer').innerHTML='<option value="">All customers</option>'+customers.map(c=>`<option>${esc(c)}</option>`).join('');$('customer').value=customers.includes(customerTab(linkedCustomer))?customerTab(linkedCustomer):prevCustomer;linkedCustomer=null;QACustomerTabs.sync('customer');const groups=DailyDueOrder.groups(C.groups(records.filter(r=>!$('customer').value||r.customer===$('customer').value),{search:$('search').value})),active=DailyDueOrder.active(groups),done=groups.filter(g=>g.done.length),other=groups.filter(g=>g.other.length),n=k=>groups.reduce((n,g)=>n+g[k].length,0);$('metrics').innerHTML=[['On going',n('ongoing')],['Done 이력',n('done')],['기타 상태',n('other')],['Title',groups.length]].map(([k,v])=>`<div>${esc(k)}<strong>${v}</strong></div>`).join('');$('revisionInfo').textContent=`${v.file} · ${displayStamp(v.savedAtText)} KST · ${v.note||''} · 참조 시트는 진행 이슈에서 제외합니다.`;$('ongoing').innerHTML=active.map(g=>groupHTML(g,g.ongoing)+(g.done.length?`<details class="panel"><summary>${esc(g.title)} · Done 이력 ${g.done.length}개</summary>${table(g.done)}</details>`:'')).join('')||'<div class="panel empty">이 조건의 On going 항목이 없습니다.</div>';$('doneCount').textContent=`Done 이력 ${n('done')}개 · 숨김 시트 포함`;$('done').innerHTML=done.map(g=>groupHTML(g,g.done)).join('');$('otherCount').textContent=`기타 / 상태 미기재 ${n('other')}개`;$('other').innerHTML=other.map(g=>groupHTML(g,g.other)).join('');const prev=versions.filter(x=>x.series===v.series&&x.savedAtText<v.savedAtText&&x.payload).sort((a,b)=>b.savedAtText.localeCompare(a.savedAtText))[0];$('changes').innerHTML=prev?C.changes(prev.payload,v.payload).map(c=>`<p><b>${esc(c.type)}</b> · ${esc(c.record.customer)} · ${esc(c.record.title)} · ${esc(c.record.no)}<br>${esc(c.before?.body||'')} ${c.before?'→':''} ${esc(c.record.body)}<br>${esc(c.before?.state||'')} ${c.before?'→':''} ${esc(c.record.state)}</p>`).join('')||'<p>직전 Revision과 진행 항목이 같습니다.</p>':'<p>직전 Revision을 선택해 불러온 뒤 이 Revision을 다시 선택하면 비교할 수 있습니다.</p>';}
 function revisionList(select){const previous=select||$('revision').value;versions.sort((a,b)=>b.savedAtText.localeCompare(a.savedAtText)||a.id.localeCompare(b.id));$('revision').innerHTML=versions.map((v,i)=>`<option value="${v.id}">${esc(v.series)} · ${esc(displayStamp(v.savedAtText))} · ${esc(v.note||v.file)} · ${v.id.slice(0,6)}</option>`).join('');$('revision').value=versions.some(v=>v.id===previous)?previous:versions[0]?.id||'';}
 async function selectRevision(){let v=chosen();if(!v)return;try{if(!v.payload){$('status').textContent='저장된 Revision을 불러옵니다.';const payload=await (await api()).loadTracker(v);v={...v,payload,cloudSaved:true};versions=versions.map(x=>x.id===v.id?v:x);await persist(v);}const prior=versions.filter(x=>x.series===v.series&&x.savedAtText<v.savedAtText).sort((a,b)=>b.savedAtText.localeCompare(a.savedAtText))[0];if(prior&&!prior.payload){try{const loaded={...prior,payload:await (await api()).loadTracker(prior)};versions=versions.map(x=>x.id===prior.id?loaded:x);await persist(loaded);}catch{}}render();}catch(e){$('status').textContent='Revision 조회 실패: '+e.message;}}
 async function refreshCloud(){const remote=await (await api()).rows('dailyTrackerVersions'),map=new Map(versions.map(v=>[v.id,v]));for(const r of remote)map.set(r.id,{...map.get(r.id),...r,cloudSaved:true});versions=[...map.values()];revisionList();await selectRevision();}
@@ -54,9 +83,17 @@ async function importDailyFromFolder(file){
 QAAutoMail.start('daily',()=>!!db&&!busy&&!pending,importDailyFromFolder,{label:'Daily 폴더 자동 가져오기 · Firestore',forceOnClick:true});
 
 if(window.parent===window){
+ void loadLotLinks();
+ window.addEventListener('storage',event=>{
+  if(event.key===FAStore.CHANGE_KEY)FAStore.reload().then(()=>{indexFA();render();}).catch(console.warn);
+ });
+}
+
+if(window.parent===window){
  let date=DailyDueOrder.day();
  setInterval(()=>{
   const current=DailyDueOrder.day();
   if(current!==date){date=current;render();}
  },60000);
 }
+
