@@ -5,14 +5,21 @@ const customer=v=>({AST:'AUSTIN',BTDR:'AUSTIN',BDR:'AUSTIN',AUSTIN:'AUSTIN',MEDI
 const flatten=v=>Array.isArray(v)?v.flatMap(flatten):v==null?[]:[text(v)];
 function revisionInfo(value){const s=text(value).replace(/\.(xlsx|xlsm|xls)$/i,''),m=s.match(/^(.*?)\s*\(\s*(?:REV(?:ISION)?[ .:_-]*)?([^()]+)\s*\)\s*$/i);return m?{number:text(m[1]),revision:norm(m[2])}:{number:s,revision:''};}
 function identify(book){
- const candidates=[],devices=[],nicknames=[];
+ const candidates=[],devices=[],nicknames=[],packages=[];
  const label=v=>norm(v).replace(/[\s.#:/]/g,'');
  const candidate=v=>{const s=String(v??'').replace(/\s+/g,'');const m=s.match(/^([A-Z0-9][A-Z0-9._/-]*)\(([A-Z]+)\)$/i);return m?{number:m[1].toUpperCase(),revision:m[2].toUpperCase()}:null;};
  const deviceList=v=>String(v??'').split(/[,;\r\n]+/).map(text).filter(v=>/^[A-Z0-9][A-Z0-9._ /+-]*$/i.test(v)&&!['DEVICE','DEVICE NO','N/A','NA','NONE','-'].includes(norm(v)));
  const colNumber=s=>[...s].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0);
- for(const rows of Object.values(book)){const byRow=new Map(rows.map(r=>[r.r,r]));for(const r of rows){const cells=Object.entries(r.cells||{}).sort((a,b)=>colNumber(a[0])-colNumber(b[0]));for(let i=0;i<cells.length;i++){const [col,value]=cells[i],k=label(value),right=cells[i+1]?.[1],below=byRow.get(r.r+1)?.cells?.[col];
+ for(const rows of Object.values(book)){const byRow=new Map(rows.map(r=>[r.r,r]));let basicInfo=true;for(const r of rows){const cells=Object.entries(r.cells||{}).sort((a,b)=>colNumber(a[0])-colNumber(b[0]));if(cells.some(([,value])=>/^(?:(?:AI|BI)\s+)?[A-Z]*\d+\s*(?:\[[^\]]+\]\s*)?[=:]/i.test(text(value))))basicInfo=false;for(let i=0;i<cells.length;i++){const [col,value]=cells[i],k=label(value),right=cells[i+1]?.[1],below=byRow.get(r.r+1)?.cells?.[col];
    if(['AINO','BINO','AIBINO','AINUMBER','BINUMBER'].includes(k)){for(const raw of [below,right]){const info=candidate(raw);if(info)candidates.push({...info,kind:k.startsWith('BI')?'BI':'AI'});}}
    if(k==='NICKNAME'){const value=text(right);if(value)nicknames.push(value);}
+   if(basicInfo&&['PACKAGE','PACKAGETYPE','PKG','PKGTYPE'].includes(k)){
+    const headings=['BUMPCOUNT','BUMPTYPE','LEAD','BODY','PKGCODE','PACKAGECODE','DEVICE','DEVICENO','CUSTOMER'];
+    const documentHeader=cells.some(([,cell])=>['AINO','BINO','AIBINO'].includes(label(cell)));
+    const vertical=!text(right)||headings.includes(label(right))||(documentHeader&&!cells.some(([,cell])=>candidate(cell)));
+    const value=text(vertical?below:right);
+    if(value)packages.push(value);
+   }
    if(['DEVICE','DEVICENO','DEVICENUMBER'].includes(k)){devices.push(...deviceList(right));if(!deviceList(right).length)devices.push(...deviceList(below));}
  }}}
  let ionContent=false;
@@ -29,9 +36,12 @@ function identify(book){
    }
   }
  }
- const unique=[...new Map(candidates.map(x=>[JSON.stringify(x),x])).values()],first=unique[0]||{number:'',revision:'',kind:'AI'};
+ const bumpPackage=packages.find(value=>/BUMP/i.test(value));
+ const typed=candidates.map(info=>bumpPackage?{...info,kind:'BI'}:info);
+ const unique=[...new Map(typed.map(x=>[JSON.stringify(x),x])).values()],first=unique[0]||{number:'',revision:'',kind:bumpPackage?'BI':'AI'};
  const list=[...new Set(devices.map(norm))],prefix=first.number.includes('-')?first.number.split('-')[0]:first.number.slice(0,3);
- return {...first,customer:prefix,devices:list,device:list.join(', '),ambiguous:unique.length>1,identitySource:ionContent?'ION Content':'document',nickname:[...new Set(nicknames)].join(' / '),metadataVersion:2};
+ return {...first,customer:prefix,devices:list,device:list.join(', '),ambiguous:unique.length>1,identitySource:ionContent?'ION Content':'document',nickname:[...new Set(nicknames)].join(' / '),metadataVersion:2,
+  package:packages[0]||'',kindSource:bumpPackage?'BUMP Package':'document header'};
 }
 function revRank(v){const s=norm(v).replace(/^REV(?:ISION)?[ .:_-]*/,'');if(/^[A-Z]+$/.test(s))return [...s].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0);if(/^\d+(?:\.\d+)*$/.test(s))return s.split('.').map(Number);return s;}
 function compareRev(a,b){const x=revRank(a),y=revRank(b);if(typeof x==='number'&&typeof y==='number')return x-y;if(Array.isArray(x)&&Array.isArray(y)){for(let i=0;i<Math.max(x.length,y.length);i++){const d=(x[i]||0)-(y[i]||0);if(d)return d;}return 0;}return norm(a).localeCompare(norm(b),undefined,{numeric:true});}

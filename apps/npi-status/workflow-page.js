@@ -1,4 +1,4 @@
-import {norm,customer,stages,normalizeSheets,groupSheets,deviceGroup} from './workflow.js?v=5';
+import {norm,customer,stages,normalizeSheets,groupSheets,deviceGroup} from './workflow.js?v=20261217-wafer';
 import {machineSheetIdentity,devicePrefix,leadNumber,operationCode,toolsIn,expansionsFor,parseMachineWorkbook,mergeMachineRows,aiProcessInfo} from '../dedicated-machine-list/machine-core.js?v=20261211-bosten';
 import {mtkLotsMatch} from '../../shared/mtk-lot.js?v=20261204-npi';
 import {ownerButton,ownerFilter} from './owners.js?v=20261210-multi';
@@ -155,11 +155,18 @@ function shipment(row){
  return container;
 }
 function stageSummary(rows){
- const unique=new Map();
- for(const row of rows)unique.set(norm(row.lot)+'|'+row.unit,row);
+ const lots=new Set(),quantities=new Map();
+ for(const row of rows){
+  const lot=norm(row.lot);
+  lots.add(lot);
+  if(!quantities.has(lot))quantities.set(lot,new Map());
+  const byUnit=quantities.get(lot);
+  if(row.qty!=null)byUnit.set(row.unit,row.qty);
+  if(row.waferQty!=null)byUnit.set('Wafer',row.waferQty);
+ }
  const counts=new Map();
- for(const row of unique.values())if(row.qty!=null)counts.set(row.unit,(counts.get(row.unit)||0)+row.qty);
- return unique.size?unique.size+' Lot · In '+([...counts].map(([unit,qty])=>fmt(qty)+' '+unit).join(' / ')||'—'):'—';
+ for(const byUnit of quantities.values())for(const [unit,qty] of byUnit)counts.set(unit,(counts.get(unit)||0)+qty);
+ return lots.size?lots.size+' Lot · In '+([...counts].map(([unit,qty])=>fmt(qty)+' '+unit).join(' / ')||'—'):'—';
 }
 function stageIdentifiers(row){
  const markings=Object.entries(row.fields||{}).filter(([name])=>/marking/i.test(name)).map(([,value])=>String(value));
@@ -175,7 +182,7 @@ function loadNpiAiCatalog(){
  return npiAiCatalog;
 }
 const aiHeader=value=>norm(value).replace(/[^A-Z]/g,'');
-const aiColumnNames=new Set(['AI','BI','AINO','BINO','AIBI','AIBINO','AINUMBER','BINUMBER','AIBINUMBER']);
+const aiColumnNames=new Set(['AI','BI','AINO','BINO','AIBI','AIBINO','AINUMBER','BINUMBER','AIBINUMBER','AIORBI','AIORBINO','AIORBINUMBER']);
 const deviceColumnNames=new Set(['DEVICE','DEVICENO','DEVICENUMBER','DEVICEREV','CUSTDEVICE','CUSTOMERDEVICE','CTMDEVICENAME','PRODUCT','PRODUCTNO','CHIPPRODUCTNO','ASSYPRODUCTNO']);
 function npiDocumentMatches(records,reference,device,code){
  const compare=(a,b)=>QACatalog.compareRev(b.revision,a.revision)||String(b.updatedAtText||'').localeCompare(String(a.updatedAtText||''));

@@ -2,6 +2,10 @@ export const norm = value => String(value ?? '').trim().toUpperCase().replace(/\
 const key = value => norm(value).replace(/[^A-Z0-9가-힣]/g,'');
 export const customer = value => ({AST:'BDR',AUSTIN:'BDR',MSL:'MTK'}[norm(value)] || norm(value));
 const find = (fields, names) => Object.entries(fields||{}).find(([label])=>names.includes(key(label)))?.[1];
+const quantity = value => {
+ const text=String(value??'').replace(/,/g,'').trim();
+ return text&&Number.isFinite(Number(text))?Number(text):null;
+};
 const processOf = value => /^(BUMP(?:ING)?|ASSY|ASSEMBLY)$/i.test(String(value).trim()) ? (/^bum/i.test(value)?'Bump':'Assy') : '';
 export const stages = ['Bump CZ/ER/CPI','Bump Qual/PCN','Assy CZ/ER/CPI','Assy Qual/PCN','Assy Pre-MP'];
 export function deviceGroup(value, code) {
@@ -69,11 +73,11 @@ export function normalizeSheets(sheets) {
     ['LOTID','LOTNO','SCKLOTNO','WAFER','WAFERLOT','WAFERLOTID','WAFERRUN','RUNNO','CUSTOMERLOT','CUSTLOTNUMBER'].includes(key(k))
    ).flatMap(([,v])=>split(v))])];
    const rowTracking=Object.entries(fields).filter(([k])=>/^(DHL|TRACKING|HAWB)/.test(key(k))).flatMap(([,v])=>String(v).match(/\b\d{8,20}\b/g)||[]);
-   const waferOnly=(!find(fields,['INQTY','INPUTQTY','QTY','QTY1','수량1','CHIPQTY','DIEQTY'])&&find(fields,['WAFERQTY','WFRQTY'])!=null);
-   const input=find(fields,['INQTY','INPUTQTY'])??find(fields,['QTY','QTY1','수량1','CHIPQTY','DIEQTY','WAFERQTY','WFRQTY'])??record.qty;
-   const qty=String(input??'').trim()===''?null:Number(String(input).replace(/,/g,'').trim());
-   return {...record,...meta,qty:Number.isFinite(qty)?qty:null,customer:customer(sheet.customer),sheet:sheet.purpose,ids:keys,
-    unit:waferOnly?'Wafer':'Unit',tracking:[...new Set([...rowTracking,...tracking])]};
+   const waferQty=quantity(find(fields,['WAFERQTY','WAFERQUANTITY','WFRQTY']));
+   const pieceQty=quantity(find(fields,['INQTY','INPUTQTY']))??quantity(find(fields,['QTY','QUANTITY','QTY1','수량1','CHIPQTY','DIEQTY','TOTALICQTY','進量']));
+   const qty=pieceQty??waferQty??quantity(record.qty);
+   return {...record,...meta,qty,waferQty,customer:customer(sheet.customer),sheet:sheet.purpose,ids:keys,
+    unit:pieceQty===null&&waferQty!==null?'Wafer':'Unit',tracking:[...new Set([...rowTracking,...tracking])]};
   });
  });
 }

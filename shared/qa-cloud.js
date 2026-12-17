@@ -8,7 +8,31 @@ export async function connection(mapping=false){const key=mapping?'qa-catalog-ma
 export async function rows(name,mapping=false){const db=await connection(mapping),s=await getDocs(collection(db,name));return s.docs.map(d=>({id:d.id,...d.data()}));}
 export async function chunks(parent,id,name,mapping=false){const db=await connection(mapping),s=await getDocs(collection(db,parent,id,name));return s.docs.map(d=>({id:d.id,...d.data()}));}
 export async function hash(value){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))].map(v=>v.toString(16).padStart(2,'0')).join('');}
-export async function saveDocument(meta,book){const identity=QACatalog.identify(book);if(!identity.number||!identity.revision||identity.ambiguous)throw Error("문서 내부 AI/BI No와 영문 Revision을 하나로 확인할 수 없습니다.");if(!identity.devices.length)throw Error("문서 내부 Device 값을 찾지 못했습니다.");meta={...meta,...identity};const db=await connection(),payload=QACatalog.pack(book),digest=await hash(payload),id=await hash(JSON.stringify([meta.kind,QACatalog.norm(meta.number),QACatalog.norm(meta.revision),digest]));const parts=Array.from({length:Math.ceil(payload.length/90000)},(_,i)=>payload.slice(i*90000,(i+1)*90000));for(let i=0;i<parts.length;i+=300){const batch=writeBatch(db);parts.slice(i,i+300).forEach((data,j)=>batch.set(doc(db,'aibiDocuments',id,'chunks',String(i+j).padStart(5,'0')),{index:i+j,data}));await batch.commit();}const record={...meta,id,digest,chunkCount:parts.length,rowCount:Object.values(book).reduce((n,a)=>n+a.length,0),updatedAtText:new Date().toISOString()};await setDoc(doc(db,'aibiDocuments',id),{...record,uploadedAt:serverTimestamp()});return record;}
+export async function saveDocument(meta,book){
+ const identity=QACatalog.identify(book);
+ if(!identity.number||!identity.revision||identity.ambiguous)throw Error('문서 내부 AI/BI No와 영문 Revision을 하나로 확인할 수 없습니다.');
+ if(!identity.devices.length)throw Error('문서 내부 Device 값을 찾지 못했습니다.');
+ const db=await connection(),payload=QACatalog.pack(book),digest=await hash(payload);
+ const identityKey=[QACatalog.norm(identity.number),QACatalog.norm(identity.revision),digest];
+ let id=await hash(JSON.stringify([identity.kind,...identityKey]));
+ if(identity.kindSource==='BUMP Package'){
+  const current=await getDoc(doc(db,'aibiDocuments',id));
+  if(!current.exists()){
+   const previousId=await hash(JSON.stringify(['AI',...identityKey]));
+   const previous=await getDoc(doc(db,'aibiDocuments',previousId));
+   if(previous.exists()&&previous.data().digest===digest)id=previousId;
+  }
+ }
+ const parts=Array.from({length:Math.ceil(payload.length/90000)},(_,i)=>payload.slice(i*90000,(i+1)*90000));
+ for(let i=0;i<parts.length;i+=300){
+  const batch=writeBatch(db);
+  parts.slice(i,i+300).forEach((data,j)=>batch.set(doc(db,'aibiDocuments',id,'chunks',String(i+j).padStart(5,'0')),{index:i+j,data}));
+  await batch.commit();
+ }
+ const record={...meta,...identity,id,digest,chunkCount:parts.length,rowCount:Object.values(book).reduce((n,a)=>n+a.length,0),updatedAtText:new Date().toISOString()};
+ await setDoc(doc(db,'aibiDocuments',id),{...record,uploadedAt:serverTimestamp()});
+ return record;
+}
 export async function loadDocument(record){const a=(await chunks('aibiDocuments',record.id,'chunks')).sort((a,b)=>a.index-b.index);if(a.length!==record.chunkCount||a.some((x,i)=>x.index!==i))throw Error('문서 일부가 없습니다. 다시 저장하세요.');const data=a.map(x=>x.data).join('');if(await hash(data)!==record.digest)throw Error('문서 데이터 검증 실패');return QACatalog.unpack(data);}
 export async function saveIssues(items){const db=await connection(),incoming=latestIssues(items),existing=await getDocs(collection(db,'qaIssueSummary'));for(const item of incoming){const key=issueKey(item),id=await hash(key);await setDoc(doc(db,'qaIssueSummary',id),{...item,id:key,updatedAtText:item.updatedAtText||new Date().toISOString(),uploadedAt:serverTimestamp()});const obsolete=existing.docs.filter(d=>d.id!==id&&issueKey(d.data())===key);for(let i=0;i<obsolete.length;i+=350){const batch=writeBatch(db);for(const d of obsolete.slice(i,i+350))batch.delete(d.ref);await batch.commit();}}}
 
@@ -17,8 +41,9 @@ export async function loadTracker(meta){const parts=(await chunks('dailyTrackerV
 
 export async function refreshDocumentMetadata(record,book){
  const identity=QACatalog.identify(book);
- if(identity.ambiguous||!identity.number||!identity.devices.length||identity.kind!==record.kind||QACatalog.norm(identity.number)!==QACatalog.norm(record.number)||QACatalog.norm(identity.revision)!==QACatalog.norm(record.revision))throw Error('기존 문서와 내부 식별정보가 일치하지 않습니다: '+record.number);
- const patch={nickname:identity.nickname,devices:identity.devices,device:identity.device,customer:identity.customer,metadataVersion:2};
+ const packageCorrection=record.kind==='AI'&&identity.kind==='BI'&&identity.kindSource==='BUMP Package';
+ if(identity.ambiguous||!identity.number||!identity.devices.length||(identity.kind!==record.kind&&!packageCorrection)||QACatalog.norm(identity.number)!==QACatalog.norm(record.number)||QACatalog.norm(identity.revision)!==QACatalog.norm(record.revision))throw Error('기존 문서와 내부 식별정보가 일치하지 않습니다: '+record.number);
+ const patch={nickname:identity.nickname,devices:identity.devices,device:identity.device,customer:identity.customer,kind:identity.kind,package:identity.package,kindSource:identity.kindSource,metadataVersion:identity.metadataVersion};
  await setDoc(doc(await connection(),'aibiDocuments',record.id),patch,{merge:true});
  return {...record,...patch};
 }

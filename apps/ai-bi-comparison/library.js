@@ -10,7 +10,7 @@ function chosen(side){
 }
 const chosenId=side=>chosen(side)[0]?.savedRecord?.id;
 async function readRecord(record){return (await api()).loadDocument(record);}
-async function api(){return cloud||(cloud=await import('../../shared/qa-cloud.js?v=85'));}
+async function api(){return cloud||(cloud=await import('../../shared/qa-cloud.js?v=20261217-bump'));}
 function status(s){$('dbStatus').textContent=s;}
 const attachmentSaves=new WeakMap(),attachmentLines=new WeakMap(),attachmentRecords=new WeakMap(),savedRecords=new Map();
 function saveAttachments(files){
