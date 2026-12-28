@@ -222,7 +222,7 @@ function renderFtOut(){
  columns=['FT Out date','PO No','BIN','Good Chip Qty','Device','Lot','Sub Lot','Marking','Test Program'];
  const format=records=>records.map(r=>[r.date,r.po,r.bin,r.good,r.device,r.lot,r.subLot,r.mark,r.program]);
  shown=format(rows);
- metric([['PO',new Set(rows.map(r=>r.po)).size],['Good Chip Qty',rows.reduce((sum,r)=>sum+r.good,0)]]);
+ metric([['PO',new Set(rows.map(r=>r.po).filter(Boolean)).size],['Good Chip Qty',rows.reduce((sum,r)=>sum+r.good,0)]]);
  $('note').textContent='원본 Date 기준 · PO별 BIN 수량 · Ctrl+클릭 / 드래그로 다중 선택 · Esc로 해제';
  const panels=[...new Set(rows.map(r=>r.po))].sort().map(po=>{
   const detail=rows.filter(r=>r.po===po),dates=[...new Set(detail.map(r=>r.date))],bins=[...new Set(detail.map(r=>r.bin))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
@@ -230,7 +230,7 @@ function renderFtOut(){
   for(const row of detail){const key=row.date+'|'+row.bin;totals.set(key,(totals.get(key)||0)+row.good);}
   return {po,detail,dates,bins,series:bins.map(bin=>({name:'BIN '+bin,values:dates.map(date=>totals.get(date+'|'+bin)||0)}))};
  });
- $('content').innerHTML=panels.map(({po,dates,series})=>'<div class="split ft-out-panel"><section class="panel"><h2>PO '+esc(po)+'</h2>'+chart(dates,series,{stack:true,fan:true,unit:'Good Chip Qty'})+'</section><section class="panel"><h2>FT Out 상세</h2><div class="ft-out-rows"></div></section></div>').join('')||'<p>조회 기간에 FT Out 데이터가 없습니다.</p>';
+ $('content').innerHTML=panels.map(({po,dates,series})=>'<div class="split ft-out-panel"><section class="panel"><h2>'+(po?'PO '+esc(po):'PO 미기재')+'</h2>'+chart(dates,series,{stack:true,fan:true,unit:'Good Chip Qty'})+'</section><section class="panel"><h2>FT Out 상세</h2><div class="ft-out-rows"></div></section></div>').join('')||'<p>조회 기간에 FT Out 데이터가 없습니다.</p>';
  $('content').querySelectorAll('.ft-out-panel').forEach((panel,i)=>{
   const {dates,bins,detail}=panels[i];
   const matchesMark=(mark,row)=>dates[Number(mark.dataset.fanIndex)]===row.date&&bins[Number(mark.dataset.fanSeries)]===row.bin;

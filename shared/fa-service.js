@@ -11,7 +11,3 @@ export async function clearLocal(){const d=await db();await new Promise((resolve
 export async function clearCloud(report){localStorage.setItem('qa-fa-seed-disabled-v1','true');localStorage.setItem('qa-fa-autoload-disabled-v1','true');return cloud.deleteFAVersions(report);}
 export async function save(version){return cloud.saveFA(version,await getOriginal(version.record));}
 export async function saveAll(report=()=>{}){const list=FAStore.all();let failed=0;for(let i=0;i<list.length;i++){report(`FA Firestore 저장 (${i+1}/${list.length})`);try{await save(list[i]);}catch(e){failed++;}}return {count:list.length-failed,failed};}
-export async function findMappings(lots,query,report=()=>{}){const histories=await cloud.rows('mappingHistories',true),out=[];for(let i=0;i<histories.length;i++){report(`2DID 이력 검색 (${i+1}/${histories.length})`);const h=histories[i],chunks=(await cloud.chunks('mappingHistories',h.id,'rowChunks',true)).sort((a,b)=>Number(a.index)-Number(b.index));out.push(...FACore.mappings(chunks.flatMap(c=>c.rows||[]),h,lots,query));}return out;}
-
-export async function mappingHistoryList(){return cloud.rows('mappingHistories',true);}
-export async function mappingHistoryRows(h){const chunks=(await cloud.chunks('mappingHistories',h.id,'rowChunks',true)).sort((a,b)=>Number(a.index)-Number(b.index));if(h.rowChunkCount!=null&&chunks.length!==h.rowChunkCount)throw Error('Mapping 이력 일부가 없습니다. 2DID에서 다시 저장하세요.');return chunks.flatMap(c=>c.rows||[]);}

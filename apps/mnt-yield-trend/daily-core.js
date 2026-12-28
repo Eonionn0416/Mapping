@@ -1,4 +1,6 @@
 export const dailyType = 'mntDailyYield';
+export const sanDailyType = 'sanDailyYield';
+export const sanDailyFilename = /^Daily_SAN_Yield_Report_Summary_?\d{10}(?:_[a-f0-9]{12})?\.xlsx$/i;
 export const dailyCollection = 'mntYieldRecords';
 export const dailyFilename = /^Daily_MNT_Yield_Report_Summary_?\d{10}(?:_[a-f0-9]{12})?\.xlsx$/i;
 export const lotKey = value => String(value ?? '').trim().toUpperCase().replace(/\s+/g, ' ');
@@ -20,12 +22,18 @@ const dateKey = (value, xlsx, date1904) => {
 };
 
 export function parseDaily(workbook, xlsx, file) {
+ const san = sanDailyFilename.test(file);
+ const reportType = san ? sanDailyType : dailyType;
  const lots = new Map(), date1904 = !!workbook.Workbook?.WBProps?.date1904;
  let found = false;
  for (const name of workbook.SheetNames) {
   const matrix = xlsx.utils.sheet_to_json(workbook.Sheets[name],{header:1,defval:'',raw:true});
   const header = matrix.findIndex(row=>['CUSTDEVICE','SUBLOT','ISSUEQTY','EVIOUTQTY','S31OUTTIME'].every(key=>row.some(value=>fieldKey(value)===key)));
-  if (header < 0) continue;
+  if (header < 0) {
+   if (san && /^Daily SAN Yield Report Summary$/i.test(name.trim()) &&
+       !matrix.some(row=>row.some(value=>String(value??'').trim()))) found = true;
+   continue;
+  }
   found = true;
   const fields = new Map(matrix[header].map((value,index)=>[fieldKey(value),index]));
   for (const row of matrix.slice(header+1)) {
@@ -36,11 +44,11 @@ export function parseDaily(workbook, xlsx, file) {
    const outputDate = dateKey(get('S31OUTTIME'),xlsx,date1904);
    if (!inputDate && !outputDate) continue;
    const reportStamp = file.match(/\d{10}/)?.[0] || '';
-   const id = JSON.stringify([dailyType,file,device,lot]);
+   const id = JSON.stringify([reportType,file,device,lot]);
    if (!lots.has(id)) {
     const input = numeric(get('ISSUEQTY')), output = outputDate ? numeric(get('EVIOUTQTY')) : null;
     const assy = output >= 0 && output !== null && input > 0 ? output/input*100 : null;
-    lots.set(id,{id,reportType:dailyType,file,reportStamp,device,lot,
+    lots.set(id,{id,reportType,file,reportStamp,device,lot,
      run:lotKey(get('RUNNO')),pk:lotKey(get('PKGID')),lead:lotKey(get('LEADID')),
      schedule:lotKey(get('SCHDTYPE')),inputDate,outputDate,date:outputDate||inputDate,input,output,
      rates:{assy},qty:{assy:output},defects:{},reportedDefects:false});
@@ -56,7 +64,7 @@ export function parseDaily(workbook, xlsx, file) {
    }
   }
  }
- if (!found) throw Error('MNT Daily Yield 보고서의 CUST DEVICE / SUB LOT / S31 OUT TIME 열을 찾지 못했습니다.');
+ if (!found) throw Error((san?'SAN':'MNT')+' Daily Yield 보고서의 CUST DEVICE / SUB LOT / S31 OUT TIME 열을 찾지 못했습니다.');
  return [...lots.values()];
 }
 
@@ -67,9 +75,24 @@ export function mergeDaily(...lists) {
  for (const row of lists.flat()) {
   const key = JSON.stringify([row.device,row.lot]);
   const previous = lots.get(key);
-  if (!previous || (row.reportStamp+' '+row.file) >= (previous.reportStamp+' '+previous.file)) lots.set(key,row);
+  const completed = row.rates.assy != null;
+  const previousCompleted = previous?.rates.assy != null;
+  if (!previous || (completed===previousCompleted
+    ? (row.reportStamp+' '+row.file) >= (previous.reportStamp+' '+previous.file)
+    : completed)) lots.set(key,row);
  }
  return [...lots.values()].sort((a,b)=>b.date.localeCompare(a.date)||a.lot.localeCompare(b.lot));
+}
+
+export function dailyWindow() {
+ const today = new Date();
+ const start = new Date(today);
+ start.setDate(start.getDate()-13);
+ return [start,today].map(date=>[date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-'));
+}
+export function dailyLotMatches(rows, query) {
+ const key = lotKey(query);
+ return key ? rows.filter(row=>[row.lot,row.run].includes(key)) : [];
 }
 
 export const quarterOf = date => date.slice(0,4)+' Q'+Math.ceil(Number(date.slice(5,7))/3);

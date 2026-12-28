@@ -3,28 +3,32 @@ import {history} from '../../shared/report-history.js?v=20261203-fast-progress';
 import {nbmYieldRecords} from '../customer-reports/nbm-core.js?v=20261203-lot-commonality';
 import {norm,day,baseLot,customer} from '../../shared/equipment-core.js?v=118';
 import '../../apps/austin-wip-ft-status/core.js';
-import {dailyType,dailyCollection,mergeDaily,defectQty} from '../mnt-yield-trend/daily-core.js?v=20261216';
+import {dailyType,sanDailyType,dailyCollection,mergeDaily,defectQty} from '../mnt-yield-trend/daily-core.js?v=20261228';
 import {stageFlows} from '../mnt-yield-trend/core.js?v=102';
 const noteTime=v=>{const t=String(v??'').trim(),m=t.match(/^(20\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/);return m?m[1]+'-'+m[2]+'-'+m[3]+' '+m[4]+':'+m[5]+':'+m[6]:day(t);};
 const num=v=>v==null||v===''?null:Number.isFinite(+v)?+v:null,rate=(o,i)=>num(o)!==null&&num(i)>0?+o/+i*100:null;
 async function austin(){return new Promise((ok,no)=>{const r=indexedDB.open('AustinWipFtStatus');r.onupgradeneeded=()=>{r.transaction.abort();ok([]);};r.onerror=()=>r.error?.name==='AbortError'?ok([]):no(r.error);r.onsuccess=()=>{const d=r.result;if(!d.objectStoreNames.contains('snapshots')){d.close();ok([]);return;}const q=d.transaction('snapshots').objectStore('snapshots').getAll();q.onsuccess=()=>{d.close();ok(q.result)};q.onerror=()=>{d.close();no(q.error)};};});}
 const yieldCache=new Map();
-export function preferMntDaily(exact,parent){
- const daily=exact.filter(row=>row.reportType===dailyType);
+export function preferDaily(exact,parent){
+ const isDaily=row=>[dailyType,sanDailyType].includes(row.reportType)&&row.yield!=null;
+ const daily=exact.filter(isDaily);
  if(daily.length)return daily;
- const inherited=parent.filter(row=>row.reportType===dailyType);
+ const inherited=parent.filter(isDaily);
  return inherited.length?inherited.map(row=>({...row,parent:true})):null;
+}
+
+function addDaily(add,customer,reports){
+ add(customer,'Assy',mergeDaily(reports).filter(row=>row.outputDate&&row.rates.assy!=null),row=>({
+  lot:row.lot,aliases:[row.run].filter(Boolean),device:row.device,date:row.outputDate,time:row.outputDate,
+  dateBasis:'S31 Out',yield:num(row.rates.assy),input:row.input,output:row.output,defects:row.defects,
+  reject:row.reportedDefects?defectQty(row):null,defectNote:customer+' Daily Yield · S31 Out',reportType:row.reportType
+ }));
 }
 
 async function mntYield(add){
  const records=await rows(dailyCollection);
- const daily=mergeDaily(records.filter(row=>row.reportType===dailyType));
+ addDaily(add,'MNT',records.filter(row=>row.reportType===dailyType));
  const weekly=records.filter(row=>row.reportType!==dailyType);
- add('MNT','Assy',daily,row=>({
-  lot:row.lot,aliases:[row.run].filter(Boolean),device:row.device,date:row.outputDate,time:row.outputDate,
-  dateBasis:'S31 Out',yield:num(row.rates.assy),input:row.input,output:row.output,defects:row.defects,
-  reject:row.reportedDefects?defectQty(row):null,defectNote:'MNT Daily Yield · S31 Out',reportType:dailyType
- }));
  for(const [key,label] of [['second','2nd'],['third','3rd'],['evi','EVI'],['assy','Assy'],['cumm','CUMM']]){
   add('MNT',label,weekly,row=>({
    lot:row.lot,device:row.device,date:row.date,time:noteTime(row.note||row.date),dateBasis:'NOTE',
@@ -72,10 +76,11 @@ function austinAssyRuns(snapshots){
  return links;
 }
 
-jobs.push(['Sandisk NBM',async()=>all.push(...nbmYieldRecords(await history('qaSanInventory','nbm-')))]);
+jobs.push(['Sandisk Daily Yield',async()=>addDaily(add,'SAN',(await history('qaSanInventory','daily-')).flatMap(report=>report.rows))]);
+ jobs.push(['Sandisk NBM',async()=>all.push(...nbmYieldRecords(await history('qaSanInventory','nbm-')))]);
 const chosen=jobs.filter(([name])=>!scope||({MTK:'MTK',MNT:'MNT',Austin:'BDR',Sandisk:'SAN'}[name.split(' ')[0]]===scope));let done=0;onProgress(0);
 await Promise.all(chosen.map(async([name,fn])=>{try{await fn();}catch(e){errors.push(name+': '+e.message);}finally{onProgress(++done/(chosen.length||1));}}));onProgress(1);
-const dedup=new Map();for(const r of all)if(r.yield!==null&&r.yield>=0&&(r.yield<=100||r.reportType===dailyType)){const key=JSON.stringify([r.customer,r.metric,norm(r.device),norm(r.lot),r.reportType]);if(!dedup.has(key)||(r.time||r.date)>(dedup.get(key).time||dedup.get(key).date))dedup.set(key,r);}const result={records:[...dedup.values()],errors};if(!errors.length)yieldCache.set(scope,result);return result;}
+const dedup=new Map();for(const r of all)if(r.yield!==null&&r.yield>=0&&(r.yield<=100||[dailyType,sanDailyType].includes(r.reportType))){const key=JSON.stringify([r.customer,r.metric,norm(r.device),norm(r.lot),r.reportType]);if(!dedup.has(key)||(r.time||r.date)>(dedup.get(key).time||dedup.get(key).date))dedup.set(key,r);}const result={records:[...dedup.values()],errors};if(!errors.length)yieldCache.set(scope,result);return result;}
 
 function austinLots(rows,type){const map=new Map();for(const r of rows){const key=JSON.stringify([r.device,r.lot,r.mark,r.date]);if(!map.has(key))map.set(key,{...r,input:0,output:0,weighted:0,reject:0,defects:{}});const g=map.get(key);for(const [mode,qty] of Object.entries(r.defects||{}))g.defects[mode]=(g.defects[mode]||0)+(num(qty)||0);g.input+=r.input||0;g.output+=r.output||0;g.reject+=r.reject||0;g.weighted+=(r.yieldValue||0)*(r.input||0);}return [...map.values()].map(r=>({...r,yieldValue:r.input?r.weighted/r.input:null}));}
 

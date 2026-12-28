@@ -2,12 +2,14 @@ import {pickChart,pickTable} from '../../shared/trend-selection.js?v=20261202-in
 import {publish,history} from '../../shared/report-history.js';
 import {parseNBM} from './nbm-core.js?v=20261203-lot-commonality';
 import {renderNBM} from './nbm-view.js?v=20261211-mlt-significance';
+import {sanDailyFilename,parseDaily,mergeDaily,dailyWindow,dailyLotMatches} from '../mnt-yield-trend/daily-core.js?v=20261228';
+import {makeDailyPanel} from '../mnt-yield-trend/daily.js?v=20261228';
 const $=s=>document.querySelector(s);
 const linkedQuery=new URLSearchParams(location.search);
 const qct=linkedQuery.get('report')==='qct';
 const collection=qct?'qaQctLoss':'qaSanInventory';
 let tab=qct?'qct':'trend',records=[],charts=[],ppmLog=false;
-const names={lotcommon:'Lot Commonality',trend:'Trend · NBM',ctq:'CTQ',sip:'SIP Inventory',pcb:'PCB Inventory',qct:'Device Trend',lot:'Lot Pareto'};
+const names={lotcommon:'Lot Commonality',daily:'Daily Yield',trend:'Trend · NBM',ctq:'CTQ',sip:'SIP Inventory',pcb:'PCB Inventory',qct:'Device Trend',lot:'Lot Pareto'};
 const elem=(tag,parent,value)=>{const el=document.createElement(tag);parent.append(el);if(value!=null)el.textContent=value;return el};
 function table(parent,headers,rows,selection){
  const wrap=elem('div',parent);wrap.className='scroll';const t=elem('table',wrap),head=elem('tr',elem('thead',t));
@@ -17,6 +19,11 @@ function table(parent,headers,rows,selection){
 }
 const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 function parse(file,bytes){
+ if(!qct&&sanDailyFilename.test(file.name)){
+  const rows=parseDaily(XLSX.read(bytes,{type:'array'}),XLSX,file.name);
+  const stamp=file.name.match(/\d{10}/)[0];
+  return {kind:'daily',date:stamp.replace(/^(....)(..)(..)..$/,'$1-$2-$3'),stamp,rows};
+ }
  if(!qct&&/^NBM Report\s+WW\d{1,2}_\d{6}/i.test(file.name)){
   const report=parseNBM(bytes,file.name,XLSX),array=new Uint8Array(bytes);let binary='';
   for(let i=0;i<array.length;i+=8192)binary+=String.fromCharCode(...array.subarray(i,i+8192));
@@ -35,8 +42,15 @@ function parse(file,bytes){
  return {kind,date:match.slice(1).join('-'),rows,name:file.name};
 }
 async function ingest(file){
- const report=parse(file,await file.arrayBuffer());await publish(collection,report.kind+'-'+report.date,report);
- records=records.filter(r=>r.kind!==report.kind||r.date!==report.date).concat(report);render();
+ const report=parse(file,await file.arrayBuffer());
+ if(report.kind==='daily'&&!report.rows.length){
+  $('#status').textContent=file.name+' · Lot 데이터 없음';
+  return {empty:true};
+ }
+ const key=report.stamp||report.date;
+ await publish(collection,report.kind+'-'+key,report);
+ records=records.filter(r=>r.kind!==report.kind||(r.stamp||r.date)!==key).concat(report);
+ render();
 }
 async function reload(){try{records=await history(collection);render();$('#status').textContent=records.length+'개 보고서'}catch(e){$('#status').textContent=e.message}}
 const palette=['#1878b7','#16a5a5','#7970bd','#558374','#627d99','#b16b91','#53975c'];
@@ -213,7 +227,25 @@ function quality(reports,query){
  if(inlineList)pair.append(detailHost);
  detail(items);
  }}
+let sanDailyUI, sanDailyFilters=dailyWindow();
+const dailyRows=()=>mergeDaily(records.filter(report=>report.kind==='daily').flatMap(report=>report.rows));
+function renderSanDaily(rows, lotView) {
+ const [from,to]=lotView?['','']:sanDailyFilters;
+ sanDailyUI=makeDailyPanel($('#results'),{
+  lots:()=>rows,from,to,fmt:value=>value.toLocaleString(undefined,{maximumFractionDigits:3}),
+  table(headers,rows){
+   const host=document.createElement('div');
+   table(host,headers,rows.map(row=>row.map(value=>typeof value==='number'?value.toLocaleString(undefined,{maximumFractionDigits:3}):value)));
+   return host.innerHTML;
+  }
+ },{lotView});
+ sanDailyUI.render();
+ if(!lotView)for(const [index,id] of ['dailyFrom','dailyTo'].entries()){
+  $('#'+id).addEventListener('change',event=>{sanDailyFilters[index]=event.target.value;});
+ }
+}
 function render(){
+ sanDailyUI?.destroy();
  charts.forEach(c=>c.destroy());charts=[];$('#results').replaceChildren();
  const query=$('#query').value.trim().toUpperCase();
  if(qct){
@@ -221,9 +253,22 @@ function render(){
   ppmToggle.textContent=ppmLog?'PPM 보기 · 로그':'PPM 보기 · 선형';
   ppmToggle.setAttribute('aria-pressed',String(ppmLog));
  }
- if(!qct)$('#inventoryPeriod').hidden=tab==='lotcommon';
+ if(!qct){
+  $('#inventoryPeriod').hidden=['lotcommon','daily'].includes(tab);
+  $('#query').hidden=tab==='daily';
+  $('form button').hidden=tab==='daily';
+ }
+ if(!qct&&tab==='daily'){
+  $('#searchLabel').textContent='';
+  renderSanDaily(dailyRows(),false);
+  return;
+ }
  if(!qct&&['lotcommon','trend','ctq'].includes(tab)){
-  $('#searchLabel').textContent='WO#';
+  $('#searchLabel').textContent=tab==='lotcommon'?'Lot / Run No / WO#':'WO#';
+  if(tab==='lotcommon'&&query){
+   const matches=dailyLotMatches(dailyRows(),query);
+   if(matches.length)renderSanDaily(matches,true);
+  }
   renderNBM($('#results'),records,{tab,query,from:$('#invFrom').value,to:$('#invTo').value,charts,pickChart,pickTable});
   return;
  }
@@ -238,14 +283,14 @@ if(ppmToggle){
 }
 $('h1').textContent=qct?'QCT Yield Loss':'Sandisk Trend Chart';
 if(!qct){const subtitle=elem('p',$('h1').parentNode,'NBM · SIP · PCB Inventory');$('h1').after(subtitle);}
-for(const k of qct?['lot','qct']:['lotcommon','trend','ctq','sip','pcb']){const b=elem('button',$('nav'),names[k]);b.setAttribute('aria-current',k===tab);b.onclick=()=>{tab=k;[...$('nav').children].forEach(x=>x.setAttribute('aria-current',x===b));$('#query').value='';render()}}
-$('form').onsubmit=e=>{e.preventDefault();render()};$('#refresh').onclick=reload;$('#file').onchange=async e=>{try{for(const f of e.target.files)await ingest(f);$('#status').textContent='Firestore 저장 완료'}catch(err){$('#status').textContent=err.message}e.target.value=''};
+for(const k of qct?['lot','qct']:['lotcommon','daily','trend','ctq','sip','pcb']){const b=elem('button',$('nav'),names[k]);b.setAttribute('aria-current',k===tab);b.onclick=()=>{tab=k;[...$('nav').children].forEach(x=>x.setAttribute('aria-current',x===b));$('#query').value='';render()}}
+$('form').onsubmit=e=>{e.preventDefault();render()};$('#refresh').onclick=reload;$('#file').onchange=async e=>{try{let saved=0,empty=0;for(const f of e.target.files){if((await ingest(f))?.empty)empty++;else saved++;}$('#status').textContent=[saved?saved+'개 보고서 Firestore 저장 완료':'',empty?empty+'개 보고서 · Lot 데이터 없음':''].filter(Boolean).join(' · ')}catch(err){$('#status').textContent=err.message}e.target.value=''};
 if(!qct){
  $('#inventoryPeriod').hidden=false;
  for(const id of ['invFrom','invTo'])$('#'+id).addEventListener('change',render);
 }
 const linkedTab=linkedQuery.get('qaTab');
-const validTabs=qct?['lot','qct']:['lotcommon','sip','pcb'];
+const validTabs=qct?['lot','qct']:['lotcommon','daily','sip','pcb'];
 if(validTabs.includes(linkedTab)){
  tab=linkedTab;
  [...$('#nav').children].forEach(button=>button.setAttribute('aria-current',String(button.textContent===names[tab])));

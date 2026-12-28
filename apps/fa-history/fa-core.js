@@ -104,14 +104,7 @@ function read(w,X,file){
    for(let j=r+1;j<rows.length;j++){const b=rows[j],id=explicitLots(b[lc])[0];if(!id){if(b.some((x,c)=>c<pc&&text(x)))break;continue;}const qty=Math.max(1,Number(b[qc])||1);for(let q=0;q<qty;q++)record.units.push({id:'source-'+(j+1)+'-'+q,sourceUnit:'UNIT#'+(q+1),lot:id,failPin:text(rows[j+q]?.[pc]).replace(/^\d+\.\s*/,''),results:{}});}
   }
  }
- if(w.Sheets['FA Unit Link']){const link=X.utils.sheet_to_json(w.Sheets['FA Unit Link'],{header:1,defval:''});for(const r of link.slice(1)){const code=unitCode(r[0]),u=code&&record.units.find(u=>unitCode(u.sourceUnit)===code);if(!u)continue;if(text(r[1]))u.lot=norm(r[1]);if(text(r[13])){try{const p=JSON.parse(r[13]);if(p.manual&&p.rule?.x?.includes(p.x)&&p.rule?.y?.includes(p.y))u.manualPosition={...p,unit:u.id};}catch{}}if(text(r[2]))u.mapping={historyId:text(r[3]),historyTitle:'저장된 Unit 연결',sourceIndex:Number(r[4])-1,lot:u.lot,unitId:text(r[2]),stripId:text(r[5]),x:r[6],y:r[7],waferId:text(r[8]),waferX:r[9],waferY:r[10]};}}
- record.embeddedMapping=[];
- for(let r=0;r<rows.length;r++){const k=rows[r].map(key),uc=k.indexOf('UNITID'),lc=k.indexOf('LOTID');if(uc<0||lc<0)continue;
-  for(let j=r+1;j<rows.length;j++){const b=rows[j];if(!text(b[uc]))break;const raw={};rows[r].forEach((h,c)=>{if(text(h))raw[text(h)]=b[c]??'';});raw.__idx=record.embeddedMapping.length;record.embeddedMapping.push(raw);
-   const seq=Number(b[rows[r].findIndex(v=>text(v)==='#')]);const u=record.units.find(u=>Number((u.sourceUnit.match(/\d+/)||[])[0])===seq);
-   if(u&&text(raw['UNIT ID']))u.mapping={historyId:'embedded',historyTitle:'첨부 원본 2DID',sourceIndex:raw.__idx,lot:norm(raw['LOT ID']),unitId:text(raw['UNIT ID']),stripId:text(raw['STRIP ID']),x:raw.X??'',y:raw.Y??'',waferId:text(raw['WAFER ID']),waferX:raw['WAFER COL']??'',waferY:raw['WAFER ROW']??'',fail:Number(raw.Fail)||0};
-  }
- }
+ if(w.Sheets['FA Unit Link']){const link=X.utils.sheet_to_json(w.Sheets['FA Unit Link'],{header:1,defval:''});for(const r of link.slice(1)){const code=unitCode(r[0]),u=code&&record.units.find(u=>unitCode(u.sourceUnit)===code);if(!u)continue;if(text(r[1]))u.lot=norm(r[1]);if(text(r[13])){try{const p=JSON.parse(r[13]);if(p.manual&&p.rule?.x?.includes(p.x)&&p.rule?.y?.includes(p.y))u.manualPosition={...p,unit:u.id};}catch{}}}}
  const requested=lots(fields.remark),sampleLots=[...new Set(record.units.map(u=>u.lot).filter(Boolean))],primary=record.lots.slice();
  if(requested.length)record.lots=requested;else if(sampleLots.length)record.lots=sampleLots;
  if(!record.lots.length)record.lots=[...new Set(record.summaries.map(s=>s.lot))];
@@ -149,8 +142,7 @@ function stripAxis(value){
  throw Error('X / Y는 1~100 또는 A~Z의 마지막 값을 입력하세요.');
 }
 function orderedUnits(units){return units.map((u,i)=>{const code=unitCode(u.sourceUnit);return {...u,number:code?(/^\d+$/.test(code)?Number(code):code):u.number||i+1};});}
-function mappings(rows,history,requestedLots,query=''){const wanted=requestedLots.map(norm),q=norm(query),seen=new Set();return rows.map((r,i)=>({historyId:history.id,historyTitle:history.title||history.id,sourceIndex:Number.isFinite(Number(r.__idx))?Number(r.__idx):i,lot:norm(r['LOT ID']),unitId:text(r['UNIT ID']),sourceNumber:Number(r['#'])||null,stripId:text(r['STRIP ID']),x:r.X??'',y:r.Y??'',waferId:text(r['WAFER ID']),waferX:r['WAFER COL']??'',waferY:r['WAFER ROW']??'',fail:Number(r.Fail)||0})).filter(r=>{const k=JSON.stringify([r.historyId,r.sourceIndex,r.unitId]);if(!r.unitId||seen.has(k))return false;seen.add(k);return wanted.includes(r.lot)&&(!q||norm(r.unitId).includes(q));}).sort((a,b)=>a.sourceIndex-b.sourceIndex);}
 const bins=record=>[...new Set(record.summaries.flatMap(s=>Object.keys(s.bins||{})))].sort((a,b)=>(Number(a.slice(1))||Infinity)-(Number(b.slice(1))||Infinity));
 const matches=(r,q)=>!q||norm([r.customer,r.devices.join(' '),r.lots.join(' '),r.sourceFile,r.mode,r.status,r.fields?.background].join(' ')).includes(norm(q));
-const api={text,norm,key,lots,binKey,read,requestFilename,requestColumns,stripAxis,orderedUnits,mappings,bins,matches,TESTS,summaryValues,clone};root.FACore=api;if(typeof module!=='undefined')module.exports=api;
+const api={text,norm,key,lots,binKey,read,requestFilename,requestColumns,stripAxis,orderedUnits,bins,matches,TESTS,summaryValues,clone};root.FACore=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

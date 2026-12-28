@@ -7,7 +7,7 @@
   <link rel="icon" href="data:," />
   <link rel="stylesheet" href="mapping-style.css" />
   <link rel="stylesheet" href="../../shared/qa-theme.css?v=23" />
-<link rel="stylesheet" href="../../shared/manual-strip.css?v=85"><script src="../../shared/manual-strip.js?v=85"></script></head>
+</head>
 <body>
   <a class="qa-back-link" href="../../index.html">← QA Page</a>
   <header class="app-header">
@@ -25,9 +25,9 @@
       <section class="card upload-card">
         <div>
           <h2>1. 2DID Data Upload</h2>
-          <p>필수 헤더: LOT ID, STRIP ID, X, Y, UNIT ID, WAFER ID, WAFER COL, WAFER ROW, Fail · STRIP ID 또는 WAFER ID 중 하나라도 있으면 Count 포함</p>
+          <p>필수 헤더: LOT ID, STRIP ID, X, Y, UNIT ID, WAFER ID, WAFER COL, WAFER ROW · Fail 또는 Fail unit 열로 불량 표시 · STRIP ID 또는 WAFER ID 중 하나라도 있으면 Count 포함</p>
         </div>
-        <input id="fileInput" type="file" accept=".xlsx,.xls,.csv" />
+        <input id="fileInput" type="file" accept=".xlsx,.xls,.csv" /><span id="fileStatus" role="status"></span>
       </section>
 
       <section class="mapping-status-layout">
@@ -135,7 +135,7 @@
         <div id="requestList" class="request-list empty">저장된 결과가 없습니다.</div>
       </section>
     </section>
-<section class="card"><h2>Tray Unit 위치 가이드</h2><p>첨부 기준: Tray no.1의 오른쪽 위가 Unit #1이며 첫 행은 왼쪽으로 진행합니다. Tray 방향 참고용이며 Strip / Wafer X·Y 좌표축과는 별도입니다.</p><img src="tray-guide.png?v=41" alt="Tray no.1: 왼쪽 위 모서리 기준점, 오른쪽 위 Unit 1에서 왼쪽으로 진행" style="display:block;width:240px;max-width:100%;height:auto"></section>  <div id="manualStripHost"></div></main>
+<section class="card"><h2>Tray Unit 위치 가이드</h2><p>첨부 기준: Tray no.1의 오른쪽 위가 Unit #1이며 첫 행은 왼쪽으로 진행합니다. Tray 방향 참고용이며 Strip / Wafer X·Y 좌표축과는 별도입니다.</p><img src="tray-guide.png?v=41" alt="Tray no.1: 왼쪽 위 모서리 기준점, 오른쪽 위 Unit 1에서 왼쪽으로 진행" style="display:block;width:240px;max-width:100%;height:auto"></section>  </main>
 
   <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.min.js"></script>
   <script>
@@ -144,6 +144,6 @@
       document.write('<script src="https://unpkg.com/xlsx-js-style@1.2.0/dist/xlsx.bundle.min.js"><\/script>');
     }
   </script>
-  <script src="../../shared/unit-numbers.js?v=41"></script><script type="module" src="mapping-app.js?v=85"></script>
+  <script type="module" src="mapping-app.js?v=20261228-import"></script>
 <script defer src="../../shared/qa-context.js?v=34"></script></body>
 </html>

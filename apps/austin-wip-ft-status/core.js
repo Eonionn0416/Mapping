@@ -21,7 +21,7 @@ function parseWorkbook(w,X,name){
   const rows=data.filter(cells=>norm(cells[indices[0]])==='FT').map((cells,i)=>{
    const [,out,po,device,lot,mark,bin,good]=indices.map(index=>cells[index]);
    const outDate=date(typeof out==='number'&&w.Workbook?.WBProps?.date1904?out+1462:out);
-   if(!outDate||!norm(po)||!norm(device)||!norm(lot)||!norm(bin)||String(good).trim()==='')throw Error('FT Out 필수 값 누락 · '+(i+2)+'행');
+   if(!outDate||!norm(device)||!norm(lot)||!norm(bin)||String(good).trim()==='')throw Error('FT Out 필수 값 누락 · '+(i+2)+'행');
    return {id:key(i),date:outDate,po:norm(po),device:norm(device),lot:norm(lot),mark:norm(mark),bin:norm(bin),good:num(good),cells};
   });
   if(!rows.length)throw Error('FT Out 공정 기록이 없습니다.');

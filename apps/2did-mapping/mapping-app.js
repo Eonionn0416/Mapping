@@ -27,6 +27,8 @@ const REQUIRED_COLUMNS = [
   'LOT ID', 'STRIP ID', 'X', 'Y', 'UNIT ID', 'WAFER ID', 'WAFER COL', 'WAFER ROW', 'Fail'
 ];
 const FILTER_COLUMNS = REQUIRED_COLUMNS;
+const mapColumn = key => normalizeKey(key) === 'FAIL UNIT' ? 'Fail' :
+  REQUIRED_COLUMNS.find(col => normalizeKey(col) === normalizeKey(key));
 const HISTORY_COLLECTION = 'mappingHistories';
 const ROW_CHUNK_COLLECTION = 'rowChunks';
 const ROW_CHUNK_SIZE = 350;
@@ -91,7 +93,7 @@ function normalizeRows(rows) {
   return rows.map((row, idx) => {
     const normalized = { __idx: Number(row.__idx ?? idx) };
     Object.keys(row).forEach((key) => {
-      const cleanKey = REQUIRED_COLUMNS.find(col => normalizeKey(col) === normalizeKey(key)) || key;
+      const cleanKey = mapColumn(key) || key;
       normalized[cleanKey] = row[key];
     });
 
@@ -99,8 +101,7 @@ function normalizeRows(rows) {
       normalized[col] = hasValue(normalized[col]) ? String(normalized[col]).trim() : '';
     });
     const originalNumber=normalized['#'] ?? normalized['No#'] ?? '';
-    const known=(globalThis.QAUnitNumbers||[]).filter(r=>r.unitId===normalized['UNIT ID']&&r.lot===normalized['LOT ID'].toUpperCase().replace(/\s+/g,''));
-    normalized['#']=originalNumber!==''?originalNumber:known.length===1?known[0].number:'';
+    normalized['#'] = originalNumber;
     normalized.X = toFiniteNumberOrBlank(normalized.X);
     normalized.Y = toFiniteNumberOrBlank(normalized.Y);
     normalized['WAFER COL'] = toFiniteNumberOrBlank(normalized['WAFER COL']);
@@ -128,21 +129,23 @@ function compactRow(row) {
   };
 }
 
-const manualStrip = ManualStrip.mount($('manualStripHost'));
-function readFile(file) {
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    const workbook = XLSX.read(e.target.result, { type: 'array' });
-    const sheet = workbook.Sheets[workbook.SheetNames[0]];
-    const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
-    const missing = REQUIRED_COLUMNS.filter(col => !Object.keys(rows[0] || {}).some(k => normalizeKey(k) === normalizeKey(col)));
-    if (missing.length) {
-      manualStrip.offer(workbook,file.name);
-      $('mapContainer').textContent='기존 2DID 형식으로 Map을 그릴 수 없습니다. 아래 수동 Strip 규칙에서 행·열 이름을 지정해 주세요.';
-      $('manualStripHost').scrollIntoView({behavior:'smooth'});
-      return;
+async function readFile(file) {
+  const input = $('fileInput');
+  const status = $('fileStatus');
+  input.disabled = true;
+  status.textContent = 'Mapping 파일 읽는 중…';
+  try {
+    const workbook = XLSX.read(await file.arrayBuffer(), {type: 'array'});
+    let mapped = [];
+    for (const name of workbook.SheetNames) {
+      const rows = XLSX.utils.sheet_to_json(workbook.Sheets[name], {defval: ''});
+      const columns = new Set(Object.keys(rows[0] || {}).map(mapColumn));
+      if (!REQUIRED_COLUMNS.every(col => col === 'Fail' || columns.has(col))) continue;
+      mapped = normalizeRows(rows);
+      if (mapped.length) break;
     }
-    state.rawRows = normalizeRows(rows);
+    if (!mapped.length) throw Error('2DID 헤더와 Strip 또는 Wafer ID가 있는 데이터 행을 확인하세요.');
+    state.rawRows = mapped;
     state.sourceFileName = file.name;
     state.filters = {};
     state.filterSearches = {};
@@ -152,8 +155,13 @@ function readFile(file) {
     renderFilters();
     renderGroupOptions();
     renderAll();
-  };
-  reader.readAsArrayBuffer(file);
+    status.textContent = file.name + ' · ' + mapped.length.toLocaleString() + ' Units';
+  } catch (error) {
+    status.textContent = file.name + ' · ' + error.message;
+  } finally {
+    input.disabled = false;
+    input.value = '';
+  }
 }
 
 function uniqueValues(col, rows = state.rawRows) {
@@ -403,7 +411,7 @@ function renderOneMap(container, options) {
   const { rows, filteredSet, mapType, titleGroup, isMerge } = options;
   const { groupCol, xCol, yCol, label } = getMapColumns(mapType);
   const bounds = getGlobalBounds(state.rawRows.length ? state.rawRows : rows, xCol, yCol);
-  if (!bounds) {manualStrip.offer();return;}
+  if (!bounds) return;
 
   container.appendChild(createMapTitle({ label, group: titleGroup, rows, isMerge, groupCol }));
 

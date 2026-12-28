@@ -1,6 +1,6 @@
 import {pickChart,pickTable} from '../../shared/trend-selection.js?v=20261202-mnt';
 import {week} from './core.js?v=102';
-import {lotKey,dailyPpm,rollup} from './daily-core.js?v=20261216';
+import {lotKey,dailyPpm,rollup} from './daily-core.js?v=20261228';
 import {yieldAxis,yieldNumbers} from './yield-chart.js?v=20261211-weekly-qty';
 
 const palette = ['#168acf','#15b6bd','#8051ba'];
@@ -15,12 +15,13 @@ export function dailyLotTable(rows,table,weekly=false) {
  ])) : '해당 Lot 기록이 없습니다.';
 }
 
-export function mountDaily({lots,table,fmt,from,to}) {
- const $ = id => document.getElementById(id), device = $('dailyDevice'), panel = $('dailyPanel');
+export function mountDaily({lots,table,fmt,from,to,weeklyFrom=from,panel=document.getElementById('dailyPanel')}) {
+ const $ = id => panel.querySelector('#'+id), device = $('dailyDevice');
  const host = $('dailyRows'), label = $('dailyPeriod');
  $('dailyFrom').value = from;
  $('dailyTo').value = to;
  let charts = [], mode = 'daily';
+ const ranges = {daily:[from,to],weekly:[weeklyFrom,to]};
 
  function render() {
   if (panel.hidden) return;
@@ -82,5 +83,28 @@ export function mountDaily({lots,table,fmt,from,to}) {
   details();
  }
  for (const id of ['dailyFrom','dailyTo','dailyDevice']) $(id).onchange = render;
- return {render,show(next){ mode=next; render(); }};
+ return {render,show(next){
+  if(next!==mode){
+   ranges[mode]=[$('dailyFrom').value,$('dailyTo').value];
+   mode=next;
+   [$('dailyFrom').value,$('dailyTo').value]=ranges[mode];
+  }
+  render();
+ },destroy(){charts.forEach(chart=>chart.destroy());charts=[];}};
+}
+
+export function makeDailyPanel(host, options, {lotView=false}={}) {
+ const panel = document.createElement('section');
+ panel.className = 'panel daily-yield-panel';
+ panel.innerHTML = `<div class="daily-yield-filters" ${lotView?'hidden':''}>
+ <label>From <input id="dailyFrom" type="date"></label>
+ <label>To <input id="dailyTo" type="date"></label>
+ <label>Cust Device <select id="dailyDevice"></select></label></div>
+ <h2 id="dailyPeriod">Daily Trend</h2><p>In은 Issue Date, Out·Yield·DPPM은 S31 Out Date 기준</p>
+ <div class="pair grid" id="dailyCharts">
+ <section><h3>Assembly In / Out Qty · Yield</h3><div class="plot chart"><canvas id="dailyQty"></canvas></div></section>
+ <section><h3>Defect DPPM · Top 3</h3><div class="plot chart"><canvas id="dailyDppm"></canvas></div></section></div>
+ <div id="dailyRows"></div>`;
+ host.append(panel);
+ return mountDaily({...options,panel});
 }

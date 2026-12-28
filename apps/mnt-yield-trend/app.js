@@ -4,8 +4,8 @@ import * as Archive from './report-archive.js?v=20261214-quarter';
 import {aoqFileDate} from './aoq-core.js?v=20261214';
 import {mountAOQ} from './aoq.js?v=20261214';
 import {mountQuarter} from './quarter.js?v=20261216-daily-default';
-import {mountDaily,dailyLotTable} from './daily.js?v=20261216';
-import {dailyFilename,dailyCollection,dailyType,parseDaily,mergeDaily} from './daily-core.js?v=20261216';
+import {mountDaily,dailyLotTable,makeDailyPanel} from './daily.js?v=20261228';
+import {dailyFilename,dailyCollection,dailyType,parseDaily,mergeDaily,dailyWindow,dailyLotMatches} from './daily-core.js?v=20261228';
 import {mountVM} from './vm.js?v=20261216-mnt-daily';
 import {yieldAxis,yieldReferences,referenceLines,yieldNumbers} from './yield-chart.js?v=20261211-weekly-qty';
 import * as C from './core.js?v=102';
@@ -22,7 +22,9 @@ const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.ge
 function table(head,rs){return '<div class="wrap"><table><thead><tr>'+head.map(v=>'<th>'+esc(v)+'</th>').join('')+'</tr></thead><tbody>'+rs.map(r=>'<tr>'+r.map(v=>'<td>'+esc(fmt(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';}
 const vmUI=mountVM({esc,table,fmt,onChange:lot});
 let dailyData=[],dailyBusy=false;
-const dailyUI=mountDaily({lots:()=>dailyData,table,fmt,from:iso(start),to:iso(today)});
+const [dailyFrom,dailyTo]=dailyWindow();
+const dailyUI=mountDaily({lots:()=>dailyData,table,fmt,from:dailyFrom,to:dailyTo,weeklyFrom:iso(start)});
+let lotDailyUI;
 const quarterUI=mountQuarter({lots:()=>data,dailyLots:()=>dailyData,table});
 const aoqUI=mountAOQ({lots:()=>data,table});
 function render(){
@@ -82,11 +84,16 @@ function render(){
 function lot(){
  const q=C.norm($('lot').value),host=$('lotResult');
  if(!q){host.textContent='Lot No를 입력하고 조회하세요.';return;}
- const exact=dailyData.filter(row=>C.norm(row.lot)===q);
- const daily=exact.length?exact:dailyData.filter(row=>C.norm(row.run)===q);
+ const daily=dailyLotMatches(dailyData,q);
  const rr=data.filter(r=>C.norm(r.lot)===q);
  const weekly=rr.length?table(['NOTE Date','PART No','PK','LEAD','Lot','INV.Q','ACT.Q','C/V.Q',...C.stages.flatMap(s=>[s[1],s[1].replace(' %',' Qty')])],rr.map(r=>[r.date,r.device,r.pk,r.lead,r.lot,r.invQty,r.actQty,r.cvQty,...C.stages.flatMap(([k])=>[r.rates[k],r.qty[k]])])):'해당 Lot 기록이 없습니다.';
+ lotDailyUI?.destroy();
  host.innerHTML='<h3>Weekly Trend</h3>'+dailyLotTable(daily,table,true)+'<h3>Weekly_CUST</h3>'+weekly+vmUI.result(q);
+ if(daily.length){
+  const trend=document.createElement('div');host.prepend(trend);
+  lotDailyUI=makeDailyPanel(trend,{lots:()=>daily,table,fmt,from:'',to:''},{lotView:true});
+  lotDailyUI.render();
+ }
  const eq=document.createElement('section');eq.className='card';host.append(eq);showEquipment(eq,'MNT',[q]);
 }
 async function save(incoming){const db=await connection();for(let i=0;i<incoming.length;i+=300){const b=writeBatch(db);for(const r of incoming.slice(i,i+300))b.set(doc(db,dailyCollection,await hash(r.id)),r);await b.commit();}}
