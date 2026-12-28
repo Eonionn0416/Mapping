@@ -1,3 +1,4 @@
+import {numberedStrips,rememberNumberedStrips} from '../../shared/fa-strip-links.js?v=20261228';
 import { mappingFirebaseConfig } from "../../shared/firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-app.js";
 import { getAnalytics, isSupported as analyticsIsSupported } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-analytics.js";
@@ -100,7 +101,7 @@ function normalizeRows(rows) {
     ['LOT ID', 'STRIP ID', 'UNIT ID', 'WAFER ID'].forEach(col => {
       normalized[col] = hasValue(normalized[col]) ? String(normalized[col]).trim() : '';
     });
-    const originalNumber=normalized['#'] ?? normalized['No#'] ?? '';
+    const originalNumber = normalized['#'] || Object.entries(row).find(([key,value])=>['NO','NO#','NO.'].includes(normalizeKey(key))&&hasValue(value))?.[1] || '';
     normalized['#'] = originalNumber;
     normalized.X = toFiniteNumberOrBlank(normalized.X);
     normalized.Y = toFiniteNumberOrBlank(normalized.Y);
@@ -155,6 +156,7 @@ async function readFile(file) {
     renderFilters();
     renderGroupOptions();
     renderAll();
+    try { rememberNumberedStrips(numberedStrips(mapped)); } catch {}
     status.textContent = file.name + ' · ' + mapped.length.toLocaleString() + ' Units';
   } catch (error) {
     status.textContent = file.name + ' · ' + error.message;
@@ -799,7 +801,7 @@ function currentSnapshot() {
   const filteredRows = getFilteredRows();
   const summary = summarizeRows(filteredRows);
   const { groupCol, xCol, yCol } = getMapColumns();
-  const bounds = getGlobalBounds(rowsForMapType(state.rawRows, mapType), xCol, yCol);
+  const bounds = getGlobalBounds(rowsForMapType(state.rawRows, state.mapType), xCol, yCol);
   return {
     sourceFileName: state.sourceFileName,
     mapType: state.mapType,
@@ -839,6 +841,7 @@ async function saveHistoryToFirestore(item, rows) {
     searchMeta: [...new Set(rows.flatMap(r=>[r['LOT ID'],r.Device,r.DEVICE,r['DEVICE NO'],r.Run,r.RUN,r['RUN NO']]).filter(Boolean))].join(' '),
     createdAtText: item.createdAtText,
     createdAt: serverTimestamp(),
+    numberedLots: [...numberedStrips(rowsCompact).keys()],
     rowCount: rowsCompact.length,
     rowChunkSize: ROW_CHUNK_SIZE,
     rowChunkCount: chunkCount
@@ -1032,6 +1035,7 @@ async function restoreHistoryToMapping(id, options = {}) {
     const snap = item.snapshot;
     state.rawRows = normalizeRows(rows);
     state.sourceFileName = snap.sourceFileName || state.sourceFileName || '';
+    try { rememberNumberedStrips(numberedStrips(rows)); } catch {}
     state.mapType = snap.mapType || 'strip';
     state.groupValue = snap.groupValue || 'MERGE';
     state.cellSize = snap.cellSize || 14;

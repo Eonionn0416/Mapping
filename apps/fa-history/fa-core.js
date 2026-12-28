@@ -1,7 +1,7 @@
 (function(root){
 'use strict';
 const text=v=>String(v??'').replace(/\u00a0/g,' ').trim(),norm=v=>text(v).toUpperCase().replace(/\s+/g,''),key=v=>norm(v).replace(/[^A-Z0-9가-힣]/g,''),clone=v=>JSON.parse(JSON.stringify(v));
-const TESTS=['Visual inspection','X-Ray','3D X-Ray','IV Curve Trace','SAT','P-Lap(SEM)','Decap(SEM)','X-section(SEM)','EDX','Die level Visual','Die level IV','RC','CA'];
+const TESTS=['Re Assy OS','Visual inspection','X-Ray','3D X-Ray','IV Curve Trace','T-scan','C-scan','P-Lap(SEM)','Decap(SEM)','X-section(SEM)','FIB/EDX','Die level Visual','Die level IV','RC','CA'];
 function lots(value){
  const source=text(value);
  const legacy=source.match(/\b[A-Z][A-Z0-9_-]*\d[A-Z0-9_-]*\.\d+(?:[-_][A-Z0-9]+|[A-Z]+)*(?:\s+[A-Z0-9]+(?:[-_][A-Z0-9]+)*(?=\s*(?:[,;\r\n()]|$)))?/gi)||[];
@@ -14,7 +14,7 @@ function excelDate(v,X){if(typeof v==='number'){const d=X.SSF.parse_date_code(v)
 function summaryValues(s){const number=v=>v!==''&&v!=null&&Number.isFinite(Number(v));if(!number(s.input)||!number(s.fail))return s;const good=Number(s.input)-Number(s.fail);return {...s,good,yield:Number(s.input)>0?good/Number(s.input):''};}
 function requestFilename(record,extension='xlsx'){
  const date=/^20(\d{2})-(\d{2})-(\d{2})$/.exec(record.date||'');
- const qty=text(record.sampleQtyText).match(/\d+/)?.[0]||record.units.length;
+ const qty=text(record.sampleQtyText).match(/\d[\d,]*/)?.[0].replace(/,/g,'')||record.units.length;
  return `FA Req_${date?date.slice(1).join(''):'YYMMDD'}_${record.devices[0]||'Device'}_lot.${record.lots[0]||'Lot'}(${record.mode||'FA'})_${qty}ea.${extension}`.replace(/[\\/:*?"<>|]/g,'_');
 }
 const lotHeaders=['LOTID','LOTNO','LOT','LOTNUMBER','대상LOT','FA대상LOT'];
@@ -76,7 +76,8 @@ function read(w,X,file){
   for(let j=r+1;j<rows.length;j++){
    const b=rows[j],id=explicitLots(b[lotCol])[0];if(!id){if(b.some(x=>text(x)))break;continue;}
    const result={device:'',lot:id,flow:'',des:'',retest:'',input:'',good:'',fail:'',yield:'',bins:{},extra:{}};
-   a.forEach((h,c)=>{if(!text(h))return;const z=key(h),value=b[c]??'',bin=binKey(h);if(bin)result.bins[bin]=value;else if(['DEVICE','CUSTDEVICE','DEVICENO'].includes(z))result.device=text(value);else if(['FLOW','PROCESS','공정'].includes(z))result.flow=text(value);else if(['DES','DESCRIPTION'].includes(z))result.des=text(value);else if(z==='RETEST')result.retest=text(value);else if(c===inputCol)result.input=value;else if(z==='GOOD')result.good=value;else if(z==='FAIL')result.fail=value;else if(z==='YIELD')result.yield=value;else if(c!==lotCol)result.extra[text(h)]=value;});
+   const deviceCol=k.findIndex(value=>deviceHeaders.includes(value));
+   a.forEach((h,c)=>{if(c<Math.min(deviceCol<0?lotCol:deviceCol,lotCol)||!text(h)||/^B(?:IN)?\d*RATE$/.test(key(h)))return;const z=key(h),value=b[c]??'',bin=binKey(h);if(bin)result.bins[bin]=value;else if(['DEVICE','CUSTDEVICE','DEVICENO'].includes(z))result.device=text(value);else if(['FLOW','PROCESS','공정'].includes(z))result.flow=text(value);else if(['DES','DESCRIPTION'].includes(z))result.des=text(value);else if(z==='RETEST')result.retest=text(value);else if(c===inputCol)result.input=value;else if(z==='GOOD')result.good=value;else if(z==='FAIL')result.fail=value;else if(z==='YIELD')result.yield=value;else if(c!==lotCol)result.extra[text(h)]=value;});
    if(result.good===''&&result.bins.B1!==undefined)result.good=result.bins.B1;
    record.summaries.push(summaryValues(result));
   }
@@ -92,11 +93,13 @@ function read(w,X,file){
     const results={},mode=modes.map(c=>text(b[c])).filter(Boolean).join(' / ');
     const lotColumn=k.findIndex((value,c)=>c>uc&&lotHeaders.includes(value));
     a.forEach((h,c)=>{
-     if(c<=uc||c===pc||c===lotColumn||modes.includes(c)||!text(h)||!text(b[c]))return;
+     if(c<=uc||c===pc||c===lotColumn||modes.includes(c)||['STRIPNO','STRIPID','X','Y'].includes(key(h))||!text(h)||!text(b[c]))return;
      const title=TESTS.find(t=>key(t)===key(h))||text(h);
      const column=Object.hasOwn(results,title)?title+' ('+X.utils.encode_col(c)+')':title;
      results[column]=text(b[c]);
     });
+    const qty=Number(text(values.sampleQty).match(/^\d+/)?.[0]);
+    if(qty>0&&Number(label)>qty&&!mode&&!text(b[pc])&&!Object.keys(results).length)continue;
     record.units.push({id:'source-'+(j+1),sourceUnit:'UNIT#'+label,lot:norm(b[lotColumn])||(record.lots.length===1?record.lots[0]:''),failPin:text(b[pc]),failMode:mode,results});
    }
   }

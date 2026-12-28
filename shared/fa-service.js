@@ -1,3 +1,4 @@
+import {numberedStrips,localNumberedStrips} from './fa-strip-links.js?v=20261228';
 import * as cloud from './qa-cloud.js?v=43';
 export async function hash(value){if(typeof value==='string')return cloud.hash(value);return [...new Uint8Array(await crypto.subtle.digest('SHA-256',value))].map(v=>v.toString(16).padStart(2,'0')).join('');}
 let opening;
@@ -11,3 +12,24 @@ export async function clearLocal(){const d=await db();await new Promise((resolve
 export async function clearCloud(report){localStorage.setItem('qa-fa-seed-disabled-v1','true');localStorage.setItem('qa-fa-autoload-disabled-v1','true');return cloud.deleteFAVersions(report);}
 export async function save(version){return cloud.saveFA(version,await getOriginal(version.record));}
 export async function saveAll(report=()=>{}){const list=FAStore.all();let failed=0;for(let i=0;i<list.length;i++){report(`FA Firestore 저장 (${i+1}/${list.length})`);try{await save(list[i]);}catch(e){failed++;}}return {count:list.length-failed,failed};}
+
+
+export async function loadStripPositions(lots){
+ const wanted=lots.map(lot=>String(lot).trim().toUpperCase().replace(/\s+/g,''));
+ const positions=localNumberedStrips(wanted);
+ if(wanted.every(lot=>positions.has(lot)))return positions;
+ const histories=(await cloud.rows('mappingHistories',true))
+  .sort((a,b)=>String(b.createdAtText||'').localeCompare(String(a.createdAtText||'')));
+ for(const history of histories){
+  const indexed=Array.isArray(history.numberedLots);
+  const candidates=indexed?history.numberedLots:String(history.searchMeta||'').toUpperCase().split(/\s+/);
+  const unresolved=wanted.filter(lot=>!positions.has(lot)&&candidates.includes(lot));
+  if(!unresolved.length)continue;
+  const chunks=await cloud.chunks('mappingHistories',history.id,'rowChunks',true);
+  if(history.rowChunkCount!=null&&chunks.length!==history.rowChunkCount)continue;
+  const found=numberedStrips(chunks.flatMap(chunk=>chunk.rows||[]));
+  for(const lot of unresolved)if(found.has(lot))positions.set(lot,found.get(lot));
+  if(wanted.every(lot=>positions.has(lot)))break;
+ }
+ return positions;
+}

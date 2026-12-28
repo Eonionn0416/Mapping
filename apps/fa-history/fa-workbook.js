@@ -1,6 +1,7 @@
+import {matchUnitStrips} from '../../shared/fa-strip-links.js?v=20261228';
 const NS='http://schemas.openxmlformats.org/spreadsheetml/2006/main',REL='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const col=n=>{let s='';for(n++;n>0;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s;};
-export async function buildRequest(record,requestId,bytes){
+export async function buildRequest(record,requestId,bytes,{positions=new Map(),blank=false}={}){
  const zip=await JSZip.loadAsync(bytes),parse=s=>new DOMParser().parseFromString(s,'application/xml'),xml=d=>new XMLSerializer().serializeToString(d),d=parse(await zip.file('xl/worksheets/sheet1.xml').async('string')),data=d.getElementsByTagNameNS(NS,'sheetData')[0];
  if(d.getElementsByTagName('parsererror').length)throw Error('FA 기본 양식 XML 오류');
  const element=n=>d.createElementNS(NS,n),cells=new Map([...data.getElementsByTagNameNS(NS,'c')].map(c=>[c.getAttribute('r'),c])),styles=new Map([...cells].map(([a,c])=>[a,c.getAttribute('s')]));
@@ -9,18 +10,62 @@ export async function buildRequest(record,requestId,bytes){
  // Preserve the original form, print settings, drawings and all unrelated package parts.
  for(const a of cells.keys())if([...a.match(/^[A-Z]+/)[0]].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0)>=13)put(a,'');
  const fields=record.fields||{},serial=date=>date?Math.round((Date.parse(date+'T00:00:00Z')-Date.UTC(1899,11,30))/86400000):'';
- for(const [a,v]of Object.entries({I2:serial(record.date),I3:fields.department,I4:fields.requester,I5:record.sampleQtyText,I6:fields.sampleDate,E9:record.customer,E10:fields.background,E11:fields.relCondition,E12:record.devices.join(', '),E13:record.lots.join(', '),E14:fields.failureOrigin,E15:fields.failMode,E16:fields.pinInformation||'refer to right table',E17:fields.pcbVendor,E18:fields.shipping,E19:fields.failRate,E26:fields.processIssue,E27:[fields.remark,record.mode].filter(Boolean).join('\n')}))put(a,v);
+ for(const [a,v]of Object.entries({I2:serial(record.date),I3:fields.department,I4:fields.requester,I5:record.sampleQtyText,I6:/^\d{4}-\d{2}-\d{2}$/.test(fields.sampleDate||'')?serial(fields.sampleDate):fields.sampleDate,E9:record.customer,E10:fields.background,E11:fields.relCondition,E12:record.devices.join(', '),E13:record.lots.join(', '),E14:fields.failureOrigin,E15:fields.failMode,E16:fields.pinInformation||(blank?'':'refer to right table'),E17:fields.pcbVendor,E18:fields.shipping,E19:fields.failRate,E26:fields.processIssue,E27:[fields.remark,record.mode].filter(Boolean).join('\n')}))put(a,v);
  function formula(address,expression,cached,style){put(address,'',style);const c=cells.get(address),f=element('f'),v=element('v');f.textContent=expression;if(Number.isFinite(cached))v.textContent=cached;else{c.setAttribute('t','str');v.textContent='';}c.append(f,v);}
- const bins=FACore.bins(record),headers=['Device','LOT ID','FLOW','Des','ReTest','InQty','Good','Fail','Yield',...bins],summaryStyles=[12,13,14,15,15,16,17,18,19];put('M2','<Lot Summary>','M2');headers.forEach((h,i)=>put(col(12+i)+'3',h,i<9?col(summaryStyles[i])+'3':'V3'));
- const summaries=record.summaries.map(FACore.summaryValues);for(let i=0;i<Math.max(4,summaries.length);i++){const s=summaries[i]||{},n=i+4;[s.device,s.lot,s.flow,s.des||s.extra?.Des||'',s.retest,s.input,s.good,s.fail,s.yield,...bins.map(b=>s.bins?.[b]??'')].forEach((v,j)=>put(col(12+j)+n,v,j<9?col(summaryStyles[j])+'4':'V4'));
-  const has=s.input!==''&&s.input!=null&&s.fail!==''&&s.fail!=null&&Number.isFinite(Number(s.input))&&Number.isFinite(Number(s.fail));formula('S'+n,`IF(COUNT(R${n},T${n})=2,R${n}-T${n},"")`,has?Number(s.input)-Number(s.fail):undefined,'R4');formula('U'+n,`IF(AND(ISNUMBER(R${n}),ISNUMBER(T${n}),R${n}>0),S${n}/R${n},"")`,has&&Number(s.input)>0?(Number(s.input)-Number(s.fail))/Number(s.input):undefined,'T4');
+ const bins=blank?['B1','B2','B','B']:FACore.bins(record);
+ const summaryHeaders=['Device','LOT ID','FLOW','Des','ReTest','InQty','Good','Fail','Yield'];
+ const headers=[...summaryHeaders,...bins.flatMap(bin=>[bin,bin==='B'?'B rate':'Bin'+bin.slice(1)+' rate'])];
+ put('M2','<Lot Summary>','M2');
+ headers.forEach((header,i)=>put(col(12+i)+'3',header,i<9?col(12+i)+'3':'V3'));
+ const summaries=record.summaries.map(FACore.summaryValues);
+ for(let i=0;i<Math.max(4,summaries.length);i++){
+  const s=summaries[i]||{}, n=i+4;
+  const values=[s.device,s.lot,s.flow,s.des||s.extra?.Des||'',s.retest,s.input,s.good,s.fail,s.yield];
+  values.forEach((value,j)=>put(col(12+j)+n,value,col(12+j)+'4'));
+  const input=Number(s.input),fail=Number(s.fail);
+  const has=s.input!==''&&s.input!=null&&s.fail!==''&&s.fail!=null&&Number.isFinite(input)&&Number.isFinite(fail);
+  formula('S'+n,`IF(COUNT(R${n},T${n})=2,R${n}-T${n},"")`,has?input-fail:undefined,'R4');
+  formula('U'+n,`IF(AND(ISNUMBER(R${n}),ISNUMBER(T${n}),R${n}>0),S${n}/R${n},"")`,has&&input>0?(input-fail)/input:undefined,'U4');
+  bins.forEach((bin,j)=>{
+   const amount=s.bins?.[bin]??'';
+   const address=col(21+j*2)+n;
+   put(address,amount,'V4');
+   formula(col(22+j*2)+n,`IF(AND(ISNUMBER(${address}),ISNUMBER($R${n}),$R${n}>0),${address}/$R${n},"")`,
+    amount!==''&&input>0&&Number.isFinite(Number(amount))?Number(amount)/input:undefined,'U4');
+  });
  }
- const units=FACore.orderedUnits(record.units),tests=[...new Set([...FACore.TESTS,...units.flatMap(u=>Object.keys(u.results||{}))])].filter(t=>FACore.key(t)!=='FAILMODE'),caption=Math.max(9,record.summaries.length+5),head=caption+1;put('M'+caption,'<FAIL PIN>','M9');['UNIT','Fail Mode','FAIL PIN',...tests].forEach((h,i)=>put(col(12+i)+head,h,i<2?col(12+i)+'10':i===2?'N10':'W10'));
- units.forEach((u,i)=>['UNIT#'+u.number,u.failMode||u.results?.['Fail Mode']||'',u.failPin,...tests.map(t=>u.results?.[t]||'')].forEach((v,j)=>put(col(12+j)+(head+1+i),v,j===0?'M11':j<=2?'N11':'W11')));
- const maxCol=Math.max(22,12+headers.length-1,14+tests.length),maxRow=Math.max(27,head+units.length),dimension=d.getElementsByTagNameNS(NS,'dimension')[0];dimension?.setAttribute('ref','B1:'+col(maxCol)+maxRow);
+ const units=FACore.orderedUnits(record.units);
+ const tests=[...new Set([...FACore.TESTS,...units.flatMap(u=>Object.keys(u.results||{}))])].filter(t=>FACore.key(t)!=='FAILMODE');
+ const caption=Math.max(9,record.summaries.length+5),head=caption+1;
+ const unitHeaders=['UNIT','Fail Mode','FAIL PIN','Strip No','X','Y',...tests];
+ put('M'+caption,'<FAIL PIN>','M9');
+ unitHeaders.forEach((header,i)=>put(col(12+i)+head,header,i===0?'M10':'N10'));
+ const matched=matchUnitStrips(units,positions);
+ units.forEach((u,i)=>{
+  const coords=matched[i]||u.manualPosition;
+  const values=['UNIT#'+u.number,u.failMode||u.results?.['Fail Mode']||'',u.failPin,coords?.stripId,coords?.x,coords?.y,...tests.map(t=>u.results?.[t]||'')];
+  values.forEach((value,j)=>put(col(12+j)+(head+1+i),value,j===0?'M11':j<=2?'N11':'W11'));
+ });
+ const maxCol=12+Math.max(headers.length,unitHeaders.length)-1,maxRow=Math.max(27,head+units.length);
+ const dimension=d.getElementsByTagNameNS(NS,'dimension')[0];dimension?.setAttribute('ref','B1:'+col(maxCol)+maxRow);
+ const cols=d.getElementsByTagNameNS(NS,'cols')[0],existing=[...cols.children];
+ const tail=existing.at(-1);
+ if(Number(tail.getAttribute('max'))>maxCol+1)tail.setAttribute('max',String(maxCol+1));
+ for(const c of [...cols.children])if(Number(c.getAttribute('min'))>=16)cols.removeChild(c);
+ for(let i=16;i<=maxCol+1;i++){
+  const column=element('col');
+  column.setAttribute('min',i);column.setAttribute('max',i);
+  column.setAttribute('width',i===16?'23':i<=18?'9':'16');
+  column.setAttribute('customWidth','1');cols.append(column);
+ }
  const wb=parse(await zip.file('xl/workbook.xml').async('string')),rels=parse(await zip.file('xl/_rels/workbook.xml.rels').async('string')),ct=parse(await zip.file('[Content_Types].xml').async('string'));
  let calc=wb.getElementsByTagNameNS(NS,'calcPr')[0];if(!calc){calc=wb.createElementNS(NS,'calcPr');wb.documentElement.appendChild(calc);}calc.setAttribute('calcMode','auto');calc.setAttribute('fullCalcOnLoad','1');calc.setAttribute('forceFullCalc','1');
  const defined=[...wb.getElementsByTagNameNS(NS,'definedName')].find(e=>e.getAttribute('name')==='_xlnm.Print_Area'&&e.getAttribute('localSheetId')==='0');if(defined)defined.textContent="'FA 분석 의뢰서'!$B$1:$"+col(maxCol)+'$'+maxRow;
+ if(blank){
+  zip.file('xl/worksheets/sheet1.xml',xml(d));
+  zip.file('xl/workbook.xml',xml(wb));
+  return zip.generateAsync({type:'uint8array'});
+ }
  // Keep the legacy column positions so older manual Strip coordinates can round-trip.
  const rows=[['Unit','Lot','','','','Strip ID','X','Y','','','','Original Unit','FA Request ID','Manual Strip Position'],...units.map(u=>['UNIT#'+u.number,u.lot,'','','',u.manualPosition?.stripId||'',u.manualPosition?.x??'',u.manualPosition?.y??'','','','',u.sourceUnit||'',requestId,u.manualPosition?JSON.stringify(u.manualPosition):''])];
  const link=parse('<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="'+NS+'"><sheetData/></worksheet>'),ld=link.getElementsByTagNameNS(NS,'sheetData')[0];rows.forEach((r,i)=>{const row=link.createElementNS(NS,'row');row.setAttribute('r',i+1);r.forEach((v,j)=>{const c=link.createElementNS(NS,'c');c.setAttribute('r',col(j)+(i+1));c.setAttribute('t','inlineStr');const is=link.createElementNS(NS,'is'),t=link.createElementNS(NS,'t');t.textContent=String(v);is.append(t);c.append(is);row.append(c);});ld.append(row);});
@@ -29,4 +74,20 @@ export async function buildRequest(record,requestId,bytes){
  const override=ct.createElementNS(ct.documentElement.namespaceURI,'Override');override.setAttribute('PartName','/xl/worksheets/fa-unit-link.xml');override.setAttribute('ContentType','application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml');ct.documentElement.append(override);
  zip.file('xl/worksheets/sheet1.xml',xml(d));zip.file('xl/worksheets/fa-unit-link.xml',xml(link));zip.file('xl/workbook.xml',xml(wb));zip.file('xl/_rels/workbook.xml.rels',xml(rels));zip.file('[Content_Types].xml',xml(ct));return zip.generateAsync({type:'uint8array'});
 }
-export async function exportRequest(record,requestId){const r=await fetch('template.xlsx');if(!r.ok)throw Error('기본 양식을 읽지 못했습니다.');const bytes=await buildRequest(record,requestId,await r.arrayBuffer()),u=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),a=document.createElement('a');a.href=u;a.download=FACore.requestFilename(record);a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
+async function downloadForm(record,requestId,name,options){
+ const response=await fetch('template-v78.xlsx');
+ if(!response.ok)throw Error('FA 기본 양식을 읽지 못했습니다.');
+ const bytes=await buildRequest(record,requestId,await response.arrayBuffer(),options);
+ const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+ const link=document.createElement('a');link.href=url;link.download=name;link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+export function exportRequest(record,requestId,positions){
+ return downloadForm(record,requestId,FACore.requestFilename(record),{positions});
+}
+
+export function exportTemplate(){
+ const record={date:'',fields:{},devices:[],lots:[],summaries:[],units:Array.from({length:20},(_,i)=>({sourceUnit:'UNIT#'+(i+1)}))};
+ return downloadForm(record,'','FA Req_YYMMDD_Device No_lot.LotNo(NDFA)_Qtyea.xlsx',{blank:true});
+}
