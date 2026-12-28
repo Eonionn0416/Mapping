@@ -1,28 +1,8 @@
-import {numberedStrips,rememberNumberedStrips} from '../../shared/fa-strip-links.js?v=20261228';
-import { mappingFirebaseConfig } from "../../shared/firebase-config.js";
-import { initializeApp } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-app.js";
-import { getAnalytics, isSupported as analyticsIsSupported } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-analytics.js";
+import {numberedStrips,rememberNumberedStrips} from '../../shared/fa-strip-links.js?v=20261228-mtk';
+import {connection} from '../../shared/qa-cloud.js?v=85';
 import {
-  getFirestore,
-  collection,
-  doc,
-  setDoc,
-  getDoc,
-  getDocs,
-  deleteDoc,
-  query,
-  orderBy,
-  serverTimestamp,
-  writeBatch
-} from "https://www.gstatic.com/firebasejs/12.13.0/firebase-firestore.js";
-
-const firebaseConfig = mappingFirebaseConfig;
-
-const app = initializeApp(firebaseConfig);
-analyticsIsSupported().then((supported) => {
-  if (supported) getAnalytics(app);
-}).catch(() => {});
-const db = getFirestore(app);
+  collection, doc, setDoc, getDoc, getDocs, deleteDoc, query, orderBy, serverTimestamp, writeBatch
+} from 'https://www.gstatic.com/firebasejs/10.12.4/firebase-firestore.js';
 
 const REQUIRED_COLUMNS = [
   'LOT ID', 'STRIP ID', 'X', 'Y', 'UNIT ID', 'WAFER ID', 'WAFER COL', 'WAFER ROW', 'Fail'
@@ -66,9 +46,9 @@ function setBusy(isBusy, message = '') {
 function firestoreErrorMessage(error) {
   const code = error?.code || '';
   if (code.includes('permission-denied')) {
-    return 'Firestore 권한이 막혀 있습니다. Firebase Console > Firestore Rules에서 mappingHistories 읽기/쓰기를 허용한 뒤 Publish 해야 합니다.';
+    return 'MTK Firestore에서 Result History에 접근할 수 없습니다. 페이지를 새로고침해 다시 연결하세요.';
   }
-  if(code.includes('resource-exhausted'))return 'Firestore 사용량 한도 초과: 저장 용량 또는 오늘의 읽기/쓰기 한도를 확인하세요. 이력을 삭제해도 일일 사용량은 초기화되지 않습니다. Firebase Console > mapping-17842 > Usage and billing에서 확인하고 필요하면 Blaze 요금제로 변경하세요.';
+  if(code.includes('resource-exhausted'))return 'Firestore 사용량 한도 초과: 저장 용량 또는 오늘의 읽기/쓰기 한도를 확인하세요. 이력을 삭제해도 일일 사용량은 초기화되지 않습니다. Firebase Console > mtk-os-ft-trend-analyser > Usage and billing에서 확인하고 필요하면 Blaze 요금제로 변경하세요.';
   return error?.message || String(error);
 }
 
@@ -825,6 +805,7 @@ function cleanFirestoreValue(value) {
 }
 
 async function saveHistoryToFirestore(item, rows) {
+  const db = await connection();
   const historyRef = doc(db, HISTORY_COLLECTION, item.id);
   const rowsCompact = rows.map(compactRow);
   const chunkCount = Math.ceil(rowsCompact.length / ROW_CHUNK_SIZE);
@@ -866,7 +847,9 @@ async function saveHistoryToFirestore(item, rows) {
 }
 
 async function loadHistoriesFromFirestore() {
+  $('requestList').textContent = 'Result History 조회 중…';
   try {
+    const db = await connection();
     const q = query(collection(db, HISTORY_COLLECTION), orderBy('createdAt', 'desc'));
     const snap = await getDocs(q);
     state.histories = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -880,17 +863,21 @@ async function loadHistoriesFromFirestore() {
 }
 
 async function loadRowsForHistory(id) {
+  const db = await connection();
   const historyRef = doc(db, HISTORY_COLLECTION, id);
   const historySnap = await getDoc(historyRef);
   if (!historySnap.exists()) throw new Error('삭제되었거나 찾을 수 없는 History입니다.');
 
   const chunkSnap = await getDocs(query(collection(db, HISTORY_COLLECTION, id, ROW_CHUNK_COLLECTION), orderBy('index', 'asc')));
+  const expected = historySnap.data().rowChunkCount;
+  if (expected != null && chunkSnap.size !== expected) throw Error('Result History의 일부 행을 아직 불러오지 못했습니다.');
   const rows = [];
   chunkSnap.forEach(d => rows.push(...(d.data().rows || [])));
   return { item: { id: historySnap.id, ...historySnap.data() }, rows: normalizeRows(rows) };
 }
 
 async function deleteHistoryFromFirestore(id) {
+  const db = await connection();
   const chunkSnap = await getDocs(collection(db, HISTORY_COLLECTION, id, ROW_CHUNK_COLLECTION));
   let batch = writeBatch(db);
   let opCount = 0;
@@ -908,6 +895,7 @@ async function deleteHistoryFromFirestore(id) {
 }
 
 async function clearAllHistoriesFromFirestore() {
+  const db = await connection();
   const snap = await getDocs(collection(db, HISTORY_COLLECTION));
   for (const d of snap.docs) {
     await deleteHistoryFromFirestore(d.id);

@@ -1,4 +1,4 @@
-import {matchUnitStrips} from '../../shared/fa-strip-links.js?v=20261228';
+import {matchUnitStrips} from '../../shared/fa-strip-links.js?v=20261228-mtk';
 const NS='http://schemas.openxmlformats.org/spreadsheetml/2006/main',REL='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const col=n=>{let s='';for(n++;n>0;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s;};
 export async function buildRequest(record,requestId,bytes,{positions=new Map(),blank=false}={}){

@@ -7,11 +7,50 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Shared QA Mapping results store a header and ordered chunks of at most 350 rows.
+    function validMappingHistory(data) {
+      return data.keys().hasAll(['title', 'ft', 'bins', 'comment', 'softBin', 'failMode',
+          'limit', 'snapshot', 'searchMeta', 'createdAtText', 'createdAt', 'rowCount',
+          'rowChunkSize', 'rowChunkCount'])
+        && data.keys().hasOnly(['title', 'ft', 'bins', 'comment', 'softBin', 'failMode',
+          'limit', 'snapshot', 'searchMeta', 'numberedLots', 'createdAtText', 'createdAt',
+          'rowCount', 'rowChunkSize', 'rowChunkCount'])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 1024
+        && data.ft is string && data.ft.size() <= 32
+        && data.bins is list && data.bins.size() <= 20
+        && data.comment is string && data.comment.size() <= 20000
+        && data.softBin is string && data.softBin.size() <= 512
+        && data.failMode is string && data.failMode.size() <= 1024
+        && data.limit is string && data.limit.size() <= 32
+        && data.snapshot is map && data.snapshot.size() <= 12
+        && data.searchMeta is string && data.searchMeta.size() <= 250000
+        && (!('numberedLots' in data) || (data.numberedLots is list && data.numberedLots.size() <= 10000))
+        && data.createdAtText is string && data.createdAtText.size() <= 64
+        && data.createdAt is timestamp
+        && data.rowCount is int && data.rowCount > 0
+        && data.rowChunkSize == 350
+        && data.rowChunkCount is int && data.rowChunkCount > 0
+        && data.rowCount <= data.rowChunkCount * data.rowChunkSize
+        && data.rowCount > (data.rowChunkCount - 1) * data.rowChunkSize;
+    }
+
+    function validMappingChunk(data) {
+      return data.keys().hasAll(['index', 'rows']) && data.keys().hasOnly(['index', 'rows'])
+        && data.index is int && data.index >= 0
+        && data.rows is list && data.rows.size() > 0 && data.rows.size() <= 350;
+    }
+
     match /mappingHistories/{historyId} {
-      allow read, create, update, delete: if true;
+      allow read, delete: if signedIn();
+      allow create: if signedIn() && validMappingHistory(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      allow update: if signedIn() && validMappingHistory(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt;
 
       match /rowChunks/{chunkId} {
-        allow read, create, update, delete: if true;
+        allow read, delete: if signedIn();
+        allow create, update: if signedIn() && validMappingChunk(request.resource.data)
+          && exists(/databases/$(database)/documents/mappingHistories/$(historyId));
       }
     }
 

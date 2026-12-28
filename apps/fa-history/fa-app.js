@@ -1,6 +1,6 @@
-import * as S from '../../shared/fa-service.js?v=20261228-fa-coordinates';
-import {exportRequest,exportTemplate} from './fa-workbook.js?v=20261228-fa-coordinates';
-import {localNumberedStrips,stripStoragePrefix,matchUnitStrips} from '../../shared/fa-strip-links.js?v=20261228';
+import * as S from '../../shared/fa-service.js?v=20261228-mtk';
+import {exportRequest,exportTemplate} from './fa-workbook.js?v=20261228-mtk';
+import {localNumberedStrips,stripStoragePrefix,matchUnitStrips} from '../../shared/fa-strip-links.js?v=20261228-mtk';
 import {lotIndex,ongoingDaily} from '../../shared/qa-lot-links.js?v=20261217-lot-list';
 const $=id=>document.getElementById(id),C=FACore,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let current=null,requestId='',dirty=false,busy=false,activeStrip='';
