@@ -511,8 +511,12 @@ export function isAlerting(code) {
 
 // Explicit Shipping templates require a real date INSIDE each associated pair.
 // Plain legacy remarks retain their existing completion behavior.
+function normalizeShippingText(value) {
+ return String(value||'').normalize('NFKC').replace(/\bT0(?=\s+(?:REL|FT|FGS)\b)/gi,'To');
+}
+
 export function shippingSlots(value, referenceYear = new Date().getFullYear()) {
- const text=String(value||'').normalize('NFKC'), slots=[];
+ const text=normalizeShippingText(value), slots=[];
  for(const m of text.matchAll(/\(([^()]*)\)\s*(?:To\s*([A-Z][A-Z0-9_-]*)\b|(Invoice\s+receive)\b)/gi)){
   const raw=m[1].trim();let y=referenceYear,month,day;
   const full=/^(\d{4}|\d{2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{1,2})\.?$/.exec(raw);
@@ -530,7 +534,7 @@ export function shipmentContext(records,row,today=todayIso()){
  const peers=records.filter(r=>r.sourceFileName===row.sourceFileName&&r.sheetName===row.sheetName&&r.criteria===row.criteria).sort((a,b)=>a.rowNumber-b.rowNumber);
  const parent=peers.filter(r=>r.rowNumber<row.rowNumber&&!/^shipment\b/i.test(normalizeText(r.relItem))).at(-1);
  const slots=shippingSlots(row.remark,Number(today.slice(0,4))).filter(s=>s.destination!=='RECEIVE');
- const legacyDate=normalizeText(row.remark).match(/^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2})\s+to\s+/i);
+ const legacyDate=normalizeText(normalizeShippingText(row.remark)).match(/^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2})\s+to\s+/i);
  const complete=slots.length?slots.every(s=>s.complete):!!legacyDate&&shippingSlots('('+legacyDate[1]+') To Rel',Number(today.slice(0,4)))[0].complete;
  return {label:(parent?parent.relItem+' ':'')+'Shipment',complete,destinations:slots.filter(s=>!s.complete).map(s=>s.destination)};
 }

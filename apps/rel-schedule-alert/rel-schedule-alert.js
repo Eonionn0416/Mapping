@@ -52,7 +52,7 @@ import {
   normalizeNumber,
   formatDelayValue,
   makeDocId
-} from "./rel-parser.js?v=20261209-shipping";
+} from "./rel-parser.js?v=20261228-shipment-directions";
 
 /* ============================================================
    상수
