@@ -810,7 +810,7 @@ async function saveHistoryToFirestore(item, rows) {
   const rowsCompact = rows.map(compactRow);
   const chunkCount = Math.ceil(rowsCompact.length / ROW_CHUNK_SIZE);
 
-  await setDoc(historyRef, cleanFirestoreValue({
+  const history = cleanFirestoreValue({
     title: item.title,
     ft: item.ft,
     bins: item.bins,
@@ -821,12 +821,12 @@ async function saveHistoryToFirestore(item, rows) {
     snapshot: item.snapshot,
     searchMeta: [...new Set(rows.flatMap(r=>[r['LOT ID'],r.Device,r.DEVICE,r['DEVICE NO'],r.Run,r.RUN,r['RUN NO']]).filter(Boolean))].join(' '),
     createdAtText: item.createdAtText,
-    createdAt: serverTimestamp(),
     numberedLots: [...numberedStrips(rowsCompact).keys()],
     rowCount: rowsCompact.length,
     rowChunkSize: ROW_CHUNK_SIZE,
     rowChunkCount: chunkCount
-  }));
+  });
+  await setDoc(historyRef, {...history, createdAt: serverTimestamp()});
 
   let batch = writeBatch(db);
   let opCount = 0;
