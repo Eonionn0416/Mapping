@@ -96,7 +96,7 @@ export function dailyLotMatches(rows, query) {
 }
 
 export const quarterOf = date => date.slice(0,4)+' Q'+Math.ceil(Number(date.slice(5,7))/3);
-export function rollup(rows, periodOf, from='', to='9999-12-31') {
+export function rollup(rows, periodOf, from='', to='9999-12-31', dateField) {
  const periods = new Map();
  function period(date) {
   if (!date || date < from || date > to) return null;
@@ -105,7 +105,8 @@ export function rollup(rows, periodOf, from='', to='9999-12-31') {
   return periods.get(key);
  }
  for (const row of rows) {
-  const incoming = period(row.inputDate), outgoing = period(row.outputDate);
+  const incoming = period(dateField ? row[dateField] : row.inputDate);
+  const outgoing = row.outputDate ? (dateField ? incoming : period(row.outputDate)) : null;
   if (incoming && row.input !== null) { incoming.input = (incoming.input??0)+row.input; incoming.lots.add(row); }
   if (!outgoing || row.output === null) continue;
   outgoing.output = (outgoing.output??0)+row.output;

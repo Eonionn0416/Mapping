@@ -1,6 +1,6 @@
 import {pickChart,pickTable} from '../../shared/trend-selection.js?v=20261202-mnt';
 import {week} from './core.js?v=102';
-import {lotKey,dailyPpm,rollup} from './daily-core.js?v=20261228';
+import {dailyPpm,rollup} from './daily-core.js?v=20261229-daily-basis';
 import {yieldAxis,yieldNumbers} from './yield-chart.js?v=20261211-weekly-qty';
 
 const palette = ['#168acf','#15b6bd','#8051ba'];
@@ -15,9 +15,10 @@ export function dailyLotTable(rows,table,weekly=false) {
  ])) : '해당 Lot 기록이 없습니다.';
 }
 
-export function mountDaily({lots,table,fmt,from,to,weeklyFrom=from,panel=document.getElementById('dailyPanel')}) {
- const $ = id => panel.querySelector('#'+id), device = $('dailyDevice');
+export function mountDaily({lots,table,fmt,from,to,weeklyFrom=from,preferences={},panel=document.getElementById('dailyPanel')}) {
+ const $ = id => panel.querySelector('#'+id), devicesHost = $('dailyDevices');
  const host = $('dailyRows'), label = $('dailyPeriod');
+ const basis = $('dailyBasis');
  $('dailyFrom').value = from;
  $('dailyTo').value = to;
  let charts = [], mode = 'daily';
@@ -29,17 +30,38 @@ export function mountDaily({lots,table,fmt,from,to,weeklyFrom=from,panel=documen
   charts = [];
   const rows = lots();
   const devices = [...new Set(rows.map(row=>row.device))].sort();
-  const previous = device.value;
-  device.replaceChildren(new Option('All',''),...devices.map(value=>new Option(value,value)));
-  if (devices.includes(previous)) device.value = previous;
+  const device = devices.includes(preferences.device) ? preferences.device : '';
+  if (devicesHost) {
+   const focused = devicesHost.contains(document.activeElement);
+   devicesHost.replaceChildren(...['',...devices].map(value=>{
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = value || 'All';
+    button.setAttribute('aria-pressed',String(device===value));
+    button.onclick = ()=>{ preferences.device=value; render(); };
+    return button;
+   }));
+   if (focused) devicesHost.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+  }
   const byWeek = mode === 'weekly';
+  const byIn = preferences.dateField === 'inputDate';
+  const dateField = byWeek ? undefined : byIn ? 'inputDate' : 'outputDate';
+  const basisLabel = byIn ? 'In Date' : 'Out Date';
   label.textContent = byWeek?'Weekly Trend':'Daily Trend';
-  const selected = rows.filter(row=>!device.value||row.device===device.value);
-  const periods = rollup(selected,byWeek?toWeek:date=>date,$('dailyFrom').value,$('dailyTo').value||undefined);
+  if (basis) {
+   basis.hidden = byWeek;
+   basis.textContent = basisLabel+' 기준 · '+(byIn?'Out Date':'In Date')+'로 전환';
+  }
+  $('dailyBasisNote').textContent = byWeek
+   ? 'In은 Issue Date, Out·Yield·DPPM은 S31 Out Date 기준'
+   : 'In / Out Qty · Yield · DPPM · '+basisLabel+' 기준';
+  const selected = rows.filter(row=>!device||row.device===device);
+  const periods = rollup(selected,byWeek?toWeek:date=>date,$('dailyFrom').value,$('dailyTo').value||undefined,dateField);
   $('dailyCharts').hidden = !periods.length;
   const byPeriod = periods.map(row=>row.lots);
   const displayed = new Set(byPeriod.flatMap(lots=>[...lots]));
   const latest = selected.filter(row=>displayed.has(row));
+  if (dateField) latest.sort((a,b)=>b[dateField].localeCompare(a[dateField])||a.lot.localeCompare(b.lot));
   const totals = new Map();
   for (const period of periods) for (const [name,count] of Object.entries(period.defects)) totals.set(name,(totals.get(name)||0)+count);
   const top = [...totals].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([name])=>name);
@@ -59,10 +81,11 @@ export function mountDaily({lots,table,fmt,from,to,weeklyFrom=from,panel=documen
   if (!periods.length) { details(); return; }
 
   const selection = index => pickChart(charts[index],keys=>{
-   controls.forEach((control,i)=>{if(i!==index)control.selectWhere(()=>false);});
-   const chosen = new Set(keys.flatMap(([i])=>[...byPeriod[i]]));
+   const dates = new Set(keys.map(([i])=>i));
+   controls.forEach((control,i)=>{if(i!==index)control.selectWhere(period=>dates.has(period));});
+   const chosen = new Set([...dates].flatMap(i=>[...byPeriod[i]]));
    details(keys.length?latest.filter(row=>chosen.has(row)):latest);
-  },{dragSelection:true});
+  },{dragSelection:true,replaceLinkedOnClick:true});
   const legend = {position:'bottom'};
   const options = {responsive:true,maintainAspectRatio:false,plugins:{legend}};
   charts.push(new Chart($('dailyQty'),{
@@ -82,7 +105,11 @@ export function mountDaily({lots,table,fmt,from,to,weeklyFrom=from,panel=documen
   controls.push(selection(0),selection(1));
   details();
  }
- for (const id of ['dailyFrom','dailyTo','dailyDevice']) $(id).onchange = render;
+ for (const id of ['dailyFrom','dailyTo']) $(id).onchange = render;
+ if (basis) basis.onclick = ()=>{
+  preferences.dateField = preferences.dateField === 'inputDate' ? 'outputDate' : 'inputDate';
+  render();
+ };
  return {render,show(next){
   if(next!==mode){
    ranges[mode]=[$('dailyFrom').value,$('dailyTo').value];
@@ -99,8 +126,9 @@ export function makeDailyPanel(host, options, {lotView=false}={}) {
  panel.innerHTML = `<div class="daily-yield-filters" ${lotView?'hidden':''}>
  <label>From <input id="dailyFrom" type="date"></label>
  <label>To <input id="dailyTo" type="date"></label>
- <label>Cust Device <select id="dailyDevice"></select></label></div>
- <h2 id="dailyPeriod">Daily Trend</h2><p>In은 Issue Date, Out·Yield·DPPM은 S31 Out Date 기준</p>
+ <button type="button" id="dailyBasis"></button></div>
+ <fieldset class="daily-device-filter" ${lotView?'hidden':''}><legend>Cust Device</legend><div id="dailyDevices"></div></fieldset>
+ <h2 id="dailyPeriod">Daily Trend</h2><p id="dailyBasisNote"></p>
  <div class="pair grid" id="dailyCharts">
  <section><h3>Assembly In / Out Qty · Yield</h3><div class="plot chart"><canvas id="dailyQty"></canvas></div></section>
  <section><h3>Defect DPPM · Top 3</h3><div class="plot chart"><canvas id="dailyDppm"></canvas></div></section></div>

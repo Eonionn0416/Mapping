@@ -3,12 +3,12 @@ import {publish,history} from '../../shared/report-history.js';
 import {parseNBM} from './nbm-core.js?v=20261203-lot-commonality';
 import {renderNBM} from './nbm-view.js?v=20261211-mlt-significance';
 import {sanDailyFilename,parseDaily,mergeDaily,dailyWindow,dailyLotMatches} from '../mnt-yield-trend/daily-core.js?v=20261228';
-import {makeDailyPanel} from '../mnt-yield-trend/daily.js?v=20261228';
+import {makeDailyPanel} from '../mnt-yield-trend/daily.js?v=20261229-daily-basis';
 const $=s=>document.querySelector(s);
 const linkedQuery=new URLSearchParams(location.search);
 const qct=linkedQuery.get('report')==='qct';
 const collection=qct?'qaQctLoss':'qaSanInventory';
-let tab=qct?'qct':'trend',records=[],charts=[],ppmLog=false;
+let tab=qct?'qct':'daily',records=[],charts=[],ppmLog=false;
 const names={lotcommon:'Lot Commonality',daily:'Daily Yield',trend:'Trend · NBM',ctq:'CTQ',sip:'SIP Inventory',pcb:'PCB Inventory',qct:'Device Trend',lot:'Lot Pareto'};
 const elem=(tag,parent,value)=>{const el=document.createElement(tag);parent.append(el);if(value!=null)el.textContent=value;return el};
 function table(parent,headers,rows,selection){
@@ -228,11 +228,13 @@ function quality(reports,query){
  detail(items);
  }}
 let sanDailyUI, sanDailyFilters=dailyWindow();
+const sanDailyPreferences={};
 const dailyRows=()=>mergeDaily(records.filter(report=>report.kind==='daily').flatMap(report=>report.rows));
 function renderSanDaily(rows, lotView) {
  const [from,to]=lotView?['','']:sanDailyFilters;
  sanDailyUI=makeDailyPanel($('#results'),{
-  lots:()=>rows,from,to,fmt:value=>value.toLocaleString(undefined,{maximumFractionDigits:3}),
+  lots:()=>rows,from,to,preferences:lotView?undefined:sanDailyPreferences,
+  fmt:value=>value.toLocaleString(undefined,{maximumFractionDigits:3}),
   table(headers,rows){
    const host=document.createElement('div');
    table(host,headers,rows.map(row=>row.map(value=>typeof value==='number'?value.toLocaleString(undefined,{maximumFractionDigits:3}):value)));
@@ -290,10 +292,10 @@ if(!qct){
  for(const id of ['invFrom','invTo'])$('#'+id).addEventListener('change',render);
 }
 const linkedTab=linkedQuery.get('qaTab');
-const validTabs=qct?['lot','qct']:['lotcommon','daily','sip','pcb'];
+const validTabs=qct?['lot','qct']:['lotcommon','daily','trend','ctq','sip','pcb'];
 if(validTabs.includes(linkedTab)){
  tab=linkedTab;
- [...$('#nav').children].forEach(button=>button.setAttribute('aria-current',String(button.textContent===names[tab])));
+ [...$('nav').children].forEach(button=>button.setAttribute('aria-current',String(button.textContent===names[tab])));
  $('#query').value=linkedQuery.get(['lot','lotcommon'].includes(tab)?'qaLot':tab==='qct'?'qaDevice':'qaItem')||'';
  const date=linkedQuery.get('qaDate');
  if(!qct&&date&&['sip','pcb'].includes(tab))$('#invFrom').value=$('#invTo').value=date;

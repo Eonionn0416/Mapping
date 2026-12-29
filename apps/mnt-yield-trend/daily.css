@@ -1,0 +1,6 @@
+.daily-device-filter{min-width:0;margin:14px 0;padding:10px 12px 12px;border:1px solid #c9daec;border-radius:8px}
+.daily-device-filter legend{padding:0 5px;font-size:13px}
+.daily-device-filter div{display:flex;flex-wrap:wrap;gap:6px}
+.daily-device-filter button{min-height:32px;padding:5px 10px;font-size:13px;overflow-wrap:anywhere;max-width:100%}
+.daily-device-filter button[aria-pressed=true]{border-color:#1268ba;background:#1268ba;color:white}
+.daily-device-filter[hidden],#dailyBasis[hidden]{display:none}
