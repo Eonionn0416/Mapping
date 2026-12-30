@@ -37,3 +37,7 @@
 .fa-report-texts textarea,.fa-report-texts pre{box-sizing:border-box;width:100%;min-width:0;padding:10px;border:1px solid #d5e1ee;border-radius:7px;background:#f7faff;color:inherit;font:inherit}
 .fa-report-texts pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;max-height:320px;overflow:auto}
 @media(max-width:850px){.fa-report-texts{grid-template-columns:1fr}}
+
+.fa-attachment-drop{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:9px 12px;border:1px dashed #93b4d7;border-radius:8px;background:#f7faff}
+.fa-attachment-drop.dragging{border-color:#1268ba;background:#e7f2ff;outline:2px solid #1268ba}
+#attachmentHint{font-size:13px;color:#486580}

@@ -2,11 +2,12 @@ import {readReport,reportList,reportFile,saveReport} from './fa-report.js?v=2026
 
 export function mountReports(panel, hash) {
  const $ = id=>panel.querySelector('#'+id);
- const input=$('faReportInput'),status=$('faReportStatus'),form=$('faReportDraft');
+ const status=$('faReportStatus'),form=$('faReportDraft'),cancel=$('faReportCancel');
+ const submit=form.querySelector('button[type=submit]');
  const result=$('faReportResult'),list=$('faReportList');
  const background=$('faReportBackground'),summary=$('faReportSummary');
  const savedMessage='이 브라우저에 저장됩니다.';
- let context, draft, reports=[];
+ let context, draft, reports=[], queue=[], reading=false, saving=false;
 
  function add(parent,tag,text) {
   const el=document.createElement(tag);
@@ -23,7 +24,6 @@ export function mountReports(panel, hash) {
  }
  function clearDraft(){
   form.hidden=true;
-  input.value='';
   draft=null;
  }
  function render(selectedId=reports[0]?.id){
@@ -67,11 +67,10 @@ export function mountReports(panel, hash) {
   reports=loaded;
   render(selectedId);
  }
- input.onchange=async()=>{
-  const file=input.files[0], target=context;
-  if(!file||!target)return;
-  clearDraft();
-  input.disabled=true;
+ async function processNext(){
+  if(!context||!queue.length||reading||saving||draft)return;
+  const file=queue.shift(),target=context;
+  reading=true;
   status.textContent='PDF에서 결과를 읽는 중…';
   try{
    const bytes=await file.arrayBuffer();
@@ -93,16 +92,15 @@ export function mountReports(panel, hash) {
    status.textContent=missing.length?missing.join(' / ')+' 텍스트를 찾지 못했습니다.':'추출한 결과를 반영할 수 있습니다.';
    form.hidden=false;
   }catch(error){if(context===target)status.textContent=error.message;}
-  finally{if(context===target)input.disabled=false;}
- };
- $('faReportCancel').onclick=()=>{clearDraft();status.textContent=savedMessage;};
+  finally{if(context===target){reading=false;if(queue.length&&!draft)void processNext();}}
+ }
+ cancel.onclick=()=>{clearDraft();status.textContent=savedMessage;void processNext();};
  form.onsubmit=async event=>{
   event.preventDefault();
-  if(!draft)return;
+  if(!draft||saving)return;
   const target=context, {file,report}=draft;
-  const submit=form.querySelector('button[type=submit]');
-  submit.disabled=true;
-  input.disabled=true;
+  saving=true;
+  submit.disabled=cancel.disabled=true;
   try{
    await saveReport({...report,background:background.value.trim(),summary:summary.value.trim(),savedAt:new Date().toISOString()},new Blob([file],{type:'application/pdf'}));
    if(context!==target)return;
@@ -111,18 +109,20 @@ export function mountReports(panel, hash) {
    clearDraft();
    status.textContent='FA 결과 반영 완료 · '+savedMessage;
   }catch(error){if(context===target)status.textContent=error.message;}
-  finally{if(context===target){input.disabled=false;submit.disabled=false;}}
+  finally{if(context===target){saving=false;submit.disabled=cancel.disabled=false;if(!draft)void processNext();}}
  };
- return requestId=>{
+ function openRequest(requestId){
   if(context?.id===requestId)return;
   context=requestId?{id:requestId}:null;
   const target=context;
   clearDraft();
-  input.disabled=!target;
-  form.querySelector('button[type=submit]').disabled=false;
+  queue=[];
+  reading=saving=false;
+  submit.disabled=cancel.disabled=false;
   reports=[];
   render();
   status.textContent=savedMessage;
   if(target)load(target).catch(error=>{if(context===target)status.textContent=error.message;});
- };
+ }
+ return {openRequest,attach(files){queue.push(...files);void processNext();}};
 }

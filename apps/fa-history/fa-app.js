@@ -1,11 +1,11 @@
 import * as S from '../../shared/fa-service.js?v=20261231-fa-toolbar';
 import {exportRequest,exportTemplate} from './fa-workbook.js?v=20261230-report';
-import {mountReports} from './fa-report-panel.js?v=20261231';
+import {mountReports} from './fa-report-panel.js?v=20261231-drop';
 import {clearReports,reportList} from './fa-report.js?v=20261231';
 import {localNumberedStrips,stripStoragePrefix,matchUnitStrips} from '../../shared/fa-strip-links.js?v=20261228-mtk';
 import {lotIndex,ongoingDaily} from '../../shared/qa-lot-links.js?v=20261217-lot-list';
 const $=id=>document.getElementById(id),C=FACore,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const showReports=mountReports($('faReports'),S.hash);
+const reportPanel=mountReports($('faReports'),S.hash);
 let current=null,requestId='',dirty=false,busy=false,activeStrip='';
 let stripPositions=new Map(),stripLookup=Promise.resolve();
 let stripLookupRevision=0;
@@ -31,7 +31,7 @@ function status(s){$('status').textContent=s;}
 function download(bytes,file,type='application/octet-stream'){const u=URL.createObjectURL(new Blob([bytes],{type})),a=document.createElement('a');a.href=u;a.download=file;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
 async function guard(fn){
  if(busy)return;
- const controls=['save','files','new','clearFAAll'].map($);
+ const controls=['save','files','attachFiles','new','clearFAAll'].map($);
  busy=true;controls.forEach(control=>{control.disabled=true;});
  try{await fn();}
  catch(e){status(e.message);$('saveStatus').textContent=e.message;}
@@ -42,7 +42,7 @@ function renderList(){const selected=$('uploadTarget').value;$('uploadTarget').i
 function open(v){if(requestId!==v.requestId)activeStrip='';current=C.clone(v.record);requestId=v.requestId;dirty=false;$('editor').hidden=false;$('editorTitle').textContent='FA · '+current.lots.join(', ');for(const [id,value]of Object.entries({customer:current.customer,devices:current.devices.join(', '),lots:current.lots.join(', '),date:current.date,mode:current.mode||'NDFA',state:current.status,quantity:current.sampleQtyText}))$(id).value=value;
  $('requestOverview').innerHTML='<table class="request-table"><tbody>'+[['Customer',current.customer,'요청일',current.date],['Device',current.devices.join(', '),'분석',current.mode],['LOT ID',current.lots.join(', '),'Sample',current.sampleQtyText]].map(row=>'<tr>'+row.map((v,i)=>`<${i%2?'td':'th'}>${esc(v)}</${i%2?'td':'th'}>`).join('')+'</tr>').join('')+'</tbody></table>';$('mainFields').innerHTML='<details><summary>요청 상세 정보</summary><table class="request-table"><tbody>'+Object.entries(labels).filter(([k])=>current.fields[k]).map(([k,label])=>`<tr><th>${label}</th><td>${esc(current.fields[k])}</td></tr>`).join('')+'</tbody></table></details>';$('warnings').innerHTML=current.warnings.map(w=>'<p class="warning">'+esc(w)+'</p>').join('');$('source').textContent=JSON.stringify({file:current.originalFile||current.sourceFile,sourceSheet:current.sourceSheet,sourceCells:current.sourceCells},null,2);
  $('versions').innerHTML=FAStore.all().filter(x=>x.requestId===requestId).sort((a,b)=>b.savedAtText.localeCompare(a.savedAtText)).map(x=>`<option value="${esc(x.id)}">Rev ${x.revision} · ${esc(x.savedAtText)} · ${esc(x.id.slice(0,6))}</option>`).join('');$('versions').value=v.id;
- $('saveStatus').textContent='수정 Excel을 첨부하면 이 요청서의 새 Revision으로 저장합니다.';showReports(requestId);renderSummary();refreshStripPositions();renderStrips();}
+ $('saveStatus').textContent='수정 Excel을 첨부하면 이 요청서의 새 Revision으로 저장합니다.';reportPanel.openRequest(requestId);renderSummary();refreshStripPositions();renderStrips();}
 function capture(){if(!current)return;current.customer=$('customer').value.trim();current.devices=$('devices').value.split(/[,;\r\n]+/).map(C.text).filter(Boolean);current.lots=$('lots').value.split(/[,;\r\n]+/).map(C.norm).filter(Boolean);current.date=$('date').value;current.mode=$('mode').value;current.status=$('state').value;current.sampleQtyText=$('quantity').value;for(const e of document.querySelectorAll('[data-field]'))current.fields[e.dataset.field]=e.value;}
 function renderSummary(){const bins=C.bins(current),columns=['device','lot','flow','des','retest','input','good','fail','yield'],names=['Device','LOT ID','FLOW','Des','ReTest','InQty','Good','Fail','Yield'];const value=(r,k)=>k==='yield'&&r[k]!==''&&r[k]!=null?Number(r[k]*100).toFixed(2)+'%':r[k]??'';$('summary').innerHTML='<table class="lot-summary"><thead><tr>'+names.concat(bins).map(n=>'<th>'+esc(n)+'</th>').join('')+'</tr></thead><tbody>'+current.summaries.map(C.summaryValues).map(r=>'<tr>'+columns.map(k=>'<td>'+esc(value(r,k))+'</td>').join('')+bins.map(b=>'<td>'+esc(r.bins[b]??'')+'</td>').join('')+'</tr>').join('')+'</tbody></table>';}
 function refreshStripPositions(){
@@ -74,7 +74,88 @@ function renderUnits(){const requestFields=C.requestColumns(current.sourceCells)
 async function versionFor(record,id){const contentDigest=await S.hash(JSON.stringify(record)),latest=FAStore.all().filter(v=>v.requestId===id).sort((a,b)=>b.revision-a.revision||b.savedAtText.localeCompare(a.savedAtText))[0],existing=latest?.contentDigest===contentDigest?latest:null;if(existing)return {version:existing,duplicate:true};const savedAtText=new Date().toISOString(),revision=Math.max(0,...FAStore.all().filter(v=>v.requestId===id).map(v=>v.revision))+1;return {version:{id:await S.hash(JSON.stringify([id,contentDigest,savedAtText])),requestId:id,contentDigest,revision,savedAtText,record:C.clone(record)},duplicate:false};}
 async function saveCurrent({validateUnitLots=true}={}){capture();if(!current.customer||!current.devices.length||!current.lots.length)throw Error('Customer / Device / FA 대상 Lot을 입력하세요.');if(validateUnitLots&&current.units.some(u=>(C.norm(u.lot)||u.manualPosition)&&![...current.lots,...current.summaries.map(r=>r.lot)].map(C.norm).includes(C.norm(u.lot))))throw Error('지정한 Unit의 Lot은 FA 대상 Lot 중 하나여야 합니다.');for(const r of current.summaries){for(const value of [r.input,r.good,r.fail,...Object.values(r.bins||{})])if(value!==''&&(!Number.isFinite(Number(value))||Number(value)<0))throw Error('Lot Summary 수량 / Bin은 0 이상의 숫자로 입력하세요.');if(r.yield!==''&&(!Number.isFinite(Number(r.yield))||Number(r.yield)<0||Number(r.yield)>1))throw Error('Yield는 0~1 사이 값으로 입력하세요. 예: 0.995');}current.units=C.orderedUnits(current.units);if(!current.sourceHash){current.sourceHash=requestId;current.originalAsset='template.xlsx';}
  const {version,duplicate}=await versionFor(current,requestId);await FAStore.merge([version]);dirty=false;renderList();open(version);$('saveStatus').textContent=duplicate?'동일한 내용이 이미 저장되어 있습니다.':'Rev '+version.revision+' 브라우저 저장 완료. Firestore 저장 중…';try{await S.save(version);$('saveStatus').textContent='Rev '+version.revision+' 브라우저 / Firestore 저장 완료.';}catch(e){$('saveStatus').textContent='브라우저 저장 완료. Firestore 저장 실패: '+e.message;}}
-$('files').onchange=()=>guard(async()=>{if(!canLeave())return;if($('uploadTarget').value&&$('files').files.length>1)throw Error('기존 이력의 Revision에는 파일 한 개씩 첨부하세요.');const results=[],errors=[];for(const file of Array.from($('files').files)){try{const buffer=await file.arrayBuffer(),sourceHash=await S.hash(buffer),record=C.read(XLSX.read(buffer,{type:'array'}),XLSX,file.name);record.sourceHash=sourceHash;await S.putOriginal(sourceHash,S.toBase64(buffer));const target=$('uploadTarget').value,candidates=FAStore.latest().filter(v=>[v.record.sourceFile,v.record.originalFile].includes(file.name)||v.record.sourceFile===record.sourceFile||C.requestFilename(v.record)===C.requestFilename(record));if(!target&&candidates.length>1)throw Error('같은 파일명의 이력이 여러 개입니다. 첨부할 이력을 선택하세요.');const matched=target?FAStore.latest().find(v=>v.requestId===target):candidates[0];if(target&&!matched)throw Error('첨부할 이력을 다시 선택하세요.');if(matched&&(C.norm(matched.record.customer)!==C.norm(record.customer)||[...matched.record.lots].map(C.norm).sort().join('|')!==[...record.lots].map(C.norm).sort().join('|')||(matched.record.mode&&record.mode&&matched.record.mode!==record.mode)))throw Error('선택한 이력과 Customer / Lot / 분석 구분이 다릅니다. 새 요청서로 첨부하세요.');if(matched){for(const u of record.units){const old=matched.record.units.find(v=>C.norm(v.sourceUnit)===C.norm(u.sourceUnit)&&C.norm(v.lot)===C.norm(u.lot));if(old?.manualPosition)u.manualPosition=C.clone(old.manualPosition);}if(matched.record.strips)record.strips=C.clone(matched.record.strips);}const item=await versionFor(record,matched?.requestId||sourceHash);await FAStore.merge([item.version]);results.push(item.version);}catch(e){errors.push(file.name+': '+e.message);}}renderList();if(results.length){$('uploadTarget').value='';open(results.at(-1));}status(`${results.length}개 요청서 저장. `+errors.join(' / '));$('files').value='';for(const v of results){try{await S.save(v);}catch(e){status('브라우저 이력 저장 완료. Firestore 저장 실패: '+e.message);break;}}});
+async function importRequest(file,target){
+ const buffer=await file.arrayBuffer(),sourceHash=await S.hash(buffer);
+ const record=C.read(XLSX.read(buffer,{type:'array'}),XLSX,file.name);
+ record.sourceHash=sourceHash;
+ const latest=FAStore.latest();
+ const candidates=latest.filter(v=>[v.record.sourceFile,v.record.originalFile].includes(file.name)||v.record.sourceFile===record.sourceFile||C.requestFilename(v.record)===C.requestFilename(record));
+ if(!target&&candidates.length>1)throw Error('같은 파일명의 이력이 여러 개입니다. 첨부할 이력을 선택하세요.');
+ const matched=target?latest.find(v=>v.requestId===target):candidates[0];
+ if(target&&!matched)throw Error('첨부할 이력을 다시 선택하세요.');
+ const lotKey=r=>r.lots.map(C.norm).sort().join('|');
+ if(matched){
+  const previous=matched.record;
+  if(C.norm(previous.customer)!==C.norm(record.customer)||lotKey(previous)!==lotKey(record)||(previous.mode&&record.mode&&previous.mode!==record.mode))
+   throw Error('선택한 이력과 Customer / Lot / 분석 구분이 다릅니다. 새 요청서로 첨부하세요.');
+  for(const unit of record.units){
+   const old=previous.units.find(v=>C.norm(v.sourceUnit)===C.norm(unit.sourceUnit)&&C.norm(v.lot)===C.norm(unit.lot));
+   if(old?.manualPosition)unit.manualPosition=C.clone(old.manualPosition);
+  }
+  if(previous.strips)record.strips=C.clone(previous.strips);
+ }
+ await S.putOriginal(sourceHash,S.toBase64(buffer));
+ const {version}=await versionFor(record,matched?.requestId||sourceHash);
+ await FAStore.merge([version]);
+ return version;
+}
+function attach(files){
+ if(!files.length)return;
+ return guard(async()=>{
+  const target=$('uploadTarget').value;
+  const excel=files.filter(file=>/\.xlsx?$/i.test(file.name));
+  const pdf=files.filter(file=>/\.pdf$/i.test(file.name));
+  const errors=files.filter(file=>!excel.includes(file)&&!pdf.includes(file)).map(file=>file.name+' · 지원하지 않는 형식');
+  if(!excel.length&&!pdf.length)throw Error(errors.join(' / '));
+  if(excel.length>1&&(pdf.length||target))throw Error('PDF 또는 기존 이력과 함께 첨부할 때는 요청서 Excel을 한 개만 선택하세요.');
+  const existing=!excel.length&&FAStore.latest().find(v=>v.requestId===(target||requestId));
+  if(pdf.length&&!excel.length&&!existing)throw Error('PDF를 연결할 이력을 선택하거나 요청서 Excel과 함께 첨부하세요.');
+  if((excel.length||existing?.requestId!==requestId)&&!canLeave())return;
+  const imported=[];
+  for(const file of excel){
+   try{imported.push(await importRequest(file,target));}
+   catch(e){errors.push(file.name+' · '+e.message);}
+  }
+  if(imported.length){
+   $('uploadTarget').value='';
+   renderList();
+   open(imported.at(-1));
+  }
+  const pdfTarget=imported.at(-1)||existing;
+  if(pdf.length&&pdfTarget){
+   if(pdfTarget.requestId!==requestId)open(pdfTarget);
+   reportPanel.attach(pdf);
+   $('faReports').scrollIntoView({behavior:'smooth'});
+  }else if(pdf.length){
+   errors.push('요청서 Excel을 등록하지 못해 PDF 연결을 진행하지 않았습니다.');
+  }
+  for(const version of imported){
+   try{await S.save(version);}
+   catch(e){errors.push('Firestore 저장 실패 · '+e.message);}
+  }
+  const counts=[excel.length&&imported.length+'개 요청서 저장',pdf.length&&pdfTarget&&pdf.length+'개 PDF 연결 준비'];
+  status([...counts,...errors].filter(Boolean).join(' / '));
+ });
+}
+const drop=$('attachmentDrop'),filePicker=$('files');
+$('attachFiles').onclick=()=>filePicker.click();
+filePicker.onchange=()=>{
+ const files=Array.from(filePicker.files);
+ filePicker.value='';
+ void attach(files);
+};
+drop.ondragover=e=>{
+ if(!Array.from(e.dataTransfer.types).includes('Files'))return;
+ e.preventDefault();
+ e.dataTransfer.dropEffect=busy?'none':'copy';
+ drop.classList.toggle('dragging',!busy);
+};
+drop.ondragleave=e=>{if(!drop.contains(e.relatedTarget))drop.classList.remove('dragging');};
+drop.ondrop=e=>{
+ e.preventDefault();
+ drop.classList.remove('dragging');
+ void attach(Array.from(e.dataTransfer.files));
+};
 $('new').onclick=()=>guard(async()=>{if(!canLeave())return;const id=crypto.randomUUID(),record={schema:1,customer:'MNT',devices:[],lots:[],date:new Date().toLocaleDateString('sv-SE'),mode:'NDFA',status:'Requested',sampleQtyText:'',fields:{},summaries:[],units:[],warnings:[],sourceCells:{},sourceFile:'신규 FA 요청서',sourceHash:id,originalAsset:'template.xlsx'};open({requestId:id,id:'',revision:0,record});dirty=true;});
 $('save').onclick=()=>guard(saveCurrent);$('list').onclick=e=>{const b=e.target.closest('[data-open]');if(b&&!busy&&canLeave()){open(FAStore.all().find(v=>v.id===b.dataset.open));$('editor').scrollIntoView({behavior:'smooth'});}};
 for(const id of ['search','filterCustomer','filterStatus'])$(id).addEventListener(id==='filterStatus'?'change':'input',renderList);
@@ -154,7 +235,7 @@ try{await FAStore.init(globalThis.FAInitial||[]);renderList();status(FAStore.lat
 $('clearFAAll').onclick=()=>{
  if(busy||!confirm('이 브라우저와 Firestore의 FA 요청서 전체 Revision, 원본 및 이 브라우저에 저장한 FA 결과 PDF를 삭제할까요? 삭제한 데이터는 되돌릴 수 없습니다.'))return;
  void guard(async()=>{
-  showReports(null);
+  reportPanel.openRequest(null);
   try{
    await S.clearHistory(clearReports,(n,total)=>status(`FA Firestore 삭제 ${n}/${total}`));
    current=null;requestId='';dirty=false;activeStrip='';
@@ -162,7 +243,7 @@ $('clearFAAll').onclick=()=>{
    renderList();
    status('Local과 Firestore의 FA 이력 삭제 완료.');
   }catch(e){
-   if(requestId)showReports(requestId);
+   if(requestId)reportPanel.openRequest(requestId);
    status('FA 삭제를 완료하지 못했습니다. 같은 버튼으로 재시도하세요. '+e.message);
   }
  });
