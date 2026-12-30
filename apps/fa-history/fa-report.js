@@ -45,6 +45,64 @@ export function extractReport(pages) {
  };
 }
 
+const labelKey=value=>value.normalize('NFKC').toLowerCase().replace(/[^a-z0-9가-힣\p{Script=Han}]/gu,'');
+const fieldsFor = {
+ customer:['customer','customername','고객','客户'],device:['device','deviceno','custlotdevice','고객device'],
+ lots:['lotno','lotid','lotnumber','internal lot no','대상lot'],
+ qty:['sampleqty','samplequantity','시료수량','样品数量'],
+ date:['submitdate','requestdate','farequestdate','요청일자'],
+ requester:['requesterdept','requester','요청담당자'],
+ origin:['failureorigin','failorigin'],mode:['failmode','failuremode'],rate:['failrate','failurerate'],
+ analysis:['analysistype','fatype','분석구분'],condition:['relcondition']
+};
+const aliases=new Map(Object.entries(fieldsFor).flatMap(([field,labels])=>labels.map(label=>[labelKey(label),field])));
+const reportDate=value=>{
+ const numeric=value.match(/\b(20\d{2})[./-](\d{1,2})[./-](\d{1,2})\b/);
+ const english=value.match(/\b([a-z]{3})[a-z]*\s+(\d{1,2})[.,]?\s+(20\d{2})\b/i);
+ const date=numeric?numeric.slice(1):english&&[english[3],['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(english[1].toLowerCase())+1,english[2]];
+ if(!date)return '';
+ const [year,month,day]=date.map(Number),iso=new Date(Date.UTC(year,month-1,day));
+ return month===iso.getUTCMonth()+1&&day===iso.getUTCDate()?iso.toISOString().slice(0,10):'';
+};
+
+export function reportRequest(report,name,id) {
+ const values={},narrative=[];
+ for(const line of (report.background||'').split('\n')){
+  if(/^\s*\[p\. \d+\]$|^\s*Failure History\s*$/i.test(line))continue;
+  const cells=line.split(/\s*\|\s*/).map(cell=>cell.trim());
+  const isTable=cells.some(cell=>/^(?:jobname|qty_in|ft yield)$/i.test(cell));
+  if(isTable)break;
+  let found=false;
+  for(let i=0;i<cells.length;i++){
+   const [label,...inline]=cells[i].split(/[:：]/);
+   const field=aliases.get(labelKey(label));
+   if(!field)continue;
+   const next=cells[i+1]||'';
+   const value=(inline.join(':').trim()||(!aliases.has(labelKey(next))?next:'')).trim();
+   if(!value||/^[-–—]+$/.test(value))continue;
+   values[field] ||= value;
+   found=true;
+  }
+  if(!found&&cells.length===1&&line.trim())narrative.push(line.trim());
+ }
+ const list=value=>[...new Set((value||'').split(/[,;，；、\n]+/).map(part=>part.trim()).filter(Boolean))];
+ const lots=list(values.lots?.replace(/(?:ft|assy|wafer)\s*lot\s*[:：]?\s*/gi,'')).filter(lot=>/^(?=.*\d)[\w.-]+(?:\s+[\w.-]+)?$/i.test(lot));
+ const customer=values.customer||(/^SAN\b/i.test(values.device||'')?'SAN':'');
+ const [requester,department]=list(values.requester?.replace(/\s+\/\s+/g,','));
+ return {
+  schema:1,sourceFile:name,pdfOrigin:id,customer:/^SANDISK$/i.test(customer)?'SAN':customer,
+  devices:list(values.device),lots,date:reportDate(values.date||''),reportDate:reportDate(report.date||''),
+  sampleQtyText:values.qty||'',mode:/^(?:NDFA|DFA|NDFA\s*\/\s*DFA)$/i.test(values.analysis||'')?values.analysis.toUpperCase():'',
+  status:'Requested',fields:{background:narrative.join('\n')||(report.background||'').slice(0,2000),
+   requester:requester||'',department:department||'',failureOrigin:values.origin||'',failMode:values.mode||'',failRate:values.rate||'',relCondition:values.condition||''},
+  summaries:[],units:[],warnings:[],sourceCells:{}
+ };
+}
+
+export function checkPdf(bytes) {
+ if(!new TextDecoder().decode(bytes.slice(0,8)).startsWith('%PDF-'))throw Error('PDF 파일을 선택해 주세요.');
+}
+
 export async function readReport(bytes) {
  const pdfjs = await import(pdfBase+'legacy/build/pdf.min.mjs');
  pdfjs.GlobalWorkerOptions.workerSrc = pdfBase+'legacy/build/pdf.worker.min.mjs';

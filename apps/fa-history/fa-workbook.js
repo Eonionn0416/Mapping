@@ -34,7 +34,10 @@ export async function buildRequest(record,requestId,bytes,{positions=new Map(),b
     amount!==''&&input>0&&Number.isFinite(Number(amount))?Number(amount)/input:undefined,'U4');
   });
  }
- const units=FACore.orderedUnits(record.units);
+ const sampleQty=Number(record.sampleQtyText?.match(/^\s*(\d{1,3})\s*(?:ea|pcs?|개)?\s*$/i)?.[1]);
+ const units=record.pdfOrigin&&!record.units.length
+  ? Array.from({length:sampleQty||20},(_,i)=>({number:i+1,sourceUnit:'UNIT#'+(i+1),lot:''}))
+  : FACore.orderedUnits(record.units);
  const tests=[...new Set([...FACore.TESTS,...units.flatMap(u=>Object.keys(u.results||{}))])].filter(t=>FACore.key(t)!=='FAILMODE');
  const caption=Math.max(9,record.summaries.length+5),head=caption+1;
  const unitHeaders=['UNIT','Fail Mode','FAIL PIN','Strip No','X','Y',...tests];
