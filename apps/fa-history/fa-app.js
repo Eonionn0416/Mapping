@@ -1,7 +1,7 @@
-import * as S from '../../shared/fa-service.js?v=20261228-mtk';
+import * as S from '../../shared/fa-service.js?v=20261231-fa-toolbar';
 import {exportRequest,exportTemplate} from './fa-workbook.js?v=20261230-report';
-import {mountReports} from './fa-report-panel.js?v=20261230';
-import {reportList} from './fa-report.js?v=20261230';
+import {mountReports} from './fa-report-panel.js?v=20261231';
+import {clearReports,reportList} from './fa-report.js?v=20261231';
 import {localNumberedStrips,stripStoragePrefix,matchUnitStrips} from '../../shared/fa-strip-links.js?v=20261228-mtk';
 import {lotIndex,ongoingDaily} from '../../shared/qa-lot-links.js?v=20261217-lot-list';
 const $=id=>document.getElementById(id),C=FACore,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -29,7 +29,14 @@ function dailyCell(record){
 const labels={department:'요청 부서',requester:'요청 담당자',sampleDate:'Sample 전달 일자',background:'Failure history / Background',relCondition:'Rel condition',failureOrigin:'Failure origin',failMode:'Fail mode',pinInformation:'Fail pin information',pcbVendor:'PCB Vendor',shipping:'Shipping state',failRate:'Fail rate',processIssue:'Process issue',remark:'Remark / Due'};
 function status(s){$('status').textContent=s;}
 function download(bytes,file,type='application/octet-stream'){const u=URL.createObjectURL(new Blob([bytes],{type})),a=document.createElement('a');a.href=u;a.download=file;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
-async function guard(fn){if(busy)return;busy=true;for(const id of ['save','files','new','sync','refresh','restore'])$(id).disabled=true;try{await fn();}catch(e){status(e.message);$('saveStatus').textContent=e.message;}finally{busy=false;for(const id of ['save','files','new','sync','refresh','restore'])$(id).disabled=false;}}
+async function guard(fn){
+ if(busy)return;
+ const controls=['save','files','new','clearFAAll'].map($);
+ busy=true;controls.forEach(control=>{control.disabled=true;});
+ try{await fn();}
+ catch(e){status(e.message);$('saveStatus').textContent=e.message;}
+ finally{busy=false;controls.forEach(control=>{control.disabled=false;});}
+}
 function canLeave(){return !dirty||confirm('저장하지 않은 FA 수정이 있습니다. 변경을 버리고 이동할까요?');}
 function renderList(){const selected=$('uploadTarget').value;$('uploadTarget').innerHTML='<option value="">새 요청서 / 같은 파일명 자동 연결</option>'+FAStore.latest().map(v=>`<option value="${esc(v.requestId)}">${esc(v.record.date)} · ${esc(v.record.lots.join(', '))} · ${esc(v.record.mode)} · ${esc(v.record.sampleQtyText)} · Rev ${v.revision}</option>`).join('');$('uploadTarget').value=selected;const q=$('search').value,c=C.norm($('filterCustomer').value),state=$('filterStatus').value,rows=FAStore.latest().filter(v=>C.matches(v.record,q)&&(!c||C.norm(v.record.customer)===c)&&(!state||v.record.status===state));$('list').innerHTML='<table><thead><tr><th>요청일 / 상태</th><th>Customer / Device</th><th>FA 대상 Lot</th><th>분석 / Sample</th><th>원본 / Revision</th><th>Daily Tracker · On going</th><th>FA 결과</th></tr></thead><tbody>'+rows.map(v=>`<tr><td>${esc(v.record.date)}<br>${esc(v.record.status)}</td><td>${esc(v.record.customer)}<br>${esc(v.record.devices.join(', '))}</td><td>${esc(v.record.lots.join(', '))}</td><td>${esc(v.record.mode)} · ${esc(v.record.sampleQtyText)}<br>${v.record.units.length} Units</td><td>${esc(v.record.sourceFile)}<br>Rev ${v.revision} · ${esc(v.savedAtText.slice(0,10))}</td><td>${dailyCell(v.record)}</td><td><button data-open="${esc(v.id)}">요청서 / 결과 열기</button></td></tr>`).join('')+'</tbody></table>';}
 function open(v){if(requestId!==v.requestId)activeStrip='';current=C.clone(v.record);requestId=v.requestId;dirty=false;$('editor').hidden=false;$('editorTitle').textContent='FA · '+current.lots.join(', ');for(const [id,value]of Object.entries({customer:current.customer,devices:current.devices.join(', '),lots:current.lots.join(', '),date:current.date,mode:current.mode||'NDFA',state:current.status,quantity:current.sampleQtyText}))$(id).value=value;
@@ -66,12 +73,12 @@ function renderUnits(){const requestFields=C.requestColumns(current.sourceCells)
 }
 async function versionFor(record,id){const contentDigest=await S.hash(JSON.stringify(record)),latest=FAStore.all().filter(v=>v.requestId===id).sort((a,b)=>b.revision-a.revision||b.savedAtText.localeCompare(a.savedAtText))[0],existing=latest?.contentDigest===contentDigest?latest:null;if(existing)return {version:existing,duplicate:true};const savedAtText=new Date().toISOString(),revision=Math.max(0,...FAStore.all().filter(v=>v.requestId===id).map(v=>v.revision))+1;return {version:{id:await S.hash(JSON.stringify([id,contentDigest,savedAtText])),requestId:id,contentDigest,revision,savedAtText,record:C.clone(record)},duplicate:false};}
 async function saveCurrent({validateUnitLots=true}={}){capture();if(!current.customer||!current.devices.length||!current.lots.length)throw Error('Customer / Device / FA 대상 Lot을 입력하세요.');if(validateUnitLots&&current.units.some(u=>(C.norm(u.lot)||u.manualPosition)&&![...current.lots,...current.summaries.map(r=>r.lot)].map(C.norm).includes(C.norm(u.lot))))throw Error('지정한 Unit의 Lot은 FA 대상 Lot 중 하나여야 합니다.');for(const r of current.summaries){for(const value of [r.input,r.good,r.fail,...Object.values(r.bins||{})])if(value!==''&&(!Number.isFinite(Number(value))||Number(value)<0))throw Error('Lot Summary 수량 / Bin은 0 이상의 숫자로 입력하세요.');if(r.yield!==''&&(!Number.isFinite(Number(r.yield))||Number(r.yield)<0||Number(r.yield)>1))throw Error('Yield는 0~1 사이 값으로 입력하세요. 예: 0.995');}current.units=C.orderedUnits(current.units);if(!current.sourceHash){current.sourceHash=requestId;current.originalAsset='template.xlsx';}
- const {version,duplicate}=await versionFor(current,requestId);await FAStore.merge([version]);dirty=false;renderList();open(version);$('saveStatus').textContent=duplicate?'동일한 내용이 이미 저장되어 있습니다.':'Rev '+version.revision+' 브라우저 저장 완료. Firestore 저장 중…';try{await S.save(version);$('saveStatus').textContent='Rev '+version.revision+' 브라우저 / Firestore 저장 완료.';}catch(e){$('saveStatus').textContent='브라우저 저장 완료. Firestore 저장 실패: '+e.message+' · 전체 이력 Firestore 저장으로 재시도하세요.';}}
+ const {version,duplicate}=await versionFor(current,requestId);await FAStore.merge([version]);dirty=false;renderList();open(version);$('saveStatus').textContent=duplicate?'동일한 내용이 이미 저장되어 있습니다.':'Rev '+version.revision+' 브라우저 저장 완료. Firestore 저장 중…';try{await S.save(version);$('saveStatus').textContent='Rev '+version.revision+' 브라우저 / Firestore 저장 완료.';}catch(e){$('saveStatus').textContent='브라우저 저장 완료. Firestore 저장 실패: '+e.message;}}
 $('files').onchange=()=>guard(async()=>{if(!canLeave())return;if($('uploadTarget').value&&$('files').files.length>1)throw Error('기존 이력의 Revision에는 파일 한 개씩 첨부하세요.');const results=[],errors=[];for(const file of Array.from($('files').files)){try{const buffer=await file.arrayBuffer(),sourceHash=await S.hash(buffer),record=C.read(XLSX.read(buffer,{type:'array'}),XLSX,file.name);record.sourceHash=sourceHash;await S.putOriginal(sourceHash,S.toBase64(buffer));const target=$('uploadTarget').value,candidates=FAStore.latest().filter(v=>[v.record.sourceFile,v.record.originalFile].includes(file.name)||v.record.sourceFile===record.sourceFile||C.requestFilename(v.record)===C.requestFilename(record));if(!target&&candidates.length>1)throw Error('같은 파일명의 이력이 여러 개입니다. 첨부할 이력을 선택하세요.');const matched=target?FAStore.latest().find(v=>v.requestId===target):candidates[0];if(target&&!matched)throw Error('첨부할 이력을 다시 선택하세요.');if(matched&&(C.norm(matched.record.customer)!==C.norm(record.customer)||[...matched.record.lots].map(C.norm).sort().join('|')!==[...record.lots].map(C.norm).sort().join('|')||(matched.record.mode&&record.mode&&matched.record.mode!==record.mode)))throw Error('선택한 이력과 Customer / Lot / 분석 구분이 다릅니다. 새 요청서로 첨부하세요.');if(matched){for(const u of record.units){const old=matched.record.units.find(v=>C.norm(v.sourceUnit)===C.norm(u.sourceUnit)&&C.norm(v.lot)===C.norm(u.lot));if(old?.manualPosition)u.manualPosition=C.clone(old.manualPosition);}if(matched.record.strips)record.strips=C.clone(matched.record.strips);}const item=await versionFor(record,matched?.requestId||sourceHash);await FAStore.merge([item.version]);results.push(item.version);}catch(e){errors.push(file.name+': '+e.message);}}renderList();if(results.length){$('uploadTarget').value='';open(results.at(-1));}status(`${results.length}개 요청서 저장. `+errors.join(' / '));$('files').value='';for(const v of results){try{await S.save(v);}catch(e){status('브라우저 이력 저장 완료. Firestore 저장 실패: '+e.message);break;}}});
 $('new').onclick=()=>guard(async()=>{if(!canLeave())return;const id=crypto.randomUUID(),record={schema:1,customer:'MNT',devices:[],lots:[],date:new Date().toLocaleDateString('sv-SE'),mode:'NDFA',status:'Requested',sampleQtyText:'',fields:{},summaries:[],units:[],warnings:[],sourceCells:{},sourceFile:'신규 FA 요청서',sourceHash:id,originalAsset:'template.xlsx'};open({requestId:id,id:'',revision:0,record});dirty=true;});
-$('save').onclick=()=>guard(saveCurrent);$('list').onclick=e=>{const b=e.target.closest('[data-open]');if(b&&canLeave()){open(FAStore.all().find(v=>v.id===b.dataset.open));$('editor').scrollIntoView({behavior:'smooth'});}};
+$('save').onclick=()=>guard(saveCurrent);$('list').onclick=e=>{const b=e.target.closest('[data-open]');if(b&&!busy&&canLeave()){open(FAStore.all().find(v=>v.id===b.dataset.open));$('editor').scrollIntoView({behavior:'smooth'});}};
 for(const id of ['search','filterCustomer','filterStatus'])$(id).addEventListener(id==='filterStatus'?'change':'input',renderList);
-$('editor').addEventListener('input',e=>{if(e.target.closest('#stripPanel'))return;dirty=true;if(e.target.dataset.summary!==undefined){const r=current.summaries[Number(e.target.dataset.summary)],value=e.target.value;if(e.target.dataset.bin)r.bins[e.target.dataset.bin]=value===''?'':Number(value);else {const k=e.target.dataset.key;r[k]=['input','good','fail','yield'].includes(k)?value===''?'':Number(value):value;}}if(e.target.dataset.unit!==undefined){const u=current.units[Number(e.target.dataset.unit)];if(e.target.dataset.test){u.results=u.results||{};u.results[e.target.dataset.test]=e.target.value;}else u[e.target.dataset.key]=e.target.value;}});
+$('editor').addEventListener('input',e=>{if(e.target.closest('#stripPanel,#faReports'))return;dirty=true;if(e.target.dataset.summary!==undefined){const r=current.summaries[Number(e.target.dataset.summary)],value=e.target.value;if(e.target.dataset.bin)r.bins[e.target.dataset.bin]=value===''?'':Number(value);else {const k=e.target.dataset.key;r[k]=['input','good','fail','yield'].includes(k)?value===''?'':Number(value):value;}}if(e.target.dataset.unit!==undefined){const u=current.units[Number(e.target.dataset.unit)];if(e.target.dataset.test){u.results=u.results||{};u.results[e.target.dataset.test]=e.target.value;}else u[e.target.dataset.key]=e.target.value;}});
 $('summary').onclick=e=>{const b=e.target.closest('[data-remove-summary]');if(b){current.summaries.splice(Number(b.dataset.removeSummary),1);dirty=true;renderSummary();}};
 $('units').onclick=e=>{
  const link=e.target.closest('[data-manual-open]');
@@ -83,14 +90,10 @@ $('units').onclick=e=>{
 $('addSummary').onclick=()=>{capture();current.summaries.push({device:current.devices[0]||'',lot:current.lots[0]||'',flow:'',retest:'',input:'',good:'',fail:'',yield:'',bins:Object.fromEntries(C.bins(current).map(b=>[b,''])),extra:{}});dirty=true;renderSummary();};
 $('addBin').onclick=()=>{const b=C.binKey($('binName').value);if(!b){$('saveStatus').textContent='B16 / BIN900 / JAM처럼 Bin 번호를 입력하세요.';return;}if(!current.summaries.length)$('addSummary').click();for(const r of current.summaries)if(!(b in r.bins))r.bins[b]='';dirty=true;renderSummary();};
 $('addUnit').onclick=()=>{capture();current.units.push({id:crypto.randomUUID(),lot:current.lots[0]||'',failPin:'',results:{}});dirty=true;renderUnits();};
-$('versions').onchange=()=>{if(canLeave())open(FAStore.all().find(v=>v.id===$('versions').value));};
+$('versions').onchange=()=>{if(!busy&&canLeave())open(FAStore.all().find(v=>v.id===$('versions').value));};
 $('blankTemplate').onclick=()=>guard(exportTemplate);
 $('original').onclick=()=>guard(async()=>download(S.fromBase64(await S.getOriginal(current)),C.requestFilename(current,/\.xls$/i.test(current.originalFile||current.sourceFile)?'xls':'xlsx')));
 $('download').onclick=()=>guard(async()=>{capture();if(!current.devices.length||!current.lots.length)throw Error('Device / Lot을 입력하세요.');await stripLookup;const reports=await reportList(requestId);await exportRequest(current,requestId,stripPositions,reports);});
-$('sync').onclick=()=>guard(async()=>{const r=await S.saveAll(status);status(`Firestore ${r.count}개 이력 저장 · 실패 ${r.failed}개. 실패 이력은 브라우저에 유지됩니다.`);});
-$('refresh').onclick=()=>guard(async()=>{if(!canLeave())return;const r=await S.load(status,true);renderList();status(`FA Firestore ${r.count}개 이력 조회 · 실패 ${r.failed}개`);});
-$('backup').onclick=()=>download(JSON.stringify({schema:1,versions:FAStore.all()},null,2),'FA-history.json','application/json');
-$('restore').onchange=()=>guard(async()=>{if(!canLeave())return;const f=$('restore').files[0];if(!f)return;const b=JSON.parse(await f.text());if(b.schema!==1||!Array.isArray(b.versions))throw Error('FA 백업 형식 오류');b.versions.forEach(FAStore.validate);await FAStore.merge(b.versions);renderList();status('FA 이력 백업 병합 완료. 원본 파일은 이 PC 또는 Firestore에 있어야 다운로드할 수 있습니다.');$('restore').value='';});
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
 
 function stripDefinitions(){
@@ -148,10 +151,22 @@ $('stripGrid').onclick=e=>{
 
 try{await FAStore.init(globalThis.FAInitial||[]);renderList();status(FAStore.latest().length+'개 FA 요청 이력을 불러왔습니다.');const p=new URLSearchParams(location.search),id=p.get('qaFA'),lot=p.get('qaLot');if(lot)$('search').value=lot;renderList();const linked=FAStore.all().find(v=>v.id===id)||FAStore.latest().find(v=>v.requestId===id);if(linked)open(linked);}catch(e){status('FA 이력 로드 실패: '+e.message);}
 
-async function clearFAHistory(where){if(busy){status('진행 중인 작업이 끝난 뒤 다시 시도하세요.');return;}const name=where==='local'?'이 PC의 Local':where==='cloud'?'Firestore':'Local과 Firestore';if(!confirm(name+' FA 전체 Revision 및 저장 원본을 삭제할까요? 삭제한 이력은 되돌릴 수 없습니다.'))return;
- await guard(async()=>{for(const id of ['clearFALocal','clearFACloud','clearFAAll'])$(id).disabled=true;try{let count=0;if(where!=='local')count=await S.clearCloud((n,total)=>status(`FA Firestore 삭제 ${n}/${total}`));if(where!=='cloud'){await S.clearLocal();current=null;requestId='';dirty=false;activeStrip='';$('editor').hidden=true;$('files').value='';$('restore').value='';$('uploadTarget').value='';renderList();}status(name+' FA 삭제 완료.'+(where==='cloud'?' Local 이력은 유지됩니다. 전체 이력 Firestore 저장을 누르면 재등록됩니다.':where==='local'?' Firestore 이력은 유지됩니다. 새로고침으로 다시 불러올 수 있습니다.':' 기본 이력 자동 등록과 자동 복원을 중지했습니다.'));}catch(e){status('FA 삭제 실패: '+e.message+' · 일부 삭제되었을 수 있습니다. 같은 버튼으로 재시도하세요.');}finally{for(const id of ['clearFALocal','clearFACloud','clearFAAll'])$(id).disabled=false;}});
-}
-$('clearFALocal').onclick=()=>clearFAHistory('local');$('clearFACloud').onclick=()=>clearFAHistory('cloud');$('clearFAAll').onclick=()=>clearFAHistory('all');
+$('clearFAAll').onclick=()=>{
+ if(busy||!confirm('이 브라우저와 Firestore의 FA 요청서 전체 Revision, 원본 및 이 브라우저에 저장한 FA 결과 PDF를 삭제할까요? 삭제한 데이터는 되돌릴 수 없습니다.'))return;
+ void guard(async()=>{
+  showReports(null);
+  try{
+   await S.clearHistory(clearReports,(n,total)=>status(`FA Firestore 삭제 ${n}/${total}`));
+   current=null;requestId='';dirty=false;activeStrip='';
+   $('editor').hidden=true;$('files').value='';$('uploadTarget').value='';
+   renderList();
+   status('Local과 Firestore의 FA 이력 삭제 완료.');
+  }catch(e){
+   if(requestId)showReports(requestId);
+   status('FA 삭제를 완료하지 못했습니다. 같은 버튼으로 재시도하세요. '+e.message);
+  }
+ });
+};
 window.addEventListener('storage',async e=>{if(e.key===FAStore.CHANGE_KEY&&!busy){await FAStore.reload();renderList();if(!FAStore.all().some(v=>v.requestId===requestId)){current=null;dirty=false;$('editor').hidden=true;}}});
 
 guard(async()=>{

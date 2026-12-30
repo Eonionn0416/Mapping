@@ -90,6 +90,12 @@ export function reportList(requestId) {
 export function reportFile(id) {
  return transaction('files','readonly',tx=>tx.objectStore('files').get(id));
 }
+export function clearReports() {
+ return transaction(['reports','files'],'readwrite',tx=>{
+  tx.objectStore('reports').clear();
+  tx.objectStore('files').clear();
+ });
+}
 export function saveReport(report,file) {
  return transaction(['reports','files'],'readwrite',tx=>{
   tx.objectStore('files').put(file,report.id);

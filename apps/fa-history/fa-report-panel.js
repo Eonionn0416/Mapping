@@ -1,4 +1,4 @@
-import {readReport,reportList,reportFile,saveReport} from './fa-report.js?v=20261230';
+import {readReport,reportList,reportFile,saveReport} from './fa-report.js?v=20261231';
 
 export function mountReports(panel, hash) {
  const $ = id=>panel.querySelector('#'+id);
@@ -115,14 +115,14 @@ export function mountReports(panel, hash) {
  };
  return requestId=>{
   if(context?.id===requestId)return;
-  context={id:requestId};
+  context=requestId?{id:requestId}:null;
   const target=context;
   clearDraft();
-  input.disabled=false;
+  input.disabled=!target;
   form.querySelector('button[type=submit]').disabled=false;
   reports=[];
   render();
   status.textContent=savedMessage;
-  load(target).catch(error=>{if(context===target)status.textContent=error.message;});
+  if(target)load(target).catch(error=>{if(context===target)status.textContent=error.message;});
  };
 }
