@@ -1,7 +1,7 @@
 import {matchUnitStrips} from '../../shared/fa-strip-links.js?v=20261228-mtk';
 const NS='http://schemas.openxmlformats.org/spreadsheetml/2006/main',REL='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const col=n=>{let s='';for(n++;n>0;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s;};
-export async function buildRequest(record,requestId,bytes,{positions=new Map(),blank=false}={}){
+export async function buildRequest(record,requestId,bytes,{positions=new Map(),blank=false,reports=[]}={}){
  const zip=await JSZip.loadAsync(bytes),parse=s=>new DOMParser().parseFromString(s,'application/xml'),xml=d=>new XMLSerializer().serializeToString(d),d=parse(await zip.file('xl/worksheets/sheet1.xml').async('string')),data=d.getElementsByTagNameNS(NS,'sheetData')[0];
  if(d.getElementsByTagName('parsererror').length)throw Error('FA 기본 양식 XML 오류');
  const element=n=>d.createElementNS(NS,n),cells=new Map([...data.getElementsByTagNameNS(NS,'c')].map(c=>[c.getAttribute('r'),c])),styles=new Map([...cells].map(([a,c])=>[a,c.getAttribute('s')]));
@@ -68,11 +68,54 @@ export async function buildRequest(record,requestId,bytes,{positions=new Map(),b
  }
  // Keep the legacy column positions so older manual Strip coordinates can round-trip.
  const rows=[['Unit','Lot','','','','Strip ID','X','Y','','','','Original Unit','FA Request ID','Manual Strip Position'],...units.map(u=>['UNIT#'+u.number,u.lot,'','','',u.manualPosition?.stripId||'',u.manualPosition?.x??'',u.manualPosition?.y??'','','','',u.sourceUnit||'',requestId,u.manualPosition?JSON.stringify(u.manualPosition):''])];
- const link=parse('<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="'+NS+'"><sheetData/></worksheet>'),ld=link.getElementsByTagNameNS(NS,'sheetData')[0];rows.forEach((r,i)=>{const row=link.createElementNS(NS,'row');row.setAttribute('r',i+1);r.forEach((v,j)=>{const c=link.createElementNS(NS,'c');c.setAttribute('r',col(j)+(i+1));c.setAttribute('t','inlineStr');const is=link.createElementNS(NS,'is'),t=link.createElementNS(NS,'t');t.textContent=String(v);is.append(t);c.append(is);row.append(c);});ld.append(row);});
- const sheets=wb.getElementsByTagNameNS(NS,'sheets')[0],sheet=wb.createElementNS(NS,'sheet'),sid=Math.max(...[...sheets.children].map(s=>Number(s.getAttribute('sheetId'))))+1,rid='rIdFAUnitLink';sheet.setAttribute('name','FA Unit Link');sheet.setAttribute('sheetId',sid);sheet.setAttributeNS(REL,'r:id',rid);sheets.append(sheet);
- const relation=rels.createElementNS(rels.documentElement.namespaceURI,'Relationship');relation.setAttribute('Id',rid);relation.setAttribute('Type',REL+'/worksheet');relation.setAttribute('Target','worksheets/fa-unit-link.xml');rels.documentElement.append(relation);
- const override=ct.createElementNS(ct.documentElement.namespaceURI,'Override');override.setAttribute('PartName','/xl/worksheets/fa-unit-link.xml');override.setAttribute('ContentType','application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml');ct.documentElement.append(override);
- zip.file('xl/worksheets/sheet1.xml',xml(d));zip.file('xl/worksheets/fa-unit-link.xml',xml(link));zip.file('xl/workbook.xml',xml(wb));zip.file('xl/_rels/workbook.xml.rels',xml(rels));zip.file('[Content_Types].xml',xml(ct));return zip.generateAsync({type:'uint8array'});
+ function addSheet(name,file,rid,rows,widths=[]){
+  const sheetXml=parse('<worksheet xmlns="'+NS+'"><sheetData/></worksheet>');
+  const sheetData=sheetXml.getElementsByTagNameNS(NS,'sheetData')[0];
+  const create=tag=>sheetXml.createElementNS(NS,tag);
+  if(widths.length){
+   const columns=create('cols');
+   widths.forEach((width,index)=>{
+    const column=create('col');
+    for(const [key,value] of Object.entries({min:index+1,max:index+1,width,customWidth:1}))column.setAttribute(key,value);
+    columns.append(column);
+   });
+   sheetXml.documentElement.insertBefore(columns,sheetData);
+  }
+  rows.forEach((values,i)=>{
+   const row=create('row');
+   row.setAttribute('r',i+1);
+   values.forEach((value,j)=>{
+    const cell=create('c'),inline=create('is'),text=create('t');
+    cell.setAttribute('r',col(j)+(i+1));
+    cell.setAttribute('t','inlineStr');
+    text.setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve');
+    text.textContent=String(value).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'');
+    inline.append(text);cell.append(inline);row.append(cell);
+   });
+   sheetData.append(row);
+  });
+  const sheets=wb.getElementsByTagNameNS(NS,'sheets')[0],sheet=wb.createElementNS(NS,'sheet');
+  const sid=Math.max(...[...sheets.children].map(s=>Number(s.getAttribute('sheetId'))))+1;
+  sheet.setAttribute('name',name);sheet.setAttribute('sheetId',sid);sheet.setAttributeNS(REL,'r:id',rid);sheets.append(sheet);
+  const relation=rels.createElementNS(rels.documentElement.namespaceURI,'Relationship');
+  relation.setAttribute('Id',rid);relation.setAttribute('Type',REL+'/worksheet');relation.setAttribute('Target','worksheets/'+file);rels.documentElement.append(relation);
+  const override=ct.createElementNS(ct.documentElement.namespaceURI,'Override');
+  override.setAttribute('PartName','/xl/worksheets/'+file);override.setAttribute('ContentType','application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml');ct.documentElement.append(override);
+  zip.file('xl/worksheets/'+file,xml(sheetXml));
+ }
+ addSheet('FA Unit Link','fa-unit-link.xml','rIdFAUnitLink',rows);
+ if(reports.length){
+  const data=[['Item','FA Report']];
+  for(const report of [...reports].sort((a,b)=>b.savedAt.localeCompare(a.savedAt))){
+   data.push(['PDF',report.name],['FA No.',report.reportNo],['Report date',report.date]);
+   for(const [label,value] of [['Background',report.background],['FA Summary',report.summary]]){
+    data.push(...value.split('\n').map((line,index)=>[index?'':label,line]));
+   }
+   data.push([]);
+  }
+  addSheet('FA Report','fa-report.xml','rIdFAReport',data,[18,110]);
+ }
+ zip.file('xl/worksheets/sheet1.xml',xml(d));zip.file('xl/workbook.xml',xml(wb));zip.file('xl/_rels/workbook.xml.rels',xml(rels));zip.file('[Content_Types].xml',xml(ct));return zip.generateAsync({type:'uint8array'});
 }
 async function downloadForm(record,requestId,name,options){
  const response=await fetch('template-v78.xlsx');
@@ -83,8 +126,8 @@ async function downloadForm(record,requestId,name,options){
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
-export function exportRequest(record,requestId,positions){
- return downloadForm(record,requestId,FACore.requestFilename(record),{positions});
+export function exportRequest(record,requestId,positions,reports){
+ return downloadForm(record,requestId,FACore.requestFilename(record),{positions,reports});
 }
 
 export function exportTemplate(){

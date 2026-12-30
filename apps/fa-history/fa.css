@@ -27,3 +27,13 @@
 .fa-strip-grid button:not(:disabled):hover,.fa-strip-grid button:focus-visible{background:#edf4fb}
 .fa-strip-grid button:disabled{opacity:1;color:#173b59;cursor:default}
 .fa-strip-grid button:disabled:not(:empty){font-weight:700}
+
+#faReports h3{margin:0}
+#faReportList table{width:100%}
+#faReportList button[aria-pressed=true]{color:#fff;background:#1268ba}
+#faReportDraft{margin:16px 0}
+.fa-report-texts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:14px 0}
+.fa-report-texts label{display:grid;gap:6px;align-content:start}
+.fa-report-texts textarea,.fa-report-texts pre{box-sizing:border-box;width:100%;min-width:0;padding:10px;border:1px solid #d5e1ee;border-radius:7px;background:#f7faff;color:inherit;font:inherit}
+.fa-report-texts pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;max-height:320px;overflow:auto}
+@media(max-width:850px){.fa-report-texts{grid-template-columns:1fr}}
