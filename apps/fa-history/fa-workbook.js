@@ -38,15 +38,16 @@ export async function buildRequest(record,requestId,bytes,{positions=new Map(),b
  const units=record.pdfOrigin&&!record.units.length
   ? Array.from({length:sampleQty||20},(_,i)=>({number:i+1,sourceUnit:'UNIT#'+(i+1),lot:''}))
   : FACore.orderedUnits(record.units);
- const tests=[...new Set([...FACore.TESTS,...units.flatMap(u=>Object.keys(u.results||{}))])].filter(t=>FACore.key(t)!=='FAILMODE');
+ const tests=[...new Set([...FACore.TESTS,...units.flatMap(u=>Object.keys(u.results||{}))])].filter(t=>FACore.key(t)!=='FAILMODE'&&!FACore.unitDetailHeader(t));
  const caption=Math.max(9,record.summaries.length+5),head=caption+1;
- const unitHeaders=['UNIT','Fail Mode','FAIL PIN','Strip No','X','Y',...tests];
+ const unitHeaders=['UNIT','Fail Mode','Test name','FAIL PIN',...FACore.UNIT_DETAILS.slice(1),'Strip No','X','Y',...tests];
  put('M'+caption,'<FAIL PIN>','M9');
  unitHeaders.forEach((header,i)=>put(col(12+i)+head,header,i===0?'M10':'N10'));
  const matched=matchUnitStrips(units,positions);
  units.forEach((u,i)=>{
-  const coords=matched[i]||u.manualPosition;
-  const values=['UNIT#'+u.number,u.failMode||u.results?.['Fail Mode']||'',u.failPin,coords?.stripId,coords?.x,coords?.y,...tests.map(t=>u.results?.[t]||'')];
+  const coords=matched[i]||u.manualPosition||u.stripPosition;
+  const [testName,...details]=FACore.UNIT_DETAILS.map(header=>FACore.unitDetail(u,header));
+  const values=['UNIT#'+u.number,u.failMode||u.results?.['Fail Mode']||'',testName,u.failPin,...details,coords?.stripId,coords?.x,coords?.y,...tests.map(t=>u.results?.[t]||'')];
   values.forEach((value,j)=>put(col(12+j)+(head+1+i),value,j===0?'M11':j<=2?'N11':'W11'));
  });
  const maxCol=12+Math.max(headers.length,unitHeaders.length)-1,maxRow=Math.max(27,head+units.length);
@@ -54,11 +55,12 @@ export async function buildRequest(record,requestId,bytes,{positions=new Map(),b
  const cols=d.getElementsByTagNameNS(NS,'cols')[0],existing=[...cols.children];
  const tail=existing.at(-1);
  if(Number(tail.getAttribute('max'))>maxCol+1)tail.setAttribute('max',String(maxCol+1));
- for(const c of [...cols.children])if(Number(c.getAttribute('min'))>=16)cols.removeChild(c);
- for(let i=16;i<=maxCol+1;i++){
+ const detailWidths=[20,28,24,24,18,10,10,18,9,9];
+ for(const c of [...cols.children])if(Number(c.getAttribute('min'))>=15)cols.removeChild(c);
+ for(let i=15;i<=maxCol+1;i++){
   const column=element('col');
   column.setAttribute('min',i);column.setAttribute('max',i);
-  column.setAttribute('width',i===16?'23':i<=18?'9':'16');
+  column.setAttribute('width',detailWidths[i-15]??16);
   column.setAttribute('customWidth','1');cols.append(column);
  }
  const wb=parse(await zip.file('xl/workbook.xml').async('string')),rels=parse(await zip.file('xl/_rels/workbook.xml.rels').async('string')),ct=parse(await zip.file('[Content_Types].xml').async('string'));

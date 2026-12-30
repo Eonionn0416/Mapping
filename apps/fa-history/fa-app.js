@@ -1,5 +1,5 @@
 import * as S from '../../shared/fa-service.js?v=20261231-fa-toolbar';
-import {exportRequest,exportTemplate} from './fa-workbook.js?v=20261231-pdf-request';
+import {exportRequest,exportTemplate} from './fa-workbook.js?v=20261231-unit-columns';
 import {mountReports} from './fa-report-panel.js?v=20261231-drop';
 import {checkPdf,clearReports,readReport,reportFile,reportList,reportRequest,saveReport} from './fa-report.js?v=20261231-pdf-request';
 import {localNumberedStrips,stripStoragePrefix,matchUnitStrips} from '../../shared/fa-strip-links.js?v=20261228-mtk';
@@ -64,12 +64,15 @@ function refreshStripPositions(){
 window.addEventListener('storage',event=>{
  if(current&&event.key?.startsWith(stripStoragePrefix))refreshStripPositions();
 });
-function renderUnits(){const requestFields=C.requestColumns(current.sourceCells);current.units=C.orderedUnits(current.units);const tests=[...new Set([...C.TESTS,...current.units.flatMap(u=>Object.keys(u.results||{}))])].filter(t=>C.key(t)!=='FAILMODE'&&!requestFields.has(C.key(t))).filter(t=>current.units.some(u=>String(u.results?.[t]??'').trim()!==''));
+function renderUnits(){const requestFields=C.requestColumns(current.sourceCells);current.units=C.orderedUnits(current.units);const tests=[...new Set([...C.TESTS,...current.units.flatMap(u=>Object.keys(u.results||{}))])].filter(t=>C.key(t)!=='FAILMODE'&&!C.unitDetailHeader(t)&&!requestFields.has(C.key(t))).filter(t=>current.units.some(u=>String(u.results?.[t]??'').trim()!==''));
  const linked=matchUnitStrips(current.units,stripPositions);
- $('units').innerHTML='<table><thead><tr><th>Unit</th><th>Fail Mode</th><th>Lot</th><th>Strip No</th><th>X</th><th>Y</th><th>Fail Pin</th>'+tests.map(t=>'<th>'+esc(t)+'</th>').join('')+'</tr></thead><tbody>'+current.units.map((u,i)=>{
- const m=linked[i]||u.manualPosition;
+ const headers=['Unit','Fail Mode','Lot','Test name','Fail Pin',...C.UNIT_DETAILS.slice(1),'Strip No','X','Y',...tests];
+ $('units').innerHTML='<table><thead><tr>'+headers.map(header=>'<th>'+esc(header)+'</th>').join('')+'</tr></thead><tbody>'+current.units.map((u,i)=>{
+ const m=linked[i]||u.manualPosition||u.stripPosition;
  const manual=m&&m===u.manualPosition;
- return `<tr><td><b>Unit#${u.number}</b><p>${manual?'수동 Strip 위치':''}</p>${manual?`<a href="#" class="fa-map-link" data-manual-open="${esc(u.id)}" aria-haspopup="dialog">Map</a>`:''}</td><td>${esc(u.failMode||u.results?.['Fail Mode']||'')}</td><td>${esc(u.lot||m?.lot||'')}</td>`+[m?.stripId,m?.x,m?.y].map(v=>'<td>'+esc(v??'')+'</td>').join('')+`<td>${esc(u.failPin)}</td>`+tests.map(t=>'<td>'+esc(u.results?.[t]??'')+'</td>').join('')+'</tr>';
+ const [testName,...details]=C.UNIT_DETAILS.map(header=>C.unitDetail(u,header));
+ const values=[u.failMode||u.results?.['Fail Mode'],u.lot||m?.lot,testName,u.failPin,...details,m?.stripId,m?.x,m?.y,...tests.map(t=>u.results?.[t])];
+ return `<tr><td><b>Unit#${u.number}</b><p>${manual?'수동 Strip 위치':''}</p>${manual?`<a href="#" class="fa-map-link" data-manual-open="${esc(u.id)}" aria-haspopup="dialog">Map</a>`:''}</td>`+values.map(value=>'<td>'+esc(value)+'</td>').join('')+'</tr>';
  }).join('')+'</tbody></table>';
 }
 async function versionFor(record,id){const contentDigest=await S.hash(JSON.stringify(record)),latest=FAStore.all().filter(v=>v.requestId===id).sort((a,b)=>b.revision-a.revision||b.savedAtText.localeCompare(a.savedAtText))[0],existing=latest?.contentDigest===contentDigest?latest:null;if(existing)return {version:existing,duplicate:true};const savedAtText=new Date().toISOString(),revision=Math.max(0,...FAStore.all().filter(v=>v.requestId===id).map(v=>v.revision))+1;return {version:{id:await S.hash(JSON.stringify([id,contentDigest,savedAtText])),requestId:id,contentDigest,revision,savedAtText,record:C.clone(record)},duplicate:false};}

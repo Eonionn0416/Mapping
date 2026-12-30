@@ -2,6 +2,21 @@
 'use strict';
 const text=v=>String(v??'').replace(/\u00a0/g,' ').trim(),norm=v=>text(v).toUpperCase().replace(/\s+/g,''),key=v=>norm(v).replace(/[^A-Z0-9가-힣]/g,''),clone=v=>JSON.parse(JSON.stringify(v));
 const TESTS=['Re Assy OS','Visual inspection','X-Ray','3D X-Ray','IV Curve Trace','T-scan','C-scan','P-Lap(SEM)','Decap(SEM)','X-section(SEM)','FIB/EDX','Die level Visual','Die level IV','RC','CA'];
+const UNIT_DETAILS=['Test name','Ball','MK line','Wafer No','Wafer X','Wafer Y'];
+function unitDetailHeader(value){
+ const name=key(value);
+ if(/^MKLINE(?:\d|$)/.test(name)||name==='MARKINGLINE')return 'MK line';
+ if(name==='WAFERID')return 'Wafer No';
+ if(name==='WAFERCOL')return 'Wafer X';
+ if(name==='WAFERROW')return 'Wafer Y';
+ return UNIT_DETAILS.find(header=>key(header)===name);
+}
+function unitDetail(unit,header){
+ const results=unit.results||{};
+ const entry=Object.entries(results).find(([name,value])=>unitDetailHeader(name)===header&&text(value));
+ const mappingKey={'Wafer No':'waferId','Wafer X':'waferX','Wafer Y':'waferY'}[header];
+ return entry?.[1]??(mappingKey?unit.mapping?.[mappingKey]:'')??'';
+}
 function lots(value){
  const source=text(value);
  const legacy=source.match(/\b[A-Z][A-Z0-9_-]*\d[A-Z0-9_-]*\.\d+(?:[-_][A-Z0-9]+|[A-Z]+)*(?:\s+[A-Z0-9]+(?:[-_][A-Z0-9]+)*(?=\s*(?:[,;\r\n()]|$)))?/gi)||[];
@@ -87,6 +102,8 @@ function read(w,X,file){
   const a=rows[r],k=a.map(key),uc=k.findIndex(x=>unitHeaders.includes(x)),pc=k.findIndex(x=>pinHeaders.includes(x));if(pc<0)continue;
   if(uc>=0){
    const modes=k.flatMap((value,c)=>value==='FAILMODE'?[c]:[]);
+   const stripCol=k.findIndex(value=>value==='STRIPNO'||value==='STRIPID');
+   const stripX=k.indexOf('X',stripCol+1),stripY=k.indexOf('Y',stripCol+1);
    for(let j=r+1;j<rows.length;j++){
     const b=rows[j],label=unitCode(b[uc]);
     if(!label){if(text(b[uc]))break;continue;}
@@ -94,13 +111,15 @@ function read(w,X,file){
     const lotColumn=k.findIndex((value,c)=>c>uc&&lotHeaders.includes(value));
     a.forEach((h,c)=>{
      if(c<=uc||c===pc||c===lotColumn||modes.includes(c)||['STRIPNO','STRIPID','X','Y'].includes(key(h))||!text(h)||!text(b[c]))return;
-     const title=TESTS.find(t=>key(t)===key(h))||text(h);
+     const title=unitDetailHeader(h)||TESTS.find(t=>key(t)===key(h))||text(h);
      const column=Object.hasOwn(results,title)?title+' ('+X.utils.encode_col(c)+')':title;
      results[column]=text(b[c]);
     });
     const qty=Number(text(values.sampleQty).match(/^\d+/)?.[0]);
-    if(qty>0&&Number(label)>qty&&!mode&&!text(b[pc])&&!Object.keys(results).length)continue;
-    record.units.push({id:'source-'+(j+1),sourceUnit:'UNIT#'+label,lot:norm(b[lotColumn])||(record.lots.length===1?record.lots[0]:''),failPin:text(b[pc]),failMode:mode,results});
+    const stripPosition={stripId:text(b[stripCol]),x:stripCol<0?'':text(b[stripX]),y:stripCol<0?'':text(b[stripY])};
+    const hasStrip=Object.values(stripPosition).some(Boolean);
+    if(qty>0&&Number(label)>qty&&!mode&&!text(b[pc])&&!Object.keys(results).length&&!hasStrip)continue;
+    record.units.push({id:'source-'+(j+1),sourceUnit:'UNIT#'+label,lot:norm(b[lotColumn])||(record.lots.length===1?record.lots[0]:''),failPin:text(b[pc]),failMode:mode,results,...(hasStrip?{stripPosition}:{})});
    }
   }
   else {const lc=k.findIndex(x=>['LOT','LOTID','LOTNO'].includes(x)),qc=k.findIndex(x=>['수량','QTY','QUANTITY'].includes(x));if(lc<0)continue;
@@ -147,5 +166,5 @@ function stripAxis(value){
 function orderedUnits(units){return units.map((u,i)=>{const code=unitCode(u.sourceUnit);return {...u,number:code?(/^\d+$/.test(code)?Number(code):code):u.number||i+1};});}
 const bins=record=>[...new Set(record.summaries.flatMap(s=>Object.keys(s.bins||{})))].sort((a,b)=>(Number(a.slice(1))||Infinity)-(Number(b.slice(1))||Infinity));
 const matches=(r,q)=>!q||norm([r.customer,r.devices.join(' '),r.lots.join(' '),r.sourceFile,r.mode,r.status,r.fields?.background].join(' ')).includes(norm(q));
-const api={text,norm,key,lots,binKey,read,requestFilename,requestColumns,stripAxis,orderedUnits,bins,matches,TESTS,summaryValues,clone};root.FACore=api;if(typeof module!=='undefined')module.exports=api;
+const api={text,norm,key,lots,binKey,read,requestFilename,requestColumns,stripAxis,orderedUnits,bins,matches,TESTS,UNIT_DETAILS,unitDetailHeader,unitDetail,summaryValues,clone};root.FACore=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
