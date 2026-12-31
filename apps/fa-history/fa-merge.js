@@ -50,7 +50,7 @@ export function mergeFARecords(previous,incoming){
  const previousDates=previous.fieldDates||{},incomingDates=incoming.fieldDates||{};
  const fieldDates={...previousDates};
  const merge=(a,b,path)=>mergeFields(a,b,path,oldDate,newDate,fieldDates,previousDates,incomingDates);
- const {fields,summaries,units,lots,devices,warnings,sourceFile,originalFile,sourceHash,originalAsset,sourceSheet,sourceCells,pdfOrigin,mergedRequestIds,pdfIntakes,pdfFieldsV2,fieldDates:ignored,...scalars}=incoming;
+ const {fields,summaries,units,lots,devices,warnings,sourceFile,originalFile,sourceHash,originalAsset,sourceSheet,sourceCells,pdfOrigin,mergedRequestIds,pdfIntakes,pdfFieldsV3,fieldDates:ignored,...scalars}=incoming;
  const old=merge(previous,scalars,[]);
  const source=newDate>=oldDate?incoming:previous;
  const metadata={};
@@ -64,6 +64,6 @@ export function mergeFARecords(previous,incoming){
   units:mergeRows(canonical(previous),canonical(incoming),unitKey,(a,b,id)=>merge(a,b,['unit',id])),
   fieldDates,mergedRequestIds:[...new Set([...(previous.mergedRequestIds||[]),...(mergedRequestIds||[])])],
   pdfIntakes:[...new Set([...(previous.pdfIntakes||[]),...(pdfIntakes||[])])],
-  pdfFieldsV2:[...new Set([...(previous.pdfFieldsV2||[]),...(pdfFieldsV2||[])])],
+  pdfFieldsV3:[...new Set([...(previous.pdfFieldsV3||[]),...(pdfFieldsV3||[])])],
   warnings:[...new Set([...(previous.warnings||[]),...(warnings||[])])]};
 }

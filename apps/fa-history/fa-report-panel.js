@@ -1,4 +1,4 @@
-import {openPdfDocument,reportsForRequest,reportFile} from './fa-report.js?v=20261231-bsp';
+import {openPdfDocument,reportsForRequest,reportFile} from './fa-report.js?v=20261231-table-layout';
 
 export function mountReports(panel) {
  const $ = id=>panel.querySelector('#'+id);

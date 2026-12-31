@@ -44,7 +44,9 @@ export async function buildRequest(record,requestId,bytes,{positions=new Map(),b
   });
  }
  const units=FACore.orderedUnits(record.units).map(unit=>({...unit,results:FACore.unitResults(unit)}));
- const tests=[...new Set([...FACore.TESTS,...units.flatMap(u=>Object.keys(u.results||{}))])].filter(t=>FACore.key(t)!=='FAILMODE'&&!FACore.unitDetailHeader(t));
+ const tests=[...new Set([...FACore.TESTS,...units.flatMap(u=>Object.keys(u.results||{}))])]
+  .filter(t=>FACore.key(t)!=='FAILMODE'&&!FACore.unitDetailHeader(t))
+  .filter(t=>blank||!(record.pdfOrigin||record.pdfIntakes?.length)||units.some(unit=>Object.hasOwn(unit.results,t)));
  const caption=Math.max(9,record.summaries.length+5),head=caption+1;
  const unitHeaders=['UNIT','Fail Mode','Test name','FAIL PIN',...FACore.UNIT_DETAILS.slice(1),'Strip No','X','Y',...tests];
  put('M'+caption,'<FAIL PIN>','M9');
