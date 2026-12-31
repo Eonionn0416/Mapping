@@ -1,6 +1,6 @@
 import * as S from '../../shared/fa-service.js?v=20261231-fa-toolbar';
 import {exportRequest,exportTemplate} from './fa-workbook.js?v=20261231-fa-merge';
-import {mountReports} from './fa-report-panel.js?v=20261231-bsp';
+import {mountReports} from './fa-report-panel.js?v=20261231-preview';
 import {checkPdf,clearReports,readReport,reportFile,reportsForRequest,reportRequest,saveReport} from './fa-report.js?v=20261231-bsp';
 import {matchingRequests,mergeFARecords} from './fa-merge.js?v=20261231-bsp';
 import {localNumberedStrips,stripStoragePrefix,matchUnitStrips} from '../../shared/fa-strip-links.js?v=20261228-mtk';

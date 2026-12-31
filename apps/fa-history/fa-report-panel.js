@@ -39,13 +39,6 @@ export function mountReports(panel) {
   const report=reports.find(item=>item.id===selectedId);
   if(!report)return;
   preview=renderPdf(report);
-  const columns=add(result,'div');
-  columns.className='fa-report-texts';
-  for(const [title,value] of [['Background',report.background],['FA Summary',report.summary]]){
-   const column=add(columns,'div');
-   add(column,'h4',title);
-   add(column,'pre',value||'—');
-  }
  }
  function renderPdf(report){
   const box=add(result,'section'),toolbar=add(box,'div');
