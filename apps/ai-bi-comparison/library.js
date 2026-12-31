@@ -23,6 +23,7 @@ function saveAttachments(files){
   if(!pending){
    pending=(async()=>{
     const book=await window.AIBIWorkspace.readAttachment(file);
+    if(workspace.selection().revisions.includes(file)&&!window.AIBIComparison.documentInfo(book).ai.some(item=>item.value))return null;
     const record=await (await api()).saveDocument({file:file.name},book);
     attachmentRecords.set(file,record);
     savedRecords.set(record.id,record);
@@ -34,6 +35,7 @@ function saveAttachments(files){
    pending.catch(()=>attachmentSaves.delete(file));
   }
   pending.then(record=>{
+   if(!record){line.textContent=file.name+' · 비교 후 Approve로 새 Revision 등록';return;}
    line.textContent=file.name+' · Firestore 저장 완료 · '+record.kind+' '+record.number+' (Rev '+record.revision+')';
   },error=>{
    line.textContent=file.name+' · 저장 실패 · '+error.message+' · 첨부 문서 다시 저장을 눌러 재시도할 수 있습니다.';
@@ -41,6 +43,32 @@ function saveAttachments(files){
  }
  result.replaceChildren(...window.AIBIWorkspace.attachments().map(file=>attachmentLines.get(file)).filter(Boolean));
 }
+const approve=$('approve');
+approve.onclick=async()=>{
+ const candidate=workspace.approval();
+ if(!candidate||approve.disabled)return;
+ approve.disabled=true;
+ const message=$('approvalStatus');
+ try{
+  const {approveWorkbook}=await import('./approval.js?v=20261231');
+  const {book,identity,revision}=approveWorkbook(candidate.original,candidate.revised,candidate.options);
+  const save=async()=>{
+   if(workspace.approval()!==candidate)throw Error('비교 대상이 바뀌었습니다. 다시 비교하세요.');
+   const service=await api();
+   const same=(await service.rows('aibiDocuments')).filter(row=>row.kind===identity.kind&&C.norm(row.number)===C.norm(identity.number));
+   if(same.some(row=>C.compareRev(row.revision,identity.revision)>0))throw Error('DB에 더 최신 Revision이 있습니다. 최신본을 원본으로 다시 선택하세요.');
+   return service.saveDocument({file:identity.number+' ('+revision+').xlsx',approvedFrom:candidate.file.name,approvedBaseRevision:identity.revision},book);
+  };
+  message.textContent='승인본 저장 중…';
+  const record=await (navigator.locks?navigator.locks.request('aibi-approve:'+identity.kind+':'+identity.number,save):save());
+  savedRecords.set(record.id,record);
+  records=sortRecords([...records.filter(r=>r.id!==record.id),record]);
+  renderList();
+  message.textContent='승인 완료 · '+record.number+' Rev '+record.revision;
+  if(workspace.approval()===candidate)approve.hidden=true;
+ }catch(error){message.textContent='승인 실패 · '+error.message;}
+ finally{approve.disabled=false;}
+};
 let autoOriginal;
 let initialRefresh;
 async function selectOriginalByDevice(files){

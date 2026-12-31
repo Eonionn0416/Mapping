@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-let base=null,revisions=[],all=[],groups=[],summaryText='',limit=20,generation=0,reportMeta=null;
+let base=null,revisions=[],all=[],groups=[],summaryText='',limit=20,generation=0,reportMeta=null,approval=null;
 const snapshots=new WeakMap();
 const workbooks=new WeakMap();
 const readInfo=new WeakMap();
@@ -41,7 +41,7 @@ function snapshot(file){
  return pending;
 }
 const escapeHTML=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function invalidate(){generation++;all=[];groups=[];summaryText='';reportMeta=null;$('results').hidden=true;}
+function invalidate(){generation++;all=[];groups=[];summaryText='';reportMeta=null;approval=null;if($('approve'))$('approve').hidden=true;$('results').hidden=true;}
 function commitSelection(kind,files){
  invalidate();failedSelection[kind]=null;
  const label=file=>file.name+(file.savedRecord?' · DB':' · 파일 첨부');
@@ -113,10 +113,15 @@ async function runComparison(){
  if(!base||!revisions.length){$('status').textContent='원본 하나와 개정 파일을 선택해 주세요.';return;}
  if(base.savedRecord&&revisions.some(file=>file.savedRecord?.id===base.savedRecord.id)){$('status').textContent='원본과 다른 Revision을 선택해 주세요.';return;}
  if(typeof XLSX==='undefined'){$('status').textContent='Excel 읽기 파일을 불러오지 못했습니다. shared/vendor 폴더가 함께 설치되었는지 확인해 주세요.';return;}
- const token=++generation,source=base,files=[...revisions],options={ignoreWhitespace:Boolean($('whitespace')?.checked),processTemplate:$('processTemplate').value.trim()};all=[];groups=[];summaryText='';$('results').hidden=true;$('compare').disabled=true;$('status').textContent='파일을 읽고 비교하고 있습니다…';
+ const token=++generation,source=base,files=[...revisions],options={ignoreWhitespace:Boolean($('whitespace')?.checked),processTemplate:$('processTemplate').value.trim()};all=[];groups=[];summaryText='';approval=null;if($('approve'))$('approve').hidden=true;$('results').hidden=true;$('compare').disabled=true;$('status').textContent='파일을 읽고 비교하고 있습니다…';
  try{AIBIComparison.templatePattern(options.processTemplate);const original=await read(source),notices=[];const results=[],cards=[],completed=[],processSummary=[];let compared=0,blocked=0;
   for(const file of files){
    try{const revised=await read(file);await new Promise(resolve=>setTimeout(resolve,0));const result=AIBIComparison.compare(original,revised,options);
+    if(files.length===1&&!file.savedRecord&&result.validation.allowed&&result.validation.original.ai.some(item=>item.value)&&
+     !result.validation.revised.ai.some(item=>item.value)&&token===generation){
+     approval={original,revised,options,file,source};
+     if($('approve'))$('approve').hidden=false;
+    }
     notices.push(...result.warnings.map(w=>({message:`${file.name}: ${w}`,file:file.name,error:false,missingCp:w.includes('CP/BL No 누락')})));
     processSummary.push(...result.processSummary.map(p=>({...p,file:file.name})));compared++;completed.push(file.name);results.push(...result.changes.map(c=>({...c,file:file.name,original:source.name})));
     cards.push(...result.groups.map(g=>({...g,file:file.name,original:source.name,beforeLayout:original[g.sheet]?.layout,afterLayout:revised[g.afterSheet||g.sheet]?.layout})));
@@ -199,6 +204,7 @@ $('reportExport').addEventListener('click',()=>{if(reportMeta)download('AI_BI_Co
 $('diagnosticExport')?.addEventListener('click',()=>download('AI_BI_Diagnostics.txt',JSON.stringify({version:APP_VERSION,time:new Date().toISOString(),browser:navigator.userAgent,page:location.origin+location.pathname,libraryLoaded:typeof XLSX!=='undefined',failedFiles:Object.fromEntries(Object.entries(failedSelection).map(([side,files])=>[side,(files||[]).map(f=>({name:f.name,size:f.size,read:readInfo.get(f)}))])),files:[base,...revisions].filter(Boolean).map(f=>({name:f.name,size:f.size,lastModified:f.lastModified,read:readInfo.get(f)})),status:$('status').textContent,errors:diagnostics},null,2),'text/plain;charset=utf-8'));
 
 window.AIBIWorkspace={
+ approval:()=>approval,
  compare:runComparison,
  selection:()=>({base,revisions:[...revisions],baseVersion:selectionVersion.base}),
  attachments:()=>[base,...revisions].filter(file=>file&&!file.savedRecord),

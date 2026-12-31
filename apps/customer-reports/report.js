@@ -8,7 +8,7 @@ const $=s=>document.querySelector(s);
 const linkedQuery=new URLSearchParams(location.search);
 const qct=linkedQuery.get('report')==='qct';
 const collection=qct?'qaQctLoss':'qaSanInventory';
-let tab=qct?'qct':'daily',records=[],charts=[],ppmLog=false;
+let tab=qct?'qct':'daily',records=[],charts=[],ppmLog=false,qctWeeks=1,qctOffset=0;
 const names={lotcommon:'Lot Commonality',daily:'Daily Yield',trend:'Trend · NBM',ctq:'CTQ',sip:'SIP Inventory',pcb:'PCB Inventory',qct:'Device Trend',lot:'Lot Pareto'};
 const elem=(tag,parent,value)=>{const el=document.createElement(tag);parent.append(el);if(value!=null)el.textContent=value;return el};
 function table(parent,headers,rows,selection){
@@ -99,15 +99,12 @@ const qctLossLabels={
 };
 function plot(parent,labels,sets,choose,stack=true,legend=true,log=false){
  const showLossLabels=sets.some(s=>s.lossLabels);
- const wrapper=showLossLabels?elem('div',parent):parent;
- if(showLossLabels){wrapper.style.overflowX='auto';wrapper.style.minWidth='0';}
- const box=elem('div',wrapper);box.className='plot';
- if(showLossLabels)box.style.minWidth=Math.max(380,labels.length*40+120)+'px';
+ const box=elem('div',parent);box.className='plot';
  const canvas=elem('canvas',box);
  for(const set of sets)set.order=set.type==='line'?0:1;
  const positive=log?sets[0].data.filter(v=>Number.isFinite(v)&&v>0):[];
  const y=log?{type:'logarithmic',min:positive.length?10**(Math.floor(Math.log10(Math.min(...positive)))-1):1,title:{display:true,text:'Total Defect PPM (log)'}}:{stacked:stack,beginAtZero:true};
- charts.push(new Chart(canvas,{type:'bar',plugins:[quantityLabels,qctLossLabels],data:{labels,datasets:sets},options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:showLossLabels?24:0}},plugins:{legend:{display:legend}},interaction:{intersect:true},onClick:(_,hits)=>{if(hits.length)choose(hits[0].index,hits[0].datasetIndex)},scales:{x:{stacked:stack},y,...(sets.some(s=>s.yAxisID==='loss')?{loss:{position:'right',title:{display:true,text:tab==='lot'?'누적 (%)':'Yield Loss (%)'},grid:{drawOnChartArea:false}}}:{})}}}));
+ charts.push(new Chart(canvas,{type:'bar',plugins:[quantityLabels,qctLossLabels],data:{labels,datasets:sets},options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:showLossLabels?24:0}},plugins:{legend:{display:legend}},interaction:{intersect:true},onClick:(_,hits)=>{if(hits.length)choose(hits[0].index,hits[0].datasetIndex)},scales:{x:{stacked:stack,...(qct&&tab==='qct'?{ticks:{autoSkip:true,maxTicksLimit:8,maxRotation:30}}:{})},y,...(sets.some(s=>s.yAxisID==='loss')?{loss:{position:'right',title:{display:true,text:tab==='lot'?'누적 (%)':'Yield Loss (%)'},grid:{drawOnChartArea:false}}}:{})}}}));
  return pickChart(charts.at(-1),choose,{dragSelection:true});
 }
 const sum=(rows,i)=>rows.reduce((a,r)=>a+(Number(r[i])||0),0);
@@ -162,11 +159,26 @@ function estimateQctQty(rows){
 }
 function quality(reports,query){
  const unique=new Map();for(const report of reports)for(const r of report.rows)unique.set(JSON.stringify([r[0],r[3],r[4],r[8],r[9]]),r);
- const rows=[...unique.values()].filter(r=>String(r[5]??'').trim().toUpperCase()!=='E').filter(r=>tab==='lot'?String(r[4]).toUpperCase()===query:String(r[3]).toUpperCase().includes(query)).sort((a,b)=>String(a[8]).localeCompare(String(b[8])));
+ let rows=[...unique.values()].filter(r=>String(r[5]??'').trim().toUpperCase()!=='E').filter(r=>tab==='lot'?String(r[4]).toUpperCase()===query:String(r[3]).toUpperCase().includes(query)).sort((a,b)=>String(a[8]).localeCompare(String(b[8])));
+ const byDevice=group(rows,r=>r[3]);
+ if(tab==='qct'){
+  const dates=rows.map(row=>String(row[8]).slice(0,10)).filter(day=>/^\d{4}-\d{2}-\d{2}$/.test(day));
+  const newest=Date.parse(dates.at(-1)),oldest=Date.parse(dates[0]),dayMs=86400000;
+  const span=qctWeeks*7*dayMs;
+  qctOffset=Number.isFinite(newest-oldest)?Math.min(qctOffset,Math.floor((newest-oldest)/span)):0;
+  qctLater.disabled=!qctOffset;
+  qctEarlier.disabled=!Number.isFinite(newest-oldest)||(qctOffset+1)*span>newest-oldest;
+  if(Number.isFinite(newest)){
+   const end=newest-qctOffset*span,start=end-span+dayMs;
+   const isoDay=time=>new Date(time).toISOString().slice(0,10);
+   qctRange.textContent=isoDay(start)+' ~ '+isoDay(end);
+   rows=rows.filter(row=>{const day=Date.parse(String(row[8]).slice(0,10));return day>=start&&day<=end;});
+  }else qctRange.textContent='';
+ }
  if(!rows.length){elem('p',$('#results'),tab==='lot'&&!query?'Lot 번호를 입력하세요.':'조회 결과가 없습니다.');return}
  for(const [device,items] of group(rows,r=>r[3])){
  const panel=card(device),pair=elem('div',panel);
- const estimates=estimateQctQty(items),quantity=r=>estimates.get(r)??Number(r[6]);
+ const estimates=estimateQctQty(byDevice.get(device)||items),quantity=r=>estimates.get(r)??Number(r[6]);
  const missing=items.filter(r=>!(quantity(r)>0));
  pair.className='pair qct-charts';
  const inlineList=tab==='qct'&&!missing.length;
@@ -252,6 +264,8 @@ function render(){
  const query=$('#query').value.trim().toUpperCase();
  if(qct){
   ppmToggle.hidden=tab!=='qct';
+  qctPeriod.hidden=tab!=='qct';
+  $('#results').classList.toggle('qct-results',tab==='qct');
   ppmToggle.textContent=ppmLog?'PPM 보기 · 로그':'PPM 보기 · 선형';
   ppmToggle.setAttribute('aria-pressed',String(ppmLog));
  }
@@ -278,7 +292,18 @@ function render(){
  $('#searchLabel').textContent=tab==='lot'?'Lot':tab==='pcb'?'Material No':qct?'Device':'PN';qct?quality(reports,query):inventory(reports,query);
 }
 const ppmToggle=qct?elem('button',$('form')):null;
+const qctPeriod=qct?elem('span',$('form')):null;
+const periodSelect=qct?elem('select',elem('label',qctPeriod,'X축 기간 ')):null;
+const qctEarlier=qct?elem('button',qctPeriod,'이전 기간'):null;
+const qctLater=qct?elem('button',qctPeriod,'다음 기간'):null;
+const qctRange=qct?elem('span',qctPeriod):null;
 if(ppmToggle){
+ qctPeriod.className='qct-period';
+ for(const weeks of [1,2,3,4])elem('option',periodSelect,weeks+'주').value=weeks;
+ periodSelect.onchange=()=>{qctWeeks=Number(periodSelect.value);qctOffset=0;render();};
+ qctEarlier.type=qctLater.type='button';
+ qctEarlier.onclick=()=>{qctOffset++;render();};
+ qctLater.onclick=()=>{qctOffset=Math.max(0,qctOffset-1);render();};
  ppmToggle.type='button';
  ppmToggle.title='로그 보기에서는 양수인 Total Defect PPM을 표시합니다.';
  ppmToggle.onclick=()=>{ppmLog=!ppmLog;render();};
@@ -286,7 +311,7 @@ if(ppmToggle){
 $('h1').textContent=qct?'QCT Yield Loss':'Sandisk Trend Chart';
 if(!qct){const subtitle=elem('p',$('h1').parentNode,'NBM · SIP · PCB Inventory');$('h1').after(subtitle);}
 for(const k of qct?['lot','qct']:['lotcommon','daily','trend','ctq','sip','pcb']){const b=elem('button',$('nav'),names[k]);b.setAttribute('aria-current',k===tab);b.onclick=()=>{tab=k;[...$('nav').children].forEach(x=>x.setAttribute('aria-current',x===b));$('#query').value='';render()}}
-$('form').onsubmit=e=>{e.preventDefault();render()};$('#refresh').onclick=reload;$('#file').onchange=async e=>{try{let saved=0,empty=0;for(const f of e.target.files){if((await ingest(f))?.empty)empty++;else saved++;}$('#status').textContent=[saved?saved+'개 보고서 Firestore 저장 완료':'',empty?empty+'개 보고서 · Lot 데이터 없음':''].filter(Boolean).join(' · ')}catch(err){$('#status').textContent=err.message}e.target.value=''};
+$('form').onsubmit=e=>{e.preventDefault();qctOffset=0;render()};$('#refresh').onclick=reload;$('#file').onchange=async e=>{try{let saved=0,empty=0;for(const f of e.target.files){if((await ingest(f))?.empty)empty++;else saved++;}$('#status').textContent=[saved?saved+'개 보고서 Firestore 저장 완료':'',empty?empty+'개 보고서 · Lot 데이터 없음':''].filter(Boolean).join(' · ')}catch(err){$('#status').textContent=err.message}e.target.value=''};
 if(!qct){
  $('#inventoryPeriod').hidden=false;
  for(const id of ['invFrom','invTo'])$('#'+id).addEventListener('change',render);

@@ -1,6 +1,6 @@
 import {rankLots} from '../../shared/window-rank.js';
 import {pickChart,pickTable} from '../../shared/trend-selection.js?v=202612-cycle-commonality';
-import {ingest,load} from './data.js';
+import {ingest,load} from './data.js?v=20261231-cycle-status';
 const $=s=>document.querySelector(s),san=new URLSearchParams(location.search).has('san2');
 let records=[],customer='All',plots=[];
 $('h1').textContent=san?'SAN2 · 공정별 Window time':'Cycle Time Lot Trend Chart';
@@ -131,9 +131,19 @@ function buildProcessCard(process,rows,from,to,lookup,parent){
  },{dragSelection:true});
  return card;
 }
-async function refresh(){records=await load(san);const nav=$('nav');nav.replaceChildren();for(const c of ['lookup','All',...new Set(records.map(r=>r.customer))]){const b=document.createElement('button');b.textContent=c==='lookup'?'Lot 통합 조회':c;b.setAttribute('aria-current',c===customer);b.onclick=()=>{customer=c;$('#query').value='';for(const t of nav.children)t.setAttribute('aria-current',t===b);render()};nav.append(b)}render();$('#state').textContent=records.length+'개 공정 기록'}
+async function refresh(){records=await load(san);const nav=$('nav');nav.replaceChildren();for(const c of ['lookup','All',...new Set(records.map(r=>r.customer))]){const b=document.createElement('button');b.textContent=c==='lookup'?'Lot 통합 조회':c;b.setAttribute('aria-current',c===customer);b.onclick=()=>{customer=c;$('#query').value='';for(const t of nav.children)t.setAttribute('aria-current',t===b);render()};nav.append(b)}render();
+ const latestStart=records.reduce((latest,row)=>row.date>latest?row.date:latest,'');
+ const latestReport=records.latestReport.replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3');
+ $('#state').textContent=[records.length+'개 공정 기록',latestReport&&'최신 보고일 '+latestReport,latestStart&&'최신 공정 In '+latestStart,records.failed&&records.failed+'개 보고서 조회 실패'].filter(Boolean).join(' · ');
+}
 function fail(e){$('#state').textContent=e.message}
-const now=new Date(),before=new Date(now);before.setDate(now.getDate()-(san?30:9));const iso=d=>d.toLocaleDateString('sv-SE');$('#to').value=iso(now);$('#from').value=iso(before);
+const now=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});$('#to').value=now;$('#from').value=offsetDay(now,san?-30:-9);
+const linked=new URLSearchParams(location.search);
+if(linked.get('qaLot')){
+ customer='lookup';
+ $('#query').value=linked.get('qaLot');
+ if(/^\d{4}-\d{2}-\d{2}$/.test(linked.get('qaDate')||''))$('#from').value=$('#to').value=linked.get('qaDate');
+}
 if (!san) {
  for (const [field, other, step] of [['#from','#to',9],['#to','#from',-9]]) {
   $(field).required=true;
@@ -141,4 +151,5 @@ if (!san) {
  }
 }
 $('form').onsubmit=e=>{e.preventDefault();render()};$('#refresh').onclick=()=>refresh().catch(fail);$('input[type=file]').onchange=async e=>{try{for(const f of e.target.files)await ingest(f);await refresh()}catch(err){fail(err)}};
-QAAutoMail.start('sanct',()=>true,async(f,item)=>{await ingest(f,item);await refresh()},{label:'Cycle time 자동 가져오기'});refresh().catch(fail);
+QAAutoMail.start('sanct',()=>true,ingest);
+if(window.parent===window||!new URLSearchParams(location.search).has('qaImportWorker'))refresh().catch(fail);

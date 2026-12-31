@@ -1,0 +1,13 @@
+.qa-lot-toolbar{display:inline-flex;margin:0 0 8px 12px;vertical-align:middle}
+.qa-lot-toolbar button,.qa-lot-cell-action,.qa-lot-field-action,.qa-lot-dialog button{padding:7px 11px;border:1px solid #b8cfe5;border-radius:7px;background:#edf5fc;color:#185889;cursor:pointer}
+.qa-lot-cell-action{margin-left:6px}
+.qa-lot-dialog{width:min(760px,calc(100% - 28px));max-height:85vh;box-sizing:border-box;color:#17334e;background:white;border:1px solid #b8cfe5;border-radius:12px;padding:20px}
+.qa-lot-dialog::backdrop{background:#1a334d70}
+.qa-lot-dialog header,.qa-lot-dialog form{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.qa-lot-dialog header{justify-content:space-between}
+.qa-lot-dialog h2{margin:0}
+.qa-lot-dialog input{padding:7px;border:1px solid #b8cfe5;border-radius:6px}
+.qa-lot-dialog details{padding:9px;border-top:1px solid #d9e5f1}
+.qa-lot-dialog summary{cursor:pointer;font-weight:700}
+.qa-lot-dialog li{margin:0 0 12px;overflow-wrap:anywhere}
+.qa-lot-dialog li p{margin:5px 0}

@@ -302,6 +302,6 @@
       return !(/^\s*\d+\s*[.)]/.test(v)&&group.changes.some(other=>other!==c&&other.type===c.type&&other.item===v));
     }).map(c=>({text:summaryLine(c),type:c.type,oldCell:c.oldCell,newCell:c.newCell}));
   }
-  root.AIBIComparison={compare,sections,processHeader,templatePattern,align,documentInfo,validate,summaryLine,summarize};
+  root.AIBIComparison={compare,sections,processHeader,templatePattern,align,documentInfo,metadataFields,validate,summaryLine,summarize};
   if(typeof module!=='undefined')module.exports=root.AIBIComparison;
 })(typeof globalThis!=='undefined'?globalThis:this);

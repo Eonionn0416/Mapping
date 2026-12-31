@@ -30,6 +30,14 @@ run('Sandisk NBM',async()=>{
   customer:'SAN',devices:r.device,lots:r.wo,date:r.dbIn||r.reportDate,status:'NBM',
   summary:[r.source,r.totalYield==null?'':'Assy Yield '+r.totalYield+'%'].filter(Boolean).join(' · '),raw:r}));
 }),
+run('Sandisk Daily Yield',async()=>{
+ const {mergeDaily,dailyPpm}=await import('../apps/mnt-yield-trend/daily-core.js?v=20261228');
+ const reports=await readHistory('qaSanInventory','daily-');
+ return mergeDaily(reports.filter(report=>report.kind==='daily').flatMap(report=>report.rows||[])).map(r=>row('Sandisk Daily Yield',r.id,{
+  customer:'SAN',devices:r.device,lots:[r.lot,r.run],date:r.date,status:'Daily Yield',
+  summary:[r.rates.assy==null?'':'Assy '+r.rates.assy.toFixed(2)+'%',dailyPpm(r)==null?'':'DPPM '+dailyPpm(r).toFixed(2)].filter(Boolean).join(' · '),raw:r
+ }));
+}),
 run('Sandisk Inventory',async()=>{
  const reports=await readHistory('qaSanInventory');
  return reports.filter(r=>r.kind==='sip'||r.kind==='pcb').flatMap(report=>(report.rows||[]).map((values,index)=>{
@@ -44,6 +52,13 @@ run('Customer Hold',async()=>{
  return episodes(await readHistory('qaMesHoldEvents')).map(r=>row('Customer Hold',
   JSON.stringify([r.customer,r.lot,r.start]),{customer:r.customer,devices:r.device,lots:r.lot,
    date:dateOf(r.start),status:r.end?'Released':'Hold',summary:[r.operation,r.reason||r.code].filter(Boolean).join(' · '),raw:r}));
+}),
+run('Cycle Time',async()=>{
+ const {load}=await import('../apps/cycle-lot/data.js?v=20261231-cycle-status');
+ const reports=await Promise.all([load(false),load(true)]);
+ return reports.flatMap(records=>records.map(r=>row('Cycle Time',JSON.stringify([r.customer,r.lot,r.process,r.start]),{
+  customer:r.customer,devices:r.device,lots:[r.lot,r.wafer],date:r.date,status:r.process,
+  summary:[r.ct+' days',r.qty&&'Qty '+r.qty].filter(Boolean).join(' · '),raw:r})));
 }),
 ]);
 await run('Window time',async()=>{
@@ -125,6 +140,8 @@ export function groupRelRows(rows){
 function holdRow(r){return row('MNT Hold',r.id,{customer:'MNT',devices:[r.device,C.field(r.fields,['device','deviceno'])],lots:r.lot,date:r.date||r.sheetNumber,status:r.status,summary:r.reason||r.comment||r.mailText,raw:r});}
 export function related(rows,q){const direct=rows.filter(r=>C.matches(r,q)),lots=new Set(direct.flatMap(r=>r.lots.map(lotKey))),ais=new Set(direct.filter(r=>r.ai).map(r=>C.norm(C.revisionInfo(r.ai).number)));const found=new Map(direct.map(r=>[r.source+'|'+r.id,r]));for(const r of rows)if(r.lots.some(l=>lots.has(lotKey(l)))&&(!q.customer||!r.customer||C.customer(r.customer)===C.customer(q.customer))&&(!q.device||!r.devices.length||r.devices.some(d=>C.norm(d).includes(C.norm(q.device))))&&(!q.lot||r.lots.some(l=>q.exactLot!==false?lotKey(l)===lotKey(q.lot):lotKey(l).includes(lotKey(q.lot)))))found.set(r.source+'|'+r.id,r);for(const r of rows)if(r.source==='AI/BI DB'&&ais.has(C.norm(C.revisionInfo(r.ai).number)))found.set(r.source+'|'+r.id,r);return [...found.values()];}
 export function link(r){const paths={'QCT Trend':'customer-reports','Sandisk NBM':'customer-reports','Sandisk Inventory':'customer-reports','Customer Hold':'mes-hold','MNT VM':'mnt-yield-trend','MNT CPK':'mnt-cpk-trend','CSR Gap':'csr-gap','Window time':'commonality','Machine List':'commonality','MNT Yield':'mnt-yield-trend','MNT PO':'mnt-po-history','Austin':'austin-wip-ft-status','NPI Status':'npi-status','MNT Hold':'mnt-hold-list','REL':'rel-schedule-alert','AI/BI DB':'ai-bi-comparison','2DID Mapping':'2did-mapping','MTK Assy':'mtk-yield-trend','MTK OS':'mtk-yield-trend','MTK Bin':'mtk-yield-trend','PCN':'rel-schedule-alert','Daily Tracker':'daily-tracker','FA History':'fa-history'};const q=new URLSearchParams({qaLot:r.lots[0]||'',qaRecord:r.id,qaSource:r.source});if(r.source==='QCT Trend'){q.set('report','qct');q.set('qaTab',r.lots.length?'lot':'qct');}
+if(r.source==='Cycle Time'){if(r.customer==='SAN2')q.set('san2','1');q.set('qaDate',r.date);return '../cycle-lot/?'+q;}
+if(r.source==='Sandisk Daily Yield'){q.set('qaTab','lotcommon');return '../customer-reports/?'+q;}
 if(r.source==='Sandisk NBM')q.set('qaTab','lotcommon');
 if(r.source==='Sandisk Inventory'){q.set('qaTab',r.raw.kind);q.set('qaItem',r.raw.item);q.set('qaDate',r.date);}
 if(r.devices[0])q.set('qaDevice',r.devices[0]);

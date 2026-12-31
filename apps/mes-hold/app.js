@@ -1,5 +1,5 @@
 import {pickChart,pickTable} from '../../shared/trend-selection.js?v=20261215-hold-links';
-import {publish,history} from '../../shared/report-history.js';
+import {publish,history} from '../../shared/report-history.js?v=20261231-recover';
 import {episodes,balances,remaining,age,dateOf,lotTimeline} from './core.js?v=20261214-lot-history';
 const $=s=>document.querySelector(s),collection='qaMesHoldEvents',today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});
 const importWorker=window.parent!==window&&new URLSearchParams(location.search).has('qaImportWorker');
@@ -273,6 +273,9 @@ function renderMonthlyPareto(rows,now,onSelect,kind){
 function render(){
  const customer=$('#customers').value,rows=visibleRows().filter(r=>!customer||customer===r.customer),now=today();
  const daily=balances(rows,now);
+ const firstDay=new Date(Date.parse(now)-6*86400000).toISOString().slice(0,10);
+ daily.days=daily.days.filter(({day})=>day>=firstDay);
+ daily.summaryRows=daily.summaryRows.filter(([day])=>day>=firstDay);
  let selectedLots=new Set(),selectedHoldRows=null,selectedDates=[],dailyControl,customerControl;
  const isSelected=row=>selectedHoldRows?selectedHoldRows.has(row):selectedLots.has(lotKey(row));
  const synchronizeParetos=['hold','release'].map(kind=>renderMonthlyPareto(rows,now,selectLots,kind));
@@ -288,7 +291,9 @@ function render(){
  const host=$('#detail'),active=remaining(rows,now),firstHold=firstHolds(rows);
  function show(){
   const dates=selectedDates.length?selectedDates:[now];
-  const released=rows.filter(r=>r.end&&dateOf(r.end)<=now&&(dates.includes(dateOf(r.end))||dates.includes(dateOf(r.start))));
+  const released=rows.filter(r=>r.end&&dateOf(r.end)<=now&&(selectedDates.length
+   ?dates.includes(dateOf(r.end))||dates.includes(dateOf(r.start))
+   :dateOf(r.end)>=firstDay));
   const dayLabel=stamp=>dateOf(stamp).slice(5).split('-').map(Number).join('/');
   const matched=rows.filter(isSelected);
   const entries=[
@@ -299,7 +304,7 @@ function render(){
   // Stable partition keeps the original order within both groups. Rebuilding
   // entries without a chart selection restores the original row order.
   if(selectedLots.size)entries.sort((a,b)=>Number(isSelected(b.row))-Number(isSelected(a.row)));
-  $('#detailTitle').textContent='Hold Lot List · '+dates.join(', ');
+  $('#detailTitle').textContent='Hold Lot List · '+(selectedDates.length?dates.join(', '):firstDay+' ~ '+now);
   const detailControl=table(host,['Customer','Lot','Device','공정','Hold date','Release date','경과일','Unit Qty','Hold 사유 & Release Comment','Status'],
    entries.map(({row:r,status})=>[r.customer,r.lot,r.device,operationLabel(r.operation),dateOf(r.start),r.end?dateOf(r.end):'',age(r,r.end&&dateOf(r.end)<=now?dateOf(r.end):now),r.qty,r.reason||r.code,status]),
    entries.map(({row,style})=>'hold-'+style+(style==='current'&&firstHold.get(lotKey(row))<row.start?' repeat-hold':'')),{onSelect:indices=>selectLots(indices.map(i=>entries[i].row),host)});
@@ -419,7 +424,8 @@ if(importWorker){
   if(!$('#lotHistory').hidden&&!rendered)$('#lotHistoryStatus').textContent='Hold 이력을 불러오는 중입니다.';
   try{
    await cacheReady;
-   const list=await history(collection);
+   let failed=0;
+   const list=await history(collection,'',undefined,()=>{failed++;});
    let changed=false;
    for(const row of list){
     const key=eventKey(row);
@@ -433,6 +439,8 @@ if(importWorker){
     if(!$('#lotHistory').hidden)renderLotHistory();
    }
    if(changed)await cacheEvents();
+   const latest=[...events.values()].reduce((day,row)=>row.start>day?row.start:day,'');
+   $('#status').textContent=[visibleRows().length+'건의 Hold 이력',latest&&'최신 이벤트 '+dateOf(latest),failed&&failed+'건 조회 실패'].filter(Boolean).join(' · ');
   }catch(error){$('#status').textContent=error.message;$('#lotHistoryStatus').textContent='Hold 이력 조회 실패 · '+error.message;}
   finally{refreshing=false;reload.disabled=false;historyReload.disabled=false;}
  }
@@ -440,5 +448,6 @@ if(importWorker){
  showApl.onchange=refreshView;
  reload.onclick=refresh;
  historyReload.onclick=refresh;
+ window.addEventListener('focus',refresh);
  refresh();
 }
