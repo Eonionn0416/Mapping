@@ -1,17 +1,22 @@
 (function(root){
 'use strict';
 const text=v=>String(v??'').replace(/\u00a0/g,' ').trim(),norm=v=>text(v).toUpperCase().replace(/\s+/g,''),key=v=>norm(v).replace(/[^A-Z0-9가-힣]/g,''),clone=v=>JSON.parse(JSON.stringify(v));
-const TESTS=['Re Assy OS','Visual inspection','X-Ray','3D X-Ray','IV Curve Trace','T-scan','C-scan','DFA','RC','CA'];
+const TESTS=['Re Assy OS','Visual inspection','X-Ray','3D X-Ray','IV Curve Trace','SAT','DFA','RC','CA'];
 const dfaMethods=new Set(['PLAP','PLAPSEM','DECAP','DECAPSEM','XSECTION','XSECTIONSEM','FIB','FIBEDX','DIELEVELVISUAL','DIELEVELIV']);
+const satMethods=new Set(['SAT','SAM','SATSAM','TSCAN','CSCAN']);
 function unitResults(unit){
- const results={},dfa=[];
+ const results={},dfa=[],sat=[],visual=[];
  for(const [name,value] of Object.entries(unit.results||{})){
   if(!text(value))continue;
-  if(key(name)==='DFA')dfa.push(text(value));
-  else if(dfaMethods.has(key(name)))dfa.push(name+': '+text(value));
+  const type=key(name);
+  if(type==='DFA'||dfaMethods.has(type))dfa.push({name,value:text(value)});
+  else if(satMethods.has(type))sat.push(...text(value).split(/\n|\s+\/\s+/));
+  else if(['EVI','EXTERNALVISUAL','VISUALINSPECTION'].includes(type))visual.push(text(value));
   else results[name]=value;
  }
- if(dfa.length)results.DFA=[...new Set(dfa)].join('\n');
+ if(dfa.length)results.DFA=[...new Map(dfa.map(({name,value})=>[value,dfa.length===1||name==='DFA'?value:name+': '+value])).values()].join('\n');
+ if(sat.length)results.SAT=[...new Set(sat)].join(' / ');
+ if(visual.length)results['Visual inspection']=[...new Set(visual)].join('\n');
  return results;
 }
 const UNIT_DETAILS=['Test name','Ball','MK line','Wafer No','Wafer X','Wafer Y'];
@@ -35,7 +40,7 @@ function lots(value){
  const compactIds=source.split(/[,;\r\n]+/).map(text).filter(part=>/^(?:[A-Z]\d{7,8}|\d{7,8})$/i.test(part));
  return [...new Set([...legacy,...compactIds].map(norm))];
 }
-const explicitLots=value=>[...new Set(text(value).split(/[,;\r\n]+/).map(norm).filter(Boolean))];
+const explicitLots=value=>[...new Set(text(value).split(/[,;/\r\n]+/).map(norm).filter(Boolean))];
 const binKey=v=>{const m=norm(v).match(/^(?:HBIN|HB|BIN|B)(\d+)(\([A-Z0-9]+\))?$/);return m?'B'+Number(m[1])+(m[2]||''):norm(v)==='JAM'?'JAM':'';};
 function excelDate(v,X){if(typeof v==='number'){const d=X.SSF.parse_date_code(v);return d?`${d.y}-${String(d.m).padStart(2,'0')}-${String(d.d).padStart(2,'0')}`:'';}return text(v).slice(0,10);}
 function summaryValues(s){const number=v=>v!==''&&v!=null&&Number.isFinite(Number(v));if(s.reported||!number(s.input)||!number(s.fail))return s;const good=number(s.good)?s.good:Number(s.input)-Number(s.fail);return {...s,good,yield:number(s.yield)?s.yield:Number(s.input)>0?good/Number(s.input):''};}

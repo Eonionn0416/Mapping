@@ -1,5 +1,5 @@
 const norm = value=>String(value??'').trim().toUpperCase().replace(/\s+/g,'');
-const customerKey=value=>({SANDISK:'SAN',SAN2:'SAN',AUSTIN:'BDR',AST:'BDR'})[norm(value)]||norm(value);
+const customerKey=value=>({SANDISK:'SAN',SAN2:'SAN',AUSTIN:'BDR',AST:'BDR','BSP(BROADCOM)':'BSP',BROADCOM:'BSP'})[norm(value)]||norm(value);
 const lotKey=value=>norm(value).replace(/^(U?\d{8})(?:HB|SB|BIN)\d+(?::\d+(?:EA|PCS)?)?$/,'$1');
 const dateKey=record=>/^\d{4}-\d{2}-\d{2}$/.test(record.date||'')?record.date:'';
 const nonempty=value=>value!=null&&value!=='';
@@ -50,13 +50,13 @@ export function mergeFARecords(previous,incoming){
  const previousDates=previous.fieldDates||{},incomingDates=incoming.fieldDates||{};
  const fieldDates={...previousDates};
  const merge=(a,b,path)=>mergeFields(a,b,path,oldDate,newDate,fieldDates,previousDates,incomingDates);
- const {fields,summaries,units,lots,devices,warnings,sourceFile,originalFile,sourceHash,originalAsset,sourceSheet,sourceCells,pdfOrigin,mergedRequestIds,pdfIntakes,fieldDates:ignored,...scalars}=incoming;
+ const {fields,summaries,units,lots,devices,warnings,sourceFile,originalFile,sourceHash,originalAsset,sourceSheet,sourceCells,pdfOrigin,mergedRequestIds,pdfIntakes,pdfFieldsV2,fieldDates:ignored,...scalars}=incoming;
  const old=merge(previous,scalars,[]);
  const source=newDate>=oldDate?incoming:previous;
  const metadata={};
  for(const key of ['sourceFile','originalFile','sourceHash','originalAsset','sourceSheet','sourceCells','pdfOrigin'])metadata[key]=source[key];
  const lotMap=new Map(previous.lots.map(lot=>[lotKey(lot),lot]));
- for(const lot of lots)lotMap.set(lotKey(lot),lotMap.get(lotKey(lot))||lotKey(lot));
+ for(const lot of lots)lotMap.set(lotKey(lot),lotMap.get(lotKey(lot))||lot);
  const canonical=day=>day.units.map(unit=>({...unit,lot:unit.lot||(day.lots.length===1?day.lots[0]:'')}));
  return {...old,...metadata,fields:merge(previous.fields,fields,['fields']),
   lots:[...lotMap.values()],devices:[...new Set([...source.devices,...(source===incoming?previous.devices:devices)])],
@@ -64,5 +64,6 @@ export function mergeFARecords(previous,incoming){
   units:mergeRows(canonical(previous),canonical(incoming),unitKey,(a,b,id)=>merge(a,b,['unit',id])),
   fieldDates,mergedRequestIds:[...new Set([...(previous.mergedRequestIds||[]),...(mergedRequestIds||[])])],
   pdfIntakes:[...new Set([...(previous.pdfIntakes||[]),...(pdfIntakes||[])])],
+  pdfFieldsV2:[...new Set([...(previous.pdfFieldsV2||[]),...(pdfFieldsV2||[])])],
   warnings:[...new Set([...(previous.warnings||[]),...(warnings||[])])]};
 }

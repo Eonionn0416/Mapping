@@ -60,7 +60,7 @@ export function extractReport(pages) {
 const labelKey=value=>value.normalize('NFKC').toLowerCase().replace(/[^a-z0-9가-힣\p{Script=Han}]/gu,'');
 const fieldsFor = {
  customer:['customer','customername','고객','客户'],device:['device','deviceno','custlotdevice','고객device'],
- lots:['lotno','lotid','lotnumber','internal lot no','대상lot'],
+ lots:['lot','lotno','lotid','lotnumber','internal lot no','대상lot'],
  qty:['sampleqty','samplequantity','시료수량','样品数量'],
  date:['submitdate','requestdate','farequestdate','요청일자'],
  requester:['requesterdept','requester','요청담당자'],
@@ -70,7 +70,7 @@ const fieldsFor = {
 const aliases=new Map(Object.entries(fieldsFor).flatMap(([field,labels])=>labels.map(label=>[labelKey(label),field])));
 const reportDate=value=>{
  const numeric=value.match(/\b(20\d{2})[./-](\d{1,2})[./-](\d{1,2})\b/);
- const english=value.match(/\b([a-z]{3})[a-z]*\s+(\d{1,2})[.,]?\s+(20\d{2})\b/i);
+ const english=value.match(/\b([a-z]{3})[a-z]*\.?\s*\.?\s*(\d{1,2})[.,]?\s+(20\d{2})\b/i);
  const date=numeric?numeric.slice(1):english&&[english[3],['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(english[1].toLowerCase())+1,english[2]];
  if(!date)return '';
  const [year,month,day]=date.map(Number),iso=new Date(Date.UTC(year,month-1,day));
@@ -83,10 +83,13 @@ const summaryColumn={
  qtyin:'input',qtyout:'fail',ftyield:'yield'
 };
 const unitColumn={
- lot:'lot',lotno:'lot',lotid:'lot',sn:'number',failmode:'failMode',
- externalvisual:'Visual inspection',visualinspection:'Visual inspection',ivcurve:'IV Curve Trace',
- '2dxray':'X-Ray','3dxray':'3D X-Ray',sat:'SAT',sam:'SAM',satsam:'SAT',tscan:'T-scan',cscan:'C-scan',dfa:'DFA'
+ lot:'lot',lotno:'lot',lotid:'lot',sn:'number',failmode:'failMode',failpin:'failPin',
+ evi:'Visual inspection',externalvisual:'Visual inspection',visualinspection:'Visual inspection',ivcurve:'IV Curve Trace',
+ '2dxray':'X-Ray','3dxray':'3D X-Ray',sat:'SAT',sam:'SAM',satsam:'SAT',tscan:'T-scan',cscan:'C-scan',
+ dfa:'DFA',decap:'Decap',decapsem:'Decap',plap:'P-Lap',plapsem:'P-Lap',xsection:'X-section',
+ xsectionsem:'X-section',fib:'FIB/EDX',fibedx:'FIB/EDX',dielevelvisual:'Die level Visual',dieleveliv:'Die level IV'
 };
+const dfaColumns=['Decap','P-Lap','X-section','FIB/EDX','Die level Visual','Die level IV'];
 const summaryKey=value=>{
  const key=labelKey(value),bin=/^(?:bin|b)(\d+)(rate)?$/.exec(key);
  return bin ? (bin[2]?'rate:':'bin:')+'B'+Number(bin[1]) : summaryColumn[key];
@@ -133,7 +136,7 @@ function remarkTable(lines){
 function unitTable(lines,knownLots){
  const header=lines.findIndex(line=>columnsFor(line.parts,unitKey).some(column=>column.key==='number'));
  if(header<0)return [];
- const columns=columnsFor(lines[header].parts,unitKey);
+ let columns=columnsFor(lines[header].parts,unitKey);
  const neighboring=lines.slice(Math.max(0,header-2),header+3);
  for(const line of neighboring){
   for(const column of columnsFor(line.parts,unitKey))if(!columns.some(c=>c.key===column.key))columns.push(column);
@@ -145,36 +148,37 @@ function unitTable(lines,knownLots){
   if(mode)columns.push({key:'failMode',x:(center(fail)+center(mode))/2});
  }
  if(!columns.some(column=>column.key==='failMode'))return [];
- const data=cellRows(lines.slice(header+1),columns);
- const lotMarkers=data.filter(({values:v})=>lotId(v.lot||'')&&(!knownLots.length||knownLots.includes(v.lot)));
+ if(columns.some(column=>dfaColumns.includes(column.key)))columns=columns.filter(column=>column.key!=='DFA');
+ const headerEnd=neighboring.reduce((last,line)=>{
+  const recognized=columnsFor(line.parts,unitKey);
+  return recognized.length&&recognized.length===line.parts.length?Math.max(last,lines.indexOf(line)):last;
+ },header);
+ const data=cellRows(lines.slice(headerEnd+1),columns);
+ const lotMarkers=data.filter(({values:v})=>lotId(v.lot||''));
  const rows=data.filter(({values:v})=>serialNo(v.number||''));
  const isResult=value=>value&& !/^(?:[-–—]+|n\/?a)$/i.test(value);
- for(const [i,line] of data.entries()){
-  if(line.values.number||!line.values.DFA||!isResult(line.values.DFA)||rows.includes(line)||!rows.length)continue;
-  const previous=data.slice(0,i).reverse().find(row=>rows.includes(row));
-  if(previous&&previous.y-line.y<14)previous.values.DFA=[previous.values.DFA,line.values.DFA].filter(Boolean).join(' ');
- }
- return rows.map(({y,values:v})=>{
+ const resultNames=['Visual inspection','X-Ray','3D X-Ray','IV Curve Trace','SAT','SAM','T-scan','C-scan','DFA',...dfaColumns];
+ return rows.map(({y,values:v},index)=>{
   const lot=lotMarkers.length?lotMarkers.reduce((nearest,marker)=>Math.abs(y-marker.y)<Math.abs(y-nearest.y)?marker:nearest).values.lot:knownLots.length===1?knownLots[0]:'';
-  const results={};
-  for(const name of ['Visual inspection','X-Ray','3D X-Ray','IV Curve Trace','T-scan','C-scan','DFA'])if(isResult(v[name]))results[name]=v[name];
-  if(results['X-Ray'])results['3D X-Ray']=results['X-Ray'];
-  for(const name of ['T-scan','C-scan']){
-   const scans=[v.SAT,v.SAM,v[name]].filter(isResult);
-   if(scans.length)results[name]=[...new Set(scans)].join(' / ');
-  }
-  return {id:JSON.stringify([lot,v.number]),sourceUnit:'UNIT#'+v.number,lot,failPin:'',failMode:v.failMode||'',results};
+  const top=index>0?(rows[index-1].y+y)/2:y+36;
+  const bottom=index+1<rows.length?(rows[index+1].y+y)/2:y-36;
+  const group=data.filter(line=>line.y<=top&&line.y>bottom);
+  const raw=Object.fromEntries(resultNames.map(name=>[name,group.map(line=>line.values[name]).filter(isResult).join(' ')]));
+  raw['3D X-Ray']||=raw['X-Ray'];
+  const results=globalThis.FACore.unitResults({results:raw});
+  return {id:JSON.stringify([lot,v.number]),sourceUnit:'UNIT#'+v.number,lot,failPin:v.failPin||'',failMode:v.failMode||'',results};
  });
 }
 function reportTables(pages){
- const summaries=remarkTable(pages[1]);
+ const summaries=remarkTable(pages[1]||[]);
  const lots=summaries.map(row=>row.lot);
  const units=pages.slice(2).filter(page=>page.some(line=>summaryHeading.test(line.text))).flatMap(page=>unitTable(page,lots));
  return {summaries,units};
 }
 
 export function reportRequest(report,name,id) {
- const values={},narrative=[];
+ const values={},narrative=[],history=[];
+ let metadata=false;
  for(const line of (report.background||'').split('\n')){
   if(/^\s*\[p\. \d+\]$|^\s*Failure History\s*$/i.test(line))continue;
   const cells=line.split(/\s*\|\s*/).map(cell=>cell.trim());
@@ -185,25 +189,41 @@ export function reportRequest(report,name,id) {
    const [label,...inline]=cells[i].split(/[:：]/);
    const field=aliases.get(labelKey(label));
    if(!field)continue;
+   metadata=true;
    const next=cells[i+1]||'';
    const value=(inline.join(':').trim()||(!aliases.has(labelKey(next))?next:'')).trim();
    if(!value||/^[-–—]+$/.test(value))continue;
    values[field] ||= value;
    found=true;
   }
+  if(!metadata){
+   const detail=cells.filter(cell=>labelKey(cell)!=='failurehistory').join(' ').trim();
+   if(detail)history.push(detail);
+  }
   if(!found&&cells.length===1&&line.trim())narrative.push(line.trim());
  }
  const list=value=>[...new Set((value||'').split(/[,;，；、\n]+/).map(part=>part.trim()).filter(Boolean))];
- const {summaries=[],units=[]}=report.tables||{};
- const lots=[...new Set(summaries.map(row=>row.lot))];
+ const {summaries:reported=[],units=[]}=report.tables||{};
+ const backgroundLots=list(values.lots?.replace(/\s*\/\s*/g,',')).filter(lotId);
+ const tableLots=reported.map(row=>row.lot).filter(Boolean);
+ const lotCandidates=tableLots.length?tableLots:[...backgroundLots,...units.map(row=>row.lot)];
+ const lots=[...new Map(lotCandidates
+  .filter(Boolean).map(lot=>[lot.replace(/\s+/g,'').toUpperCase(),lot])).values()];
+ const deviceText=value=>value.replace(/\s*-\s*/g,'-');
+ const devices=[...new Set((reported.some(row=>row.device)?reported.map(row=>row.device):list(values.device)).filter(Boolean).map(deviceText))];
+ const summaries=reported.length?reported:lots.map(lot=>({
+  lot,device:devices.length===1?devices[0]:'',flow:'',des:'',retest:'',input:'',good:'',fail:'',yield:'',
+  bins:{},binRates:{},extra:{},reported:true
+ }));
  const customer=values.customer||'';
- const [requester,department]=list(values.requester?.replace(/\s+\/\s+/g,','));
- const date=reportDate(report.date||'');
+ const [requester,department]=(values.requester||'').split(/\s*\/\s*/,2);
+ const date=reportDate(report.date||'')||reportDate(values.date||'');
+ const analysis=values.analysis||narrative.map(line=>line.replace(/^\d+[.)]\s*/,'')).find(line=>/^(?:NDFA|DFA|NDFA\s*\/\s*DFA)$/i.test(line))||'';
  return {
   schema:1,sourceFile:name,pdfOrigin:id,customer:/^SANDISK$/i.test(customer)?'SAN':customer,
-  devices:[...new Set(summaries.map(row=>row.device))],lots,date,reportDate:date,
-  sampleQtyText:values.qty||'',mode:/^(?:NDFA|DFA|NDFA\s*\/\s*DFA)$/i.test(values.analysis||'')?values.analysis.toUpperCase():'',
-  status:'Requested',fields:{background:narrative.join('\n')||(report.background||'').slice(0,2000),
+  devices,lots,date,reportDate:date,
+  sampleQtyText:values.qty||'',mode:/^(?:NDFA|DFA|NDFA\s*\/\s*DFA)$/i.test(analysis)?analysis.toUpperCase():'',
+  status:'Requested',fields:{background:history.join('\n')||narrative.join('\n'),
    requester:requester||'',department:department||'',sampleDate:date,failMode:values.mode||'',failRate:values.rate||'',pinInformation:'Refer to right table'},
   summaries,units,warnings:[],sourceCells:{}
  };

@@ -1,8 +1,8 @@
 import * as S from '../../shared/fa-service.js?v=20261231-fa-toolbar';
 import {exportRequest,exportTemplate} from './fa-workbook.js?v=20261231-fa-merge';
-import {mountReports} from './fa-report-panel.js?v=20261231-fa-merge';
-import {checkPdf,clearReports,readReport,reportFile,reportsForRequest,reportRequest,saveReport} from './fa-report.js?v=20261231-fa-merge';
-import {matchingRequests,mergeFARecords} from './fa-merge.js?v=20261231';
+import {mountReports} from './fa-report-panel.js?v=20261231-bsp';
+import {checkPdf,clearReports,readReport,reportFile,reportsForRequest,reportRequest,saveReport} from './fa-report.js?v=20261231-bsp';
+import {matchingRequests,mergeFARecords} from './fa-merge.js?v=20261231-bsp';
 import {localNumberedStrips,stripStoragePrefix,matchUnitStrips} from '../../shared/fa-strip-links.js?v=20261228-mtk';
 import {lotIndex,ongoingDaily} from '../../shared/qa-lot-links.js?v=20261231-san';
 const $=id=>document.getElementById(id),C=FACore,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -122,10 +122,11 @@ async function importRequest(file,target){
  await S.putOriginal(sourceHash,S.toBase64(buffer));
  return mergeIntake(record,matched,sourceHash);
 }
-async function mergeIntake(record,preferred,defaultId,beforeCommit){
+async function mergeIntake(record,preferred,defaultId,beforeCommit,existingPdf){
  const matching=matchingRequests(latestRequests(),record);
- const canonical=preferred||matching.find(v=>!v.requestId.startsWith('pdf-'))||matching[0];
+ const canonical=preferred||matching.find(v=>!v.requestId.startsWith('pdf-'))||existingPdf||matching[0];
  const other=matching.filter(v=>v.requestId!==canonical?.requestId);
+ if(existingPdf&&existingPdf.requestId!==canonical?.requestId&&!other.some(v=>v.requestId===existingPdf.requestId))other.push(existingPdf);
  let merged=canonical?.record;
  for(const version of other)merged=mergeFARecords(merged,version.record);
  if(record.pdfOrigin&&merged?.status)record.status=merged.status;
@@ -141,8 +142,8 @@ async function importPdfRequest(file,target){
  checkPdf(bytes);
  const id=await S.hash(bytes),requestId='pdf-'+id;
  const latest=latestRequests();
- const existing=latest.find(v=>v.record.pdfIntakes?.includes(id)&&(!target||target===v.requestId));
- if(existing)return existing;
+ const existing=latest.find(v=>(v.record.pdfIntakes?.includes(id)||v.record.pdfOrigin===id)&&(!target||target===v.requestId));
+ if(existing?.record.pdfFieldsV2?.includes(id))return existing;
  const preferred=target?latest.find(v=>v.requestId===target):null;
  if(target&&!preferred)throw Error('첨부할 이력을 다시 선택하세요.');
  let extracted;
@@ -150,12 +151,14 @@ async function importPdfRequest(file,target){
  catch(error){console.warn('FA PDF text extraction failed',error);extracted={};}
  const record=reportRequest(extracted,file.name,id);
  record.pdfIntakes=[id];
+ if(extracted.background||extracted.summary)record.pdfFieldsV2=[id];
+ else if(existing)return existing;
  if(preferred&&record.lots.length&&!matchingRequests([preferred],record).length)throw Error('PDF의 Lot이 선택한 이력과 다릅니다.');
  if(!extracted.background&&!extracted.summary)record.warnings.push('PDF에서 Background와 FA Summary를 읽지 못했습니다. 기본 양식에서 내용을 입력할 수 있습니다.');
  return mergeIntake(record,preferred,requestId,version=>saveReport({
   id,requestId:version.requestId,name:file.name,reportNo:extracted.reportNo||'',date:extracted.date||'',
   background:extracted.background||'',summary:extracted.summary||'',savedAt:new Date().toISOString()
- },new Blob([file],{type:'application/pdf'})));
+ },new Blob([file],{type:'application/pdf'})),existing);
 }
 function attach(files){
  if(!files.length)return;
@@ -327,10 +330,12 @@ window.addEventListener('storage',async e=>{if(e.key===FAStore.CHANGE_KEY&&!busy
 guard(async()=>{
  const result=await S.load(status);
  const opened=requestId;
- for(const version of latestRequests().filter(v=>v.record.pdfOrigin&&!v.record.pdfIntakes?.length)){
+ for(const version of latestRequests().filter(v=>v.record.pdfOrigin&&!v.record.pdfFieldsV2?.includes(v.record.pdfOrigin))){
   try{
-   const pdf=await reportFile(version.record.pdfOrigin);
-   if(pdf)await importPdfRequest(new File([pdf],version.record.sourceFile,{type:'application/pdf'}));
+   const id=version.record.pdfOrigin;
+   const [pdf,reports]=await Promise.all([reportFile(id),reportsForRequest(version.requestId,version.record.mergedRequestIds)]);
+   const name=reports.find(report=>report.id===id)?.name||version.record.sourceFile;
+   if(pdf)await importPdfRequest(new File([pdf],name,{type:'application/pdf'}));
   }catch(error){console.warn('FA PDF 이관 실패',error);}
  }
  renderList();
