@@ -12,13 +12,20 @@ function pageLines(items) {
   if (!line) lines.push(line = {y, items:[]});
   line.items.push({x, end:x + item.width, text:item.str.trim()});
  }
- return lines.sort((a,b)=>b.y-a.y).map(({items})=>{
+ return lines.sort((a,b)=>b.y-a.y).map(({y,items})=>{
   let previous;
-  return items.sort((a,b)=>a.x-b.x).map(part=>{
+  const parts=items.sort((a,b)=>a.x-b.x).map(part=>{
    const separator = !previous ? '' : part.x-previous.end > 12 ? '  |  ' : ' ';
+   if(previous&&separator===' '){
+    previous.text+=separator+part.text;
+    previous.end=part.end;
+    return null;
+   }
+   part={...part};
    previous=part;
-   return separator+part.text;
-  }).join('');
+   return part;
+  }).filter(Boolean);
+  return {y,parts,text:parts.map(part=>part.text).join('  |  ')};
  });
 }
 
@@ -35,13 +42,18 @@ function sectionText(pages, heading, stop) {
 }
 
 export function extractReport(pages) {
- const clean = pages.map((lines,index)=>lines.map(line=>line.trim()).filter(line=>line&&line!==String(index+1)&&!/(?:stats\s*chippac|jcet\s*group)\s+confidential/i.test(line)));
+ const positioned=pages.map((lines,index)=>lines.filter(line=>{
+  const text=typeof line==='string'?line:line.text;
+  return text.trim()&&text!==String(index+1)&&!/(?:stats\s*chippac|jcet\s*group)\s+confidential/i.test(text);
+ }));
+ const clean=positioned.map(lines=>lines.map(line=>typeof line==='string'?line:line.text));
  const cover = (clean[0]||[]).join(' ');
  const reportNo = cover.match(/\bFA\s*#\s*([\w-]+(?:\s*\(\s*rev\.?\s*[\w.-]+\s*\))?)/i)?.[1]||'';
  const date = cover.match(/\b(?:20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+20\d{2})\b/i)?.[0]||'';
  return {
   reportNo,date,background:sectionText(clean,backgroundHeading,summaryHeading),
-  summary:sectionText(clean,summaryHeading,backgroundHeading)
+  summary:sectionText(clean,summaryHeading,backgroundHeading),
+  ...(positioned[1]?.some(line=>line.parts)?{tables:reportTables(positioned)}:{})
  };
 }
 
@@ -65,6 +77,102 @@ const reportDate=value=>{
  return month===iso.getUTCMonth()+1&&day===iso.getUTCDate()?iso.toISOString().slice(0,10):'';
 };
 
+const center=part=>(part.x+part.end)/2;
+const summaryColumn={
+ device:'device',jobname:'flow',flow:'flow',lotnumber:'lot',lotno:'lot',lotid:'lot',
+ qtyin:'input',qtyout:'fail',ftyield:'yield'
+};
+const unitColumn={
+ lot:'lot',lotno:'lot',lotid:'lot',sn:'number',failmode:'failMode',
+ externalvisual:'Visual inspection',visualinspection:'Visual inspection',ivcurve:'IV Curve Trace',
+ '2dxray':'X-Ray','3dxray':'3D X-Ray',sat:'SAT',sam:'SAM',satsam:'SAT',tscan:'T-scan',cscan:'C-scan',dfa:'DFA'
+};
+const summaryKey=value=>{
+ const key=labelKey(value),bin=/^(?:bin|b)(\d+)(rate)?$/.exec(key);
+ return bin ? (bin[2]?'rate:':'bin:')+'B'+Number(bin[1]) : summaryColumn[key];
+};
+const unitKey=value=>unitColumn[labelKey(value)];
+const lotId=value=>/^[A-Z0-9]+(?:[. -][A-Z0-9]+)*$/i.test(value)&&/\d/.test(value)&&value.length>=5;
+const serialNo=value=>/^[A-Z]*\d+[A-Z]*$/i.test(value);
+const numeric=value=>/^[-+]?\d+(?:\.\d+)?$/.test(String(value??'').replace(/,/g,'').trim())
+ ? Number(String(value).replace(/,/g,'')) : '';
+const percentage=value=>typeof value==='string'&&/%$/.test(value)&&numeric(value.slice(0,-1))!==''?numeric(value.slice(0,-1))/100:'';
+
+function columnsFor(parts,keyFor){
+ return parts.map(part=>({key:keyFor(part.text),x:center(part)})).filter(column=>column.key);
+}
+function cellRows(lines,columns){
+ return lines.map(({y,parts})=>{
+  const values={};
+  for(const part of parts){
+   const x=center(part);
+   const column=columns.reduce((nearest,column)=>Math.abs(x-column.x)<Math.abs(x-nearest.x)?column:nearest);
+   values[column.key]=[values[column.key],part.text].filter(Boolean).join(' ');
+  }
+  return {y,values};
+ });
+}
+function remarkTable(lines){
+ const header=lines.findIndex(line=>{
+  const columns=columnsFor(line.parts,summaryKey);
+  return ['device','lot','input'].every(key=>columns.some(column=>column.key===key));
+ });
+ if(header<0)return [];
+ const columns=columnsFor(lines[header].parts,summaryKey);
+ return cellRows(lines.slice(header+1),columns).flatMap(({values:v})=>{
+  if(!v.device||!lotId(v.lot||''))return [];
+  const bins={},binRates={};
+  for(const [key,value] of Object.entries(v)){
+   if(key.startsWith('bin:')&&numeric(value)!=='')bins[key.slice(4)]=numeric(value);
+   if(key.startsWith('rate:')&&percentage(value)!=='')binRates[key.slice(5)]=percentage(value);
+  }
+  return [{device:v.device,lot:v.lot,flow:v.flow||'',des:'',retest:'',
+   input:numeric(v.input),good:bins.B1??'',fail:numeric(v.fail),yield:percentage(v.yield),bins,binRates,extra:{},reported:true}];
+ });
+}
+function unitTable(lines,knownLots){
+ const header=lines.findIndex(line=>columnsFor(line.parts,unitKey).some(column=>column.key==='number'));
+ if(header<0)return [];
+ const columns=columnsFor(lines[header].parts,unitKey);
+ const neighboring=lines.slice(Math.max(0,header-2),header+3);
+ for(const line of neighboring){
+  for(const column of columnsFor(line.parts,unitKey))if(!columns.some(c=>c.key===column.key))columns.push(column);
+ }
+ if(!columns.some(column=>column.key==='failMode')){
+  const parts=neighboring.flatMap(line=>line.parts);
+  const fail=parts.find(part=>labelKey(part.text)==='fail');
+  const mode=fail&&parts.find(part=>labelKey(part.text)==='mode'&&Math.abs(center(fail)-center(part))<15);
+  if(mode)columns.push({key:'failMode',x:(center(fail)+center(mode))/2});
+ }
+ if(!columns.some(column=>column.key==='failMode'))return [];
+ const data=cellRows(lines.slice(header+1),columns);
+ const lotMarkers=data.filter(({values:v})=>lotId(v.lot||'')&&(!knownLots.length||knownLots.includes(v.lot)));
+ const rows=data.filter(({values:v})=>serialNo(v.number||''));
+ const isResult=value=>value&& !/^(?:[-–—]+|n\/?a)$/i.test(value);
+ for(const [i,line] of data.entries()){
+  if(line.values.number||!line.values.DFA||!isResult(line.values.DFA)||rows.includes(line)||!rows.length)continue;
+  const previous=data.slice(0,i).reverse().find(row=>rows.includes(row));
+  if(previous&&previous.y-line.y<14)previous.values.DFA=[previous.values.DFA,line.values.DFA].filter(Boolean).join(' ');
+ }
+ return rows.map(({y,values:v})=>{
+  const lot=lotMarkers.length?lotMarkers.reduce((nearest,marker)=>Math.abs(y-marker.y)<Math.abs(y-nearest.y)?marker:nearest).values.lot:knownLots.length===1?knownLots[0]:'';
+  const results={};
+  for(const name of ['Visual inspection','X-Ray','3D X-Ray','IV Curve Trace','T-scan','C-scan','DFA'])if(isResult(v[name]))results[name]=v[name];
+  if(results['X-Ray'])results['3D X-Ray']=results['X-Ray'];
+  for(const name of ['T-scan','C-scan']){
+   const scans=[v.SAT,v.SAM,v[name]].filter(isResult);
+   if(scans.length)results[name]=[...new Set(scans)].join(' / ');
+  }
+  return {id:JSON.stringify([lot,v.number]),sourceUnit:'UNIT#'+v.number,lot,failPin:'',failMode:v.failMode||'',results};
+ });
+}
+function reportTables(pages){
+ const summaries=remarkTable(pages[1]);
+ const lots=summaries.map(row=>row.lot);
+ const units=pages.slice(2).filter(page=>page.some(line=>summaryHeading.test(line.text))).flatMap(page=>unitTable(page,lots));
+ return {summaries,units};
+}
+
 export function reportRequest(report,name,id) {
  const values={},narrative=[];
  for(const line of (report.background||'').split('\n')){
@@ -86,16 +194,18 @@ export function reportRequest(report,name,id) {
   if(!found&&cells.length===1&&line.trim())narrative.push(line.trim());
  }
  const list=value=>[...new Set((value||'').split(/[,;，；、\n]+/).map(part=>part.trim()).filter(Boolean))];
- const lots=list(values.lots?.replace(/(?:ft|assy|wafer)\s*lot\s*[:：]?\s*/gi,'')).filter(lot=>/^(?=.*\d)[\w.-]+(?:\s+[\w.-]+)?$/i.test(lot));
- const customer=values.customer||(/^SAN\b/i.test(values.device||'')?'SAN':'');
+ const {summaries=[],units=[]}=report.tables||{};
+ const lots=[...new Set(summaries.map(row=>row.lot))];
+ const customer=values.customer||'';
  const [requester,department]=list(values.requester?.replace(/\s+\/\s+/g,','));
+ const date=reportDate(report.date||'');
  return {
   schema:1,sourceFile:name,pdfOrigin:id,customer:/^SANDISK$/i.test(customer)?'SAN':customer,
-  devices:list(values.device),lots,date:reportDate(values.date||''),reportDate:reportDate(report.date||''),
+  devices:[...new Set(summaries.map(row=>row.device))],lots,date,reportDate:date,
   sampleQtyText:values.qty||'',mode:/^(?:NDFA|DFA|NDFA\s*\/\s*DFA)$/i.test(values.analysis||'')?values.analysis.toUpperCase():'',
   status:'Requested',fields:{background:narrative.join('\n')||(report.background||'').slice(0,2000),
-   requester:requester||'',department:department||'',failureOrigin:values.origin||'',failMode:values.mode||'',failRate:values.rate||'',relCondition:values.condition||''},
-  summaries:[],units:[],warnings:[],sourceCells:{}
+   requester:requester||'',department:department||'',sampleDate:date,failMode:values.mode||'',failRate:values.rate||'',pinInformation:'Refer to right table'},
+  summaries,units,warnings:[],sourceCells:{}
  };
 }
 
@@ -103,13 +213,17 @@ export function checkPdf(bytes) {
  if(!new TextDecoder().decode(bytes.slice(0,8)).startsWith('%PDF-'))throw Error('PDF 파일을 선택해 주세요.');
 }
 
-export async function readReport(bytes) {
+export async function openPdfDocument(bytes) {
  const pdfjs = await import(pdfBase+'legacy/build/pdf.min.mjs');
  pdfjs.GlobalWorkerOptions.workerSrc = pdfBase+'legacy/build/pdf.worker.min.mjs';
- const task=pdfjs.getDocument({
+ return pdfjs.getDocument({
   data:new Uint8Array(bytes).slice(),isEvalSupported:false,standardFontDataUrl:pdfBase+'standard_fonts/',
   cMapUrl:pdfBase+'cmaps/'
  });
+}
+
+export async function readReport(bytes) {
+ const task=await openPdfDocument(bytes);
  try{
   const pdf=await task.promise, pages=[];
   for(let number=1;number<=pdf.numPages;number++){
@@ -144,6 +258,15 @@ async function transaction(stores,mode,run) {
 }
 export function reportList(requestId) {
  return transaction('reports','readonly',tx=>tx.objectStore('reports').index('request').getAll(requestId));
+}
+export async function reportsForRequest(requestId,aliases=[]) {
+ const lists=await Promise.all([requestId,...aliases].map(reportList));
+ const reports=new Map();
+ for(const report of lists.flat()){
+  const previous=reports.get(report.id);
+  if(!previous||report.savedAt>previous.savedAt)reports.set(report.id,report);
+ }
+ return [...reports.values()].sort((a,b)=>reportDate(b.date||'').localeCompare(reportDate(a.date||''))||b.savedAt.localeCompare(a.savedAt));
 }
 export function reportFile(id) {
  return transaction('files','readonly',tx=>tx.objectStore('files').get(id));

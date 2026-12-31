@@ -1,13 +1,12 @@
-import {readReport,reportList,reportFile,saveReport} from './fa-report.js?v=20261231';
+import {openPdfDocument,reportsForRequest,reportFile} from './fa-report.js?v=20261231-fa-merge';
 
-export function mountReports(panel, hash) {
+export function mountReports(panel) {
  const $ = id=>panel.querySelector('#'+id);
- const status=$('faReportStatus'),form=$('faReportDraft'),cancel=$('faReportCancel');
- const submit=form.querySelector('button[type=submit]');
+ const status=$('faReportStatus');
  const result=$('faReportResult'),list=$('faReportList');
- const background=$('faReportBackground'),summary=$('faReportSummary');
  const savedMessage='이 브라우저에 저장됩니다.';
- let context, draft, reports=[], queue=[], reading=false, saving=false;
+ let context, reports=[];
+ let preview;
 
  function add(parent,tag,text) {
   const el=document.createElement(tag);
@@ -22,11 +21,9 @@ export function mountReports(panel, hash) {
   el.onclick=action;
   return el;
  }
- function clearDraft(){
-  form.hidden=true;
-  draft=null;
- }
  function render(selectedId=reports[0]?.id){
+  preview?.close();
+  preview=null;
   list.replaceChildren();
   result.replaceChildren();
   if(!reports.length)return;
@@ -41,6 +38,7 @@ export function mountReports(panel, hash) {
   }
   const report=reports.find(item=>item.id===selectedId);
   if(!report)return;
+  preview=renderPdf(report);
   const columns=add(result,'div');
   columns.className='fa-report-texts';
   for(const [title,value] of [['Background',report.background],['FA Summary',report.summary]]){
@@ -48,6 +46,55 @@ export function mountReports(panel, hash) {
    add(column,'h4',title);
    add(column,'pre',value||'—');
   }
+ }
+ function renderPdf(report){
+  const box=add(result,'section'),toolbar=add(box,'div');
+  box.className='fa-pdf-preview';
+  toolbar.className='actions';
+  const prev=button(toolbar,'이전 페이지',()=>void showPage(number-1));
+  const next=button(toolbar,'다음 페이지',()=>void showPage(number+1));
+  const pageStatus=add(toolbar,'span','PDF 불러오는 중…');
+  pageStatus.setAttribute('role','status');
+  const canvas=add(box,'canvas');
+  canvas.hidden=true;
+  let number=1,pdf,task,closed=false,drawing=false;
+  function controls(){
+   prev.disabled=closed||drawing||!pdf||number<=1;
+   next.disabled=closed||drawing||!pdf||number>=pdf.numPages;
+  }
+  async function showPage(pageNumber){
+   drawing=true;
+   controls();
+   try{
+    const page=await pdf.getPage(pageNumber);
+    if(closed)return;
+    const base=page.getViewport({scale:1}),width=Math.min(1100,Math.max(300,box.clientWidth));
+    const viewport=page.getViewport({scale:width/base.width});
+    const pixelRatio=Math.min(window.devicePixelRatio||1,2);
+    canvas.width=Math.ceil(viewport.width*pixelRatio);
+    canvas.height=Math.ceil(viewport.height*pixelRatio);
+    canvas.style.width=viewport.width+'px';
+    await page.render({canvas,viewport,transform:[pixelRatio,0,0,pixelRatio,0,0]}).promise;
+    if(closed)return;
+    number=pageNumber;
+    canvas.hidden=false;
+    pageStatus.textContent=number+' / '+pdf.numPages+' 페이지';
+   }catch(error){if(!closed)pageStatus.textContent='PDF 미리보기를 표시하지 못했습니다.';}
+   finally{drawing=false;controls();}
+  }
+  controls();
+  void (async()=>{
+   try{
+    const file=await reportFile(report.id);
+    if(closed)return;
+    if(!file)throw Error('저장된 PDF가 없습니다.');
+    task=await openPdfDocument(await file.arrayBuffer());
+    if(closed){await task.destroy();return;}
+    pdf=await task.promise;
+    if(!closed)await showPage(1);
+   }catch(error){if(!closed)pageStatus.textContent='PDF 미리보기를 표시하지 못했습니다.';}
+  })();
+  return {close(){closed=true;if(task)void task.destroy().catch(()=>{});}};
  }
  async function openPdf(report){
   const tab=window.open('','_blank');
@@ -62,67 +109,22 @@ export function mountReports(panel, hash) {
   }catch(error){tab.close();status.textContent=error.message;}
  }
  async function load(target, selectedId){
-  const loaded=(await reportList(target.id)).sort((a,b)=>b.savedAt.localeCompare(a.savedAt));
+  const loaded=await reportsForRequest(target.id,target.aliases);
   if(context!==target)return;
   reports=loaded;
   render(selectedId);
  }
- async function processNext(){
-  if(!context||!queue.length||reading||saving||draft)return;
-  const file=queue.shift(),target=context;
-  reading=true;
-  status.textContent='PDF에서 결과를 읽는 중…';
-  try{
-   const bytes=await file.arrayBuffer();
-   if(new TextDecoder().decode(bytes.slice(0,8)).indexOf('%PDF-')!==0)throw Error('PDF 파일을 선택해 주세요.');
-   const id=await hash(bytes);
-   const existing=(await reportList(target.id)).find(report=>report.id===id);
-   let extracted=existing;
-   if(!extracted){
-    try{extracted=await readReport(bytes);}
-    catch(error){console.warn('FA PDF text extraction failed',error);extracted={};}
-   }
-   if(context!==target)return;
-   const {reportNo='',date=''}=extracted;
-   draft={file,report:{id,requestId:target.id,name:file.name,reportNo,date}};
-   background.value=extracted.background||'';
-   summary.value=extracted.summary||'';
-   $('faReportDraftInfo').textContent=[file.name,reportNo,date].filter(Boolean).join(' · ');
-   const missing=[!background.value&&'Background',!summary.value&&'FA Summary'].filter(Boolean);
-   status.textContent=missing.length?missing.join(' / ')+' 텍스트를 찾지 못했습니다.':'추출한 결과를 반영할 수 있습니다.';
-   form.hidden=false;
-  }catch(error){if(context===target)status.textContent=error.message;}
-  finally{if(context===target){reading=false;if(queue.length&&!draft)void processNext();}}
- }
- cancel.onclick=()=>{clearDraft();status.textContent=savedMessage;void processNext();};
- form.onsubmit=async event=>{
-  event.preventDefault();
-  if(!draft||saving)return;
-  const target=context, {file,report}=draft;
-  saving=true;
-  submit.disabled=cancel.disabled=true;
-  try{
-   await saveReport({...report,background:background.value.trim(),summary:summary.value.trim(),savedAt:new Date().toISOString()},new Blob([file],{type:'application/pdf'}));
-   if(context!==target)return;
-   await load(target,report.id);
-   if(context!==target)return;
-   clearDraft();
-   status.textContent='FA 결과 반영 완료 · '+savedMessage;
-  }catch(error){if(context===target)status.textContent=error.message;}
-  finally{if(context===target){saving=false;submit.disabled=cancel.disabled=false;if(!draft)void processNext();}}
- };
- function openRequest(requestId){
-  if(context?.id===requestId)return;
-  context=requestId?{id:requestId}:null;
+ function openRequest(requestId,aliases=[]){
+  if(context?.id===requestId&&context.aliases.join('|')===aliases.join('|')){
+   void load(context).catch(error=>{if(context?.id===requestId)status.textContent=error.message;});
+   return;
+  }
+  context=requestId?{id:requestId,aliases}:null;
   const target=context;
-  clearDraft();
-  queue=[];
-  reading=saving=false;
-  submit.disabled=cancel.disabled=false;
   reports=[];
   render();
   status.textContent=savedMessage;
   if(target)load(target).catch(error=>{if(context===target)status.textContent=error.message;});
  }
- return {openRequest,attach(files){queue.push(...files);void processNext();}};
+ return {openRequest};
 }

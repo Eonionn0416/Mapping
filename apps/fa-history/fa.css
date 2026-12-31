@@ -41,3 +41,5 @@
 .fa-attachment-drop{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:9px 12px;border:1px dashed #93b4d7;border-radius:8px;background:#f7faff}
 .fa-attachment-drop.dragging{border-color:#1268ba;background:#e7f2ff;outline:2px solid #1268ba}
 #attachmentHint{font-size:13px;color:#486580}
+
+.fa-pdf-preview{margin:16px 0;overflow:auto}.fa-pdf-preview .actions{align-items:center;margin-bottom:12px}.fa-pdf-preview canvas{display:block;max-width:100%;height:auto;margin:auto;border:1px solid #d5e1ee}.fa-pdf-preview canvas[hidden]{display:none}

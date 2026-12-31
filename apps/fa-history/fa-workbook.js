@@ -12,11 +12,17 @@ export async function buildRequest(record,requestId,bytes,{positions=new Map(),b
  const fields=record.fields||{},serial=date=>date?Math.round((Date.parse(date+'T00:00:00Z')-Date.UTC(1899,11,30))/86400000):'';
  for(const [a,v]of Object.entries({I2:serial(record.date),I3:fields.department,I4:fields.requester,I5:record.sampleQtyText,I6:/^\d{4}-\d{2}-\d{2}$/.test(fields.sampleDate||'')?serial(fields.sampleDate):fields.sampleDate,E9:record.customer,E10:fields.background,E11:fields.relCondition,E12:record.devices.join(', '),E13:record.lots.join(', '),E14:fields.failureOrigin,E15:fields.failMode,E16:fields.pinInformation||(blank?'':'refer to right table'),E17:fields.pcbVendor,E18:fields.shipping,E19:fields.failRate,E26:fields.processIssue,E27:[fields.remark,record.mode].filter(Boolean).join('\n')}))put(a,v);
  function formula(address,expression,cached,style){put(address,'',style);const c=cells.get(address),f=element('f'),v=element('v');f.textContent=expression;if(Number.isFinite(cached))v.textContent=cached;else{c.setAttribute('t','str');v.textContent='';}c.append(f,v);}
- const bins=blank?['B1','B2','B','B']:FACore.bins(record);
+ const bins=blank?['B1','B','B']:FACore.bins(record);
  const summaryHeaders=['Device','LOT ID','FLOW','Des','ReTest','InQty','Good','Fail','Yield'];
- const headers=[...summaryHeaders,...bins.flatMap(bin=>[bin,bin==='B'?'B rate':'Bin'+bin.slice(1)+' rate'])];
+ const headers=[...summaryHeaders,...bins.flatMap(bin=>[bin,bin==='B1'?'Bin1 rate':bin+' rate'])];
  put('M2','<Lot Summary>','M2');
  headers.forEach((header,i)=>put(col(12+i)+'3',header,i<9?col(12+i)+'3':'V3'));
+ bins.forEach((bin,i)=>{
+  const address=col(21+i*2)+'3',rate=col(22+i*2)+'3';
+  const cached=bin==='B1'?'Bin1 rate':bin+' rate';
+  formula(rate,`IF(${address}="","",IF(UPPER(${address})="B1","Bin1 rate",${address}&" rate"))`,undefined,'V3');
+  cells.get(rate).getElementsByTagNameNS(NS,'v')[0].textContent=cached;
+ });
  const summaries=record.summaries.map(FACore.summaryValues);
  for(let i=0;i<Math.max(4,summaries.length);i++){
   const s=summaries[i]||{}, n=i+4;
@@ -24,20 +30,20 @@ export async function buildRequest(record,requestId,bytes,{positions=new Map(),b
   values.forEach((value,j)=>put(col(12+j)+n,value,col(12+j)+'4'));
   const input=Number(s.input),fail=Number(s.fail);
   const has=s.input!==''&&s.input!=null&&s.fail!==''&&s.fail!=null&&Number.isFinite(input)&&Number.isFinite(fail);
-  formula('S'+n,`IF(COUNT(R${n},T${n})=2,R${n}-T${n},"")`,has?input-fail:undefined,'R4');
-  formula('U'+n,`IF(AND(ISNUMBER(R${n}),ISNUMBER(T${n}),R${n}>0),S${n}/R${n},"")`,has&&input>0?(input-fail)/input:undefined,'U4');
+  if(!s.reported){
+   formula('S'+n,`IF(COUNT(R${n},T${n})=2,R${n}-T${n},"")`,has?input-fail:undefined,'R4');
+   formula('U'+n,`IF(AND(ISNUMBER(R${n}),ISNUMBER(T${n}),R${n}>0),S${n}/R${n},"")`,has&&input>0?(input-fail)/input:undefined,'U4');
+  }
   bins.forEach((bin,j)=>{
    const amount=s.bins?.[bin]??'';
    const address=col(21+j*2)+n;
    put(address,amount,'V4');
-   formula(col(22+j*2)+n,`IF(AND(ISNUMBER(${address}),ISNUMBER($R${n}),$R${n}>0),${address}/$R${n},"")`,
+   if(s.reported)put(col(22+j*2)+n,s.binRates?.[bin]??'','U4');
+   else formula(col(22+j*2)+n,`IF(AND(ISNUMBER(${address}),ISNUMBER($R${n}),$R${n}>0),${address}/$R${n},"")`,
     amount!==''&&input>0&&Number.isFinite(Number(amount))?Number(amount)/input:undefined,'U4');
   });
  }
- const sampleQty=Number(record.sampleQtyText?.match(/^\s*(\d{1,3})\s*(?:ea|pcs?|개)?\s*$/i)?.[1]);
- const units=record.pdfOrigin&&!record.units.length
-  ? Array.from({length:sampleQty||20},(_,i)=>({number:i+1,sourceUnit:'UNIT#'+(i+1),lot:''}))
-  : FACore.orderedUnits(record.units);
+ const units=FACore.orderedUnits(record.units).map(unit=>({...unit,results:FACore.unitResults(unit)}));
  const tests=[...new Set([...FACore.TESTS,...units.flatMap(u=>Object.keys(u.results||{}))])].filter(t=>FACore.key(t)!=='FAILMODE'&&!FACore.unitDetailHeader(t));
  const caption=Math.max(9,record.summaries.length+5),head=caption+1;
  const unitHeaders=['UNIT','Fail Mode','Test name','FAIL PIN',...FACore.UNIT_DETAILS.slice(1),'Strip No','X','Y',...tests];
@@ -72,7 +78,10 @@ export async function buildRequest(record,requestId,bytes,{positions=new Map(),b
   return zip.generateAsync({type:'uint8array'});
  }
  // Keep the legacy column positions so older manual Strip coordinates can round-trip.
- const rows=[['Unit','Lot','','','','Strip ID','X','Y','','','','Original Unit','FA Request ID','Manual Strip Position'],...units.map(u=>['UNIT#'+u.number,u.lot,'','','',u.manualPosition?.stripId||'',u.manualPosition?.x??'',u.manualPosition?.y??'','','','',u.sourceUnit||'',requestId,u.manualPosition?JSON.stringify(u.manualPosition):''])];
+ const rows=[['Unit','Lot','','','','Strip ID','X','Y','','','','Original Unit','FA Request ID','Manual Strip Position','PDF Lot Summary rows'],...units.map(u=>['UNIT#'+u.number,u.lot,'','','',u.manualPosition?.stripId||'',u.manualPosition?.x??'',u.manualPosition?.y??'','','','',u.sourceUnit||'',requestId,u.manualPosition?JSON.stringify(u.manualPosition):''])];
+ rows[1]||=[];
+ rows[1][12]=requestId;
+ rows[1][14]=summaries.flatMap((summary,i)=>summary.reported?[i+1]:[]).join(',');
  function addSheet(name,file,rid,rows,widths=[]){
   const sheetXml=parse('<worksheet xmlns="'+NS+'"><sheetData/></worksheet>');
   const sheetData=sheetXml.getElementsByTagNameNS(NS,'sheetData')[0];

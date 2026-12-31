@@ -1,7 +1,19 @@
 (function(root){
 'use strict';
 const text=v=>String(v??'').replace(/\u00a0/g,' ').trim(),norm=v=>text(v).toUpperCase().replace(/\s+/g,''),key=v=>norm(v).replace(/[^A-Z0-9가-힣]/g,''),clone=v=>JSON.parse(JSON.stringify(v));
-const TESTS=['Re Assy OS','Visual inspection','X-Ray','3D X-Ray','IV Curve Trace','T-scan','C-scan','P-Lap(SEM)','Decap(SEM)','X-section(SEM)','FIB/EDX','Die level Visual','Die level IV','RC','CA'];
+const TESTS=['Re Assy OS','Visual inspection','X-Ray','3D X-Ray','IV Curve Trace','T-scan','C-scan','DFA','RC','CA'];
+const dfaMethods=new Set(['PLAP','PLAPSEM','DECAP','DECAPSEM','XSECTION','XSECTIONSEM','FIB','FIBEDX','DIELEVELVISUAL','DIELEVELIV']);
+function unitResults(unit){
+ const results={},dfa=[];
+ for(const [name,value] of Object.entries(unit.results||{})){
+  if(!text(value))continue;
+  if(key(name)==='DFA')dfa.push(text(value));
+  else if(dfaMethods.has(key(name)))dfa.push(name+': '+text(value));
+  else results[name]=value;
+ }
+ if(dfa.length)results.DFA=[...new Set(dfa)].join('\n');
+ return results;
+}
 const UNIT_DETAILS=['Test name','Ball','MK line','Wafer No','Wafer X','Wafer Y'];
 function unitDetailHeader(value){
  const name=key(value);
@@ -26,7 +38,7 @@ function lots(value){
 const explicitLots=value=>[...new Set(text(value).split(/[,;\r\n]+/).map(norm).filter(Boolean))];
 const binKey=v=>{const m=norm(v).match(/^(?:HBIN|HB|BIN|B)(\d+)(\([A-Z0-9]+\))?$/);return m?'B'+Number(m[1])+(m[2]||''):norm(v)==='JAM'?'JAM':'';};
 function excelDate(v,X){if(typeof v==='number'){const d=X.SSF.parse_date_code(v);return d?`${d.y}-${String(d.m).padStart(2,'0')}-${String(d.d).padStart(2,'0')}`:'';}return text(v).slice(0,10);}
-function summaryValues(s){const number=v=>v!==''&&v!=null&&Number.isFinite(Number(v));if(!number(s.input)||!number(s.fail))return s;const good=Number(s.input)-Number(s.fail);return {...s,good,yield:Number(s.input)>0?good/Number(s.input):''};}
+function summaryValues(s){const number=v=>v!==''&&v!=null&&Number.isFinite(Number(v));if(s.reported||!number(s.input)||!number(s.fail))return s;const good=number(s.good)?s.good:Number(s.input)-Number(s.fail);return {...s,good,yield:number(s.yield)?s.yield:Number(s.input)>0?good/Number(s.input):''};}
 function requestFilename(record,extension='xlsx'){
  const date=/^20(\d{2})-(\d{2})-(\d{2})$/.exec(record.date||'');
  const qty=text(record.sampleQtyText).match(/\d[\d,]*/)?.[0].replace(/,/g,'')||record.units.length;
@@ -70,7 +82,7 @@ function requestValues(rows,merges){
  }
  return values;
 }
-const unitCode=value=>text(value).match(/^(?:UNIT\s*#?\s*)?#?\s*(\d+[A-Z]*)$/i)?.[1].toUpperCase()||'';
+const unitCode=value=>text(value).match(/^(?:UNIT\s*#?\s*)?#?\s*([A-Z]*\d+[A-Z]*)$/i)?.[1].toUpperCase()||'';
 function read(w,X,file){
  const choices=w.SheetNames.filter(name=>!/예시|example|^FA Unit Link$/i.test(name)&&w.Sheets[name]?.['!ref']).map(name=>{
   const s=w.Sheets[name],rows=X.utils.sheet_to_json(s,{header:1,range:0,defval:'',blankrows:true});
@@ -85,15 +97,18 @@ function read(w,X,file){
  const fields=Object.fromEntries(formKeys.map(k=>[k,k==='sampleDate'?excelDate(values[k],X):text(values[k])]));
  const mode=([fields.remark,file].map(value=>value.match(/(?:^|[^A-Z0-9])(NDFA|DFA)(?=$|[^A-Z0-9])/i)?.[1]).find(Boolean)||'').toUpperCase();
  const record={schema:1,customer:text(values.customer),devices:text(values.devices).split(/[,;\r\n]+/).map(text).filter(Boolean),lots:explicitLots(values.lots),date:excelDate(values.date,X),sampleQtyText:text(values.sampleQty),mode,status:'Requested',fields,summaries:[],units:[],warnings,sourceFile:file,sourceSheet:name,sourceCells:Object.fromEntries(Object.entries(s).filter(([a,c])=>!a.startsWith('!')&&(c.v!==undefined||c.f)).map(([a,c])=>[a,c.f?'='+c.f:c.v]))};
+ const explicitTotals=w.Sheets['FA Unit Link']?.O2?.v||'';
+ const reportedRows=new Set(String(explicitTotals).split(',').filter(Boolean).map(Number));
  for(let r=0;r<rows.length;r++){
   const a=rows[r],k=a.map(key),lotCol=k.findIndex(x=>lotHeaders.includes(x)),inputCol=k.findIndex(x=>['INQTY','QTYIN','RCVQTY','INPUTQTY'].includes(x));
   if(lotCol<0||inputCol<0)continue;
   for(let j=r+1;j<rows.length;j++){
    const b=rows[j],id=explicitLots(b[lotCol])[0];if(!id){if(b.some(x=>text(x)))break;continue;}
-   const result={device:'',lot:id,flow:'',des:'',retest:'',input:'',good:'',fail:'',yield:'',bins:{},extra:{}};
+   const result={device:'',lot:id,flow:'',des:'',retest:'',input:'',good:'',fail:'',yield:'',bins:{},binRates:{},extra:{},...(reportedRows.has(record.summaries.length+1)?{reported:true}:{})};
    const deviceCol=k.findIndex(value=>deviceHeaders.includes(value));
    a.forEach((h,c)=>{if(c<Math.min(deviceCol<0?lotCol:deviceCol,lotCol)||!text(h)||/^B(?:IN)?\d*RATE$/.test(key(h)))return;const z=key(h),value=b[c]??'',bin=binKey(h);if(bin)result.bins[bin]=value;else if(['DEVICE','CUSTDEVICE','DEVICENO'].includes(z))result.device=text(value);else if(['FLOW','PROCESS','공정'].includes(z))result.flow=text(value);else if(['DES','DESCRIPTION'].includes(z))result.des=text(value);else if(z==='RETEST')result.retest=text(value);else if(c===inputCol)result.input=value;else if(z==='GOOD')result.good=value;else if(z==='FAIL')result.fail=value;else if(z==='YIELD')result.yield=value;else if(c!==lotCol)result.extra[text(h)]=value;});
    if(result.good===''&&result.bins.B1!==undefined)result.good=result.bins.B1;
+   if(result.reported)a.forEach((h,c)=>{const rate=/^(?:B|BIN)(\d+)RATE$/.exec(key(h));if(rate&&b[c]!==''&&b[c]!=null)result.binRates['B'+Number(rate[1])]=b[c];});
    record.summaries.push(summaryValues(result));
   }
  }
@@ -126,7 +141,7 @@ function read(w,X,file){
    for(let j=r+1;j<rows.length;j++){const b=rows[j],id=explicitLots(b[lc])[0];if(!id){if(b.some((x,c)=>c<pc&&text(x)))break;continue;}const qty=Math.max(1,Number(b[qc])||1);for(let q=0;q<qty;q++)record.units.push({id:'source-'+(j+1)+'-'+q,sourceUnit:'UNIT#'+(q+1),lot:id,failPin:text(rows[j+q]?.[pc]).replace(/^\d+\.\s*/,''),results:{}});}
   }
  }
- if(w.Sheets['FA Unit Link']){const link=X.utils.sheet_to_json(w.Sheets['FA Unit Link'],{header:1,defval:''});for(const r of link.slice(1)){const code=unitCode(r[0]),u=code&&record.units.find(u=>unitCode(u.sourceUnit)===code);if(!u)continue;if(text(r[1]))u.lot=norm(r[1]);if(text(r[13])){try{const p=JSON.parse(r[13]);if(p.manual&&p.rule?.x?.includes(p.x)&&p.rule?.y?.includes(p.y))u.manualPosition={...p,unit:u.id};}catch{}}}}
+ if(w.Sheets['FA Unit Link']){const link=X.utils.sheet_to_json(w.Sheets['FA Unit Link'],{header:1,defval:''}),used=new Set();for(const r of link.slice(1)){const code=unitCode(r[0]),u=code&&record.units.find(u=>!used.has(u)&&unitCode(u.sourceUnit)===code);if(!u)continue;used.add(u);if(text(r[1]))u.lot=norm(r[1]);if(text(r[13])){try{const p=JSON.parse(r[13]);if(p.manual&&p.rule?.x?.includes(p.x)&&p.rule?.y?.includes(p.y))u.manualPosition={...p,unit:u.id};}catch{}}}}
  const requested=lots(fields.remark),sampleLots=[...new Set(record.units.map(u=>u.lot).filter(Boolean))],primary=record.lots.slice();
  if(requested.length)record.lots=requested;else if(sampleLots.length)record.lots=sampleLots;
  if(!record.lots.length)record.lots=[...new Set(record.summaries.map(s=>s.lot))];
@@ -164,7 +179,7 @@ function stripAxis(value){
  throw Error('X / Y는 1~100 또는 A~Z의 마지막 값을 입력하세요.');
 }
 function orderedUnits(units){return units.map((u,i)=>{const code=unitCode(u.sourceUnit);return {...u,number:code?(/^\d+$/.test(code)?Number(code):code):u.number||i+1};});}
-const bins=record=>[...new Set(record.summaries.flatMap(s=>Object.keys(s.bins||{})))].sort((a,b)=>(Number(a.slice(1))||Infinity)-(Number(b.slice(1))||Infinity));
+const bins=record=>[...new Set(record.summaries.flatMap(s=>[...Object.keys(s.bins||{}),...Object.keys(s.binRates||{})]))].sort((a,b)=>(Number(a.slice(1))||Infinity)-(Number(b.slice(1))||Infinity));
 const matches=(r,q)=>!q||norm([r.customer,r.devices.join(' '),r.lots.join(' '),r.sourceFile,r.mode,r.status,r.fields?.background].join(' ')).includes(norm(q));
-const api={text,norm,key,lots,binKey,read,requestFilename,requestColumns,stripAxis,orderedUnits,bins,matches,TESTS,UNIT_DETAILS,unitDetailHeader,unitDetail,summaryValues,clone};root.FACore=api;if(typeof module!=='undefined')module.exports=api;
+const api={text,norm,key,lots,binKey,read,requestFilename,requestColumns,stripAxis,orderedUnits,bins,matches,TESTS,UNIT_DETAILS,unitDetailHeader,unitDetail,unitResults,summaryValues,clone};root.FACore=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
