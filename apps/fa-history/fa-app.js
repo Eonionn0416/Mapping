@@ -3,7 +3,7 @@ import {exportRequest,exportTemplate} from './fa-workbook.js?v=20261231-unit-col
 import {mountReports} from './fa-report-panel.js?v=20261231-drop';
 import {checkPdf,clearReports,readReport,reportFile,reportList,reportRequest,saveReport} from './fa-report.js?v=20261231-pdf-request';
 import {localNumberedStrips,stripStoragePrefix,matchUnitStrips} from '../../shared/fa-strip-links.js?v=20261228-mtk';
-import {lotIndex,ongoingDaily} from '../../shared/qa-lot-links.js?v=20261217-lot-list';
+import {lotIndex,ongoingDaily} from '../../shared/qa-lot-links.js?v=20261231-san';
 const $=id=>document.getElementById(id),C=FACore,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reportPanel=mountReports($('faReports'),S.hash);
 let current=null,requestId='',dirty=false,busy=false,activeStrip='';

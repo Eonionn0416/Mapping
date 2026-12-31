@@ -3,30 +3,39 @@ const customerKey = value=>{
  const key=normalizedLot(value);
  if(['AST','AUSTIN','BDR','BTDR'].includes(key))return 'BDR';
  if(key==='MSL')return 'MTK';
+ if(key==='SANDISK')return 'SAN';
  return key;
 };
 const list = value=>(Array.isArray(value)?value:[value]).flatMap(item=>String(item??'').split(/[,;\r\n]+/));
 const lotField = name=>['LOT','LOTNO','LOTID','LOTNUMBER'].includes(normalizedLot(name).replace(/[^A-Z0-9]/g,''));
+const matchingLot = (value,customer)=>{
+ const key=normalizedLot(value);
+ return customerKey(customer)==='SAN'
+  ? key.replace(/^(U?\d{8})(?:HB|SB|BIN)\d+(?::\d+(?:EA|PCS)?)?$/, '$1')
+  : key;
+};
 
 export function trackerLots(record){
  const raw=Object.entries(record.fields||{}).filter(([name])=>lotField(name)).flatMap(([,value])=>list(value));
- if(!raw.some(value=>normalizedLot(value)))return record.lots||[];
- return raw.flatMap(value=>{
+ const explicit=raw.some(value=>normalizedLot(value))?raw.flatMap(value=>{
   const parts=value.trim().split(/\s+/);
   const complete=parts.every(part=>/^(?:[A-Z]+\d{6,}|\d{7,}|[A-Z0-9]{3,}\.\d+[A-Z0-9-]*)$/i.test(part));
   return complete?parts:[value];
- });
+ }):record.lots||[];
+ if(customerKey(record.customer)!=='SAN')return explicit;
+ const mentions=[record.title,record.body].flatMap(text=>String(text??'').match(/(?<![A-Z0-9_-])U\d{8}(?![A-Z0-9_-]|\.\d)/gi)||[]);
+ return [...new Set([...explicit,...mentions].map(value=>matchingLot(value,record.customer)).filter(Boolean))];
 }
 
 export function lotIndex(entries){
  const index=new Map();
  for(const entry of entries){
-  for(const lot of new Set(list(entry.lots).map(normalizedLot).filter(Boolean))){
+  for(const lot of new Set(list(entry.lots).map(value=>matchingLot(value,entry.customer)).filter(Boolean))){
    if(!index.has(lot))index.set(lot,[]);
    index.get(lot).push(entry);
   }
  }
- return (lots,customer)=>[...new Set(list(lots).flatMap(value=>index.get(normalizedLot(value))||[]))]
+ return (lots,customer)=>[...new Set(list(lots).flatMap(value=>index.get(matchingLot(value,customer))||[]))]
   .filter(entry=>!customer||!entry.customer||customerKey(customer)===customerKey(entry.customer));
 }
 
